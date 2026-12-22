@@ -169,6 +169,16 @@ class CustomerControllerTest {
   }
 
   @Test
+  void tellsWhereARelatedTableIs() {
+    // (the Dutch customers are served too: the primary controller counts)
+    assertThat(get("/api/visits/meta"))
+        .hasStatusOk()
+        .bodyJson()
+        .extractingPath("$.type.type.props.customerId.ref.type.metadata['db.http.path']")
+        .isEqualTo("/api/customers");
+  }
+
+  @Test
   void readsRows() {
     assertThat(get("/api/customers/query?name~='/%5Ea/i'&$sort=-stays&$select=name,address.city"))
         .hasStatusOk()

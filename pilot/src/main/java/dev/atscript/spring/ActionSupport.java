@@ -7,7 +7,6 @@ import java.io.IOException;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import org.springframework.aop.framework.AopProxyUtils;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.core.MethodParameter;
@@ -94,11 +93,8 @@ final class ActionSupport
     if (action == null) {
       return true;
     }
-    // (a proxy has no state of its own)
-    Object bean = ((HandlerMethod) handler).getBean();
-    Object controller = AopProxyUtils.getSingletonTarget(bean);
     ActionRun run =
-        ((AtReadOnlyTableController<?>) (controller == null ? bean : controller))
+        AtReadOnlyTableController.of(((HandlerMethod) handler).getBean())
             .start(action.value(), body(request));
     if (run.reply() != null) {
       write(response, run.reply());

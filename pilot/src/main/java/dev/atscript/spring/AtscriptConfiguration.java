@@ -3,10 +3,12 @@ package dev.atscript.spring;
 import dev.atscript.db.Database;
 import dev.atscript.db.JdbcDatabase;
 import dev.atscript.db.Transactions;
+import jakarta.servlet.ServletContext;
 import java.util.function.Supplier;
 import javax.sql.DataSource;
 import org.apache.tomcat.util.buf.EncodedSolidusHandling;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.config.ConfigurableListableBeanFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.tomcat.servlet.TomcatServletWebServerFactory;
 import org.springframework.boot.web.server.WebServerFactoryCustomizer;
@@ -30,6 +32,14 @@ public class AtscriptConfiguration {
   @Bean
   ActionSupport atscriptActions(ObjectProvider<RequestMappingHandlerMapping> mappings) {
     return new ActionSupport(mappings);
+  }
+
+  @Bean
+  TablePaths atscriptTablePaths(
+      ObjectProvider<RequestMappingHandlerMapping> mappings,
+      ConfigurableListableBeanFactory beans,
+      ServletContext servlet) {
+    return new TablePaths(mappings, beans, servlet);
   }
 
   /** Reads and writes join the transaction of the service that asks for them. */

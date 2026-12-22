@@ -124,8 +124,8 @@ class ActionRulesTest {
     TableActions actions = reader.actions();
     assertEquals(3, actions.meta("/", ActionRules.ALL).size());
     assertEquals(2, actions.meta("/", NO_SECRET).size());
-    actions.form("Address", ActionRules.ALL);
-    assertEquals(404, status(() -> actions.form("Address", NO_SECRET)));
+    actions.form("Address", ActionRules.ALL, id -> null);
+    assertEquals(404, status(() -> actions.form("Address", NO_SECRET, id -> null)));
     assertEquals(403, status(() -> start("secret", null)));
     ActionRules none =
         new ActionRules() {

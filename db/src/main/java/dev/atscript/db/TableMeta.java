@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.UnaryOperator;
 
 /**
  * What {@code GET /meta} answers: all a client knows about a table. It names only what this server
@@ -33,16 +34,21 @@ public final class TableMeta {
   /** {@code writes} are the things clients may do to the rows beside reading them. */
   public static Map<String, Object> of(
       AtTable table, String httpPath, ReadRules rules, Set<WriteAction> writes) {
-    return of(table, httpPath, rules, writes, List.of());
+    return of(table, httpPath, rules, writes, List.of(), id -> null);
   }
 
-  /** {@code actions} are those {@link TableActions#meta} tells. */
+  /**
+   * {@code actions} are those {@link TableActions#meta} tells. {@code paths} gives where another table
+   * is served by the {@linkplain dev.atscript.AtNode#id id} of its type, or null: there clients look
+   * for the rows a field may refer to.
+   */
   public static Map<String, Object> of(
       AtTable table,
       String httpPath,
       ReadRules rules,
       Set<WriteAction> writes,
-      List<Map<String, Object>> actions) {
+      List<Map<String, Object>> actions,
+      UnaryOperator<String> paths) {
     Map<String, Object> out = new LinkedHashMap<>();
     out.put("searchable", false);
     out.put("vectorSearchable", false);
@@ -52,7 +58,7 @@ public final class TableMeta {
     out.put("preferredId", table.preferredId());
     out.put("relations", relations(table, rules));
     out.put("fields", fields(table, rules));
-    out.put("type", type(table, httpPath, rules));
+    out.put("type", type(table, httpPath, rules, paths));
     out.put("actions", actions);
     Map<String, Object> crud = new LinkedHashMap<>();
     crud.put("query", QUERY_CONTROLS);
@@ -118,15 +124,41 @@ public final class TableMeta {
   }
 
   /** The type, telling clients where its own rows are. */
-  private static Map<String, Object> type(AtTable table, String httpPath, ReadRules rules) {
+  private static Map<String, Object> type(
+      AtTable table, String httpPath, ReadRules rules, UnaryOperator<String> paths) {
     Object served =
-        rules == ReadRules.ALL ? table.served() : prune(table.served(), "", table, rules);
+        located(
+            rules == ReadRules.ALL ? table.served() : prune(table.served(), "", table, rules),
+            paths);
     Map<String, Object> out = new LinkedHashMap<>();
     ((Map<?, ?>) served).forEach((key, value) -> out.put((String) key, value));
     Map<String, Object> metadata = new LinkedHashMap<>();
     ((Map<?, ?>) out.get("metadata")).forEach((key, value) -> metadata.put((String) key, value));
     metadata.put("db.http.path", httpPath);
     out.put("metadata", metadata);
+    return out;
+  }
+
+  /** A served type that tells where the tables it refers to are. */
+  static Object located(Object type, UnaryOperator<String> paths) {
+    if (type instanceof List<?> list) {
+      return list.stream().map(item -> located(item, paths)).toList();
+    }
+    if (!(type instanceof Map<?, ?> map)) {
+      return type;
+    }
+    Map<String, Object> out = new LinkedHashMap<>();
+    map.forEach((key, value) -> out.put((String) key, located(value, paths)));
+    // (a type that is only named, not written out)
+    if (out.size() == 2
+        && out.get("id") instanceof String id
+        && out.get("metadata") instanceof Map<?, ?> metadata
+        && paths.apply(id) != null) {
+      Map<String, Object> own = new LinkedHashMap<>();
+      metadata.forEach((key, value) -> own.put((String) key, value));
+      own.put("db.http.path", paths.apply(id));
+      out.put("metadata", own);
+    }
     return out;
   }
 

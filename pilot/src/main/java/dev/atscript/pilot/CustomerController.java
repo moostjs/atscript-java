@@ -14,11 +14,13 @@ import dev.atscript.spring.AtRefusal;
 import dev.atscript.spring.AtTableController;
 import java.util.List;
 import java.util.Map;
+import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+@Primary
 @RestController
 @RequestMapping("/api/customers")
 @AtClientAction(value = "open", label = "Open", level = Level.ROW, navigate = "/customers/$1")

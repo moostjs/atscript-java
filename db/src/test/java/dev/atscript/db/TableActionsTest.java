@@ -370,7 +370,7 @@ class TableActionsTest {
     String last =
         URLDecoder.decode(path.substring(path.lastIndexOf('/') + 1), StandardCharsets.UTF_8);
     if (path.startsWith("meta/form/")) {
-      return AtJson.parse(reader.actions().form(last, rules));
+      return reader.actions().form(last, rules, id -> null);
     }
     return switch (path) {
       case "query" -> reader.query(query, all, rules);

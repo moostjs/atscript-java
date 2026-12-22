@@ -8,6 +8,7 @@ import dev.atscript.AtJson;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -27,6 +28,9 @@ class TableMetaTest {
   void answersAsTheTypeScriptServer() throws Exception {
     AtGraph graph = AtGraph.parse(Files.readString(DIR.resolve("graph.json")));
     Map<String, Object> golden = object(AtJson.parse(Files.readString(DIR.resolve("meta.json"))));
+    Map<String, String> paths = new HashMap<>();
+    golden.values().forEach(
+        answer -> paths.put((String) object(answer).get("id"), (String) object(answer).get("path")));
     List<String> wrong = new ArrayList<>();
     for (Map.Entry<String, Object> entry : golden.entrySet()) {
       String[] name = entry.getKey().split("#");
@@ -34,12 +38,17 @@ class TableMetaTest {
       Map<String, Object> expected = object(AtJson.parse((String) answer.get("body")));
       Map<String, Object> got =
           TableMeta.of(
-              AtTable.of(graph.type(name[0], name[1])), (String) answer.get("path"));
+              AtTable.of(graph.type(name[0], name[1])),
+              (String) answer.get("path"),
+              ReadRules.ALL,
+              Set.of(),
+              List.of(),
+              paths::get);
       reduce(expected);
       for (String key : List.of("primaryKeys", "preferredId", "relations", "fields", "type", "crud",
           "versionColumn", "nullsPlacement", "actions")) {
-        String want = AtJson.write(expected.get(key));
-        String have = AtJson.write(got.get(key));
+        String want = Values.canonical(expected.get(key));
+        String have = Values.canonical(got.get(key));
         if (!want.equals(have)) {
           wrong.add(entry.getKey() + " " + key + "\n  expected " + clip(want, have) + "\n  got      "
               + clip(have, want));

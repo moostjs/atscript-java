@@ -91,6 +91,8 @@ const related = (sql: string, params: unknown[]) => {
 const recorder = { all, get: async (sql: string, params?: unknown[]) => (await all(sql, params))[0] ?? null }
 const driver = args.database ? new PgDriver(args.database) : recorder
 const { models, space, runtime, refused } = await openTables(args.root, driver)
+// (before any controller is there: they write their paths into the models)
+const graph = dumpGraph(models, runtime) as unknown as { tables: Record<string, TTableLayout> }
 const paths = new Map<string, string>()
 const controllers: Function[] = []
 for (const [file, types] of models) {
@@ -117,9 +119,9 @@ const meta: Record<string, unknown> = {}
 for (const [name, mount] of paths) {
   const response = await http.request(`/${mount}/meta`)
   const text = await response!.text()
-  meta[name] = { path: `/${mount}`, status: response!.status, body: text }
+  const [file, type] = name.split('#') as [string, string]
+  meta[name] = { id: (models.get(file)!.get(type) as any).id, path: `/${mount}`, status: response!.status, body: text }
 }
-const graph = dumpGraph(models, runtime) as unknown as { tables: Record<string, TTableLayout> }
 if (args.database) {
   await fill(driver as PgDriver, space, models)
 }

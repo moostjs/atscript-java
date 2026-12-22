@@ -12,10 +12,16 @@ import dev.atscript.db.TableMeta;
 import dev.atscript.db.TableReader;
 import dev.atscript.db.WriteAction;
 import jakarta.servlet.http.HttpServletRequest;
+import java.lang.annotation.ElementType;
+import java.lang.annotation.Retention;
+import java.lang.annotation.RetentionPolicy;
+import java.lang.annotation.Target;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import org.springframework.aop.framework.AopProxyUtils;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.CacheControl;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -29,16 +35,24 @@ import org.springframework.web.bind.annotation.PathVariable;
  * methods annotated with {@link AtAction} are what else they may do.
  */
 public abstract class AtReadOnlyTableController<T extends AtModel> {
-  private record Meta(byte[] json, String etag) {
-    static Meta of(byte[] json) {
-      return new Meta(json, "W/\"" + DigestUtils.md5DigestAsHex(json) + "\"");
+  private record Served(byte[] json, String etag) {
+    static Served of(byte[] json) {
+      return new Served(json, "W/\"" + DigestUtils.md5DigestAsHex(json) + "\"");
     }
   }
 
   private final TableReader reader;
 
   /** The unrestricted answers, by the path the table is served at. */
-  private final Map<String, Meta> metas = new ConcurrentHashMap<>();
+  private final Map<String, Served> metas = new ConcurrentHashMap<>();
+
+  private final Map<String, Served> forms = new ConcurrentHashMap<>();
+  private TablePaths paths;
+
+  /** Marks the method that describes a table. */
+  @Target(ElementType.METHOD)
+  @Retention(RetentionPolicy.RUNTIME)
+  @interface Meta {}
 
   // (of this only the class is looked at)
   @SuppressWarnings("this-escape")
@@ -57,10 +71,31 @@ public abstract class AtReadOnlyTableController<T extends AtModel> {
     return ActionRules.ALL;
   }
 
+  @Autowired(required = false)
+  void locate(TablePaths paths) {
+    this.paths = paths;
+  }
+
+  private String pathOf(String type) {
+    return paths == null ? null : paths.of(type);
+  }
+
+  /** The controller itself: a proxy has no state of its own. */
+  static AtReadOnlyTableController<?> of(Object bean) {
+    Object target = AopProxyUtils.getSingletonTarget(bean);
+    return (AtReadOnlyTableController<?>) (target == null ? bean : target);
+  }
+
+  /** The id of the type of the rows. */
+  String type() {
+    return reader.table().type().id();
+  }
+
   ActionRun start(String action, Object body) {
     return reader.actions().start(action, body, rules(), actionRules());
   }
 
+  @Meta
   @GetMapping("/meta")
   public ResponseEntity<byte[]> meta(HttpServletRequest request) {
     String uri = request.getRequestURI();
@@ -76,8 +111,8 @@ public abstract class AtReadOnlyTableController<T extends AtModel> {
   /** The type of a form an action asks for. */
   @GetMapping("/meta/form/{name}")
   public ResponseEntity<byte[]> form(@PathVariable String name) {
-    return served(
-        Meta.of(reader.actions().form(name, actionRules()).getBytes(StandardCharsets.UTF_8)));
+    Object type = reader.actions().form(name, actionRules(), this::pathOf);
+    return served(forms.computeIfAbsent(name, key -> Served.of(json(type))));
   }
 
   /** What a row can have now, asked by its id. */
@@ -99,7 +134,7 @@ public abstract class AtReadOnlyTableController<T extends AtModel> {
         .body(json(body));
   }
 
-  private static ResponseEntity<byte[]> served(Meta meta) {
+  private static ResponseEntity<byte[]> served(Served meta) {
     // (a client asks again each time, and is told when nothing changed)
     return ResponseEntity.ok()
         .contentType(MediaType.APPLICATION_JSON)
@@ -114,11 +149,16 @@ public abstract class AtReadOnlyTableController<T extends AtModel> {
     return Set.of();
   }
 
-  private Meta describe(String path, ReadRules rules, ActionRules actionRules) {
-    return Meta.of(
+  private Served describe(String path, ReadRules rules, ActionRules actionRules) {
+    return Served.of(
         json(
             TableMeta.of(
-                reader.table(), path, rules, writable(), reader.actions().meta(path, actionRules))));
+                reader.table(),
+                path,
+                rules,
+                writable(),
+                reader.actions().meta(path, actionRules),
+                this::pathOf)));
   }
 
   @GetMapping("/query")

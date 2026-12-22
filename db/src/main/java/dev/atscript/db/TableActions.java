@@ -9,6 +9,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.UnaryOperator;
 
 /**
  * The actions of a table: lists them for clients and prepares their runs. Made with the {@link
@@ -113,8 +114,12 @@ public final class TableActions {
         .toList();
   }
 
-  /** {@code GET /meta/form/<name>}: the type of a form, as JSON. */
-  public String form(String name, ActionRules rules) {
+  /**
+   * {@code GET /meta/form/<name>}: the type of a form.
+   *
+   * @param paths as for {@link TableMeta#of(AtTable, String, ReadRules, Set, List, UnaryOperator)}
+   */
+  public Object form(String name, ActionRules rules, UnaryOperator<String> paths) {
     AtNode type = forms.get(name);
     if (type == null
         || actions.values().stream()
@@ -125,7 +130,8 @@ public final class TableActions {
                         && rules.allows(action.name))) {
       throw RequestException.notFound();
     }
-    return type.layout() != null ? AtJson.write(type.layout().get("served")) : type.served();
+    return TableMeta.located(
+        type.layout() != null ? type.layout().get("served") : AtJson.parse(type.served()), paths);
   }
 
   /** What tells the actions of rows in a list; null when there are none to tell. */
