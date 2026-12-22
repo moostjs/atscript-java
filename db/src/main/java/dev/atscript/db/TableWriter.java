@@ -541,6 +541,10 @@ public final class TableWriter {
 
   /** The filter for the one row a body is about: by primary key, else by a unique index. */
   private Map<String, Object> keyOf(Map<String, Object> row, ReadRules reads) {
+    // (a primary key to be counted up is no key, and no other key is asked then)
+    if (table.primaryKey().stream().anyMatch(field -> Values.fieldOp(row.get(field)) != null)) {
+      throw missingKey();
+    }
     List<AtTable.RowId> ids = new ArrayList<>(keys.visible(reads));
     // (a key of one field goes before one of several)
     ids.sort(
@@ -565,13 +569,17 @@ public final class TableWriter {
         return out;
       }
     }
+    throw missingKey();
+  }
+
+  private RequestException missingKey() {
     boolean keyed = !table.primaryKey().isEmpty();
     String first = keyed ? table.primaryKey().get(0) : "";
     String message =
         keyed
             ? "Missing primary key field \"" + first + "\" in payload"
             : "No primary key defined — cannot extract filter";
-    throw RequestException.of(
+    return RequestException.of(
         400,
         "Bad Request",
         message,

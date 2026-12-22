@@ -152,7 +152,7 @@ final class RowSql {
         used.add(i);
       }
     }
-    int size = used.isEmpty() ? 1 : Math.max(1, MAX_PARAMS / used.size());
+    int size = Math.max(1, MAX_PARAMS / Math.max(1, used.size()));
     List<Insert> out = new ArrayList<>();
     for (int from = 0; from < rows.size(); from += size) {
       int to = Math.min(rows.size(), from + size);
@@ -166,7 +166,9 @@ final class RowSql {
 
   private Insert insert(List<Object[]> rows, List<Integer> used, int first) {
     if (used.isEmpty()) {
-      return new Insert(new Sql("INSERT INTO " + name + " DEFAULT VALUES", List.of()), first, 1);
+      // (rows without a column: DEFAULT VALUES makes only one)
+      String none = " SELECT FROM generate_series(1, " + rows.size() + ")";
+      return new Insert(new Sql("INSERT INTO " + name + none, List.of()), first, rows.size());
     }
     StringBuilder text =
         new StringBuilder("INSERT INTO ")

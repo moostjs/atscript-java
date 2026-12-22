@@ -100,7 +100,9 @@ final class InsertIgnoring {
     Sql text = insert.then(IGNORE + " RETURNING " + RowSql.names(returned));
     if (rows.size() == 1) {
       List<Object[]> made = database.select(text, returned);
-      return List.of(made.isEmpty() ? CONFLICT : id(rows.get(0), made.get(0)));
+      // (a table without a primary key gives no id)
+      return Collections.singletonList(
+          made.isEmpty() ? CONFLICT : id(rows.get(0), made.get(0)));
     }
     database.update(new Sql("SAVEPOINT atscript_ignore", List.of()));
     List<Object> ids = match(rows, database.select(text, returned));

@@ -230,10 +230,6 @@ class TableWriterTest {
   private static boolean differsOnPurpose(
       String at, String body, String expected, String got) {
     return got.contains("Related rows cannot be written yet")
-        // (TypeScript stores operators inside a JSON field as they are)
-        || got.contains("\"code\":\"ARRAY_OP_ON_JSON\"") && !expected.contains("ARRAY_OP_ON_JSON")
-        // (and takes a null key for that of the first row without one)
-        || got.contains("Missing primary key field") && body.contains(":null")
         // (a related row given by its key alone is not taken as that key yet)
         || got.contains("\"code\":\"DEPTH_EXCEEDED\"") && at.contains("onConflict=ignore")
         || expected.startsWith("500 {\"error\":\"Internal Server Error\",\"message\":\"Unsupported filter operator");
@@ -279,7 +275,7 @@ class TableWriterTest {
   // ── Statements ────────────────────────────────────────────────────────────
 
   private static final Pattern INSERT =
-      Pattern.compile("(INSERT INTO .*?) (?:\\((.*?)\\) VALUES (.*?)|DEFAULT VALUES)( ON CONFLICT.*?)?( RETURNING.*)?");
+      Pattern.compile("(INSERT INTO .*?) \\((.*?)\\) VALUES (.*?)( ON CONFLICT.*?)?( RETURNING.*)?");
   private static final Pattern UPDATE = Pattern.compile("(UPDATE .*?) SET (.*?) WHERE (.*)");
   private static final Pattern MARK = Pattern.compile("\\$\\d+|\\?");
 
@@ -291,16 +287,12 @@ class TableWriterTest {
       List<Object> params = new ArrayList<>((List<?>) ((List<?>) statement).get(1));
       Matcher insert = INSERT.matcher(sql);
       Matcher update = UPDATE.matcher(sql);
-      // (TypeScript writes a row without values as "() VALUES ()", which PostgreSQL refuses)
-      if (sql.contains(" () VALUES ()")) {
-        insert = INSERT.matcher(sql.replace(" () VALUES ()", " DEFAULT VALUES"));
-      }
       if (insert.matches()) {
         out.add(insert.group(1) + insert.group(4) + sorted(insert.group(5)));
-        for (String tuple : insert.group(2) == null ? new String[] {""} : insert.group(3).split("\\), \\(")) {
+        for (String tuple : insert.group(3).split("\\), \\(")) {
           Map<String, Object> row = new TreeMap<>();
           String[] marks = tuple.replaceAll("^\\(|\\)$", "").split(", ");
-          for (int i = 0; insert.group(2) != null && i < marks.length; i++) {
+          for (int i = 0; i < marks.length; i++) {
             if (!marks[i].equals("DEFAULT")) {
               row.put(insert.group(2).split(", ")[i], params.remove(0));
             }

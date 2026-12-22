@@ -95,6 +95,7 @@ const MAKE: Record<string, (i: number) => Record<string, unknown>> = {
     ...(i % 3 ? { room: TEXTS[(i % 8) % 5], place: i % 8 } : i % 2 ? { room: 'Ann' } : {}),
     state: { worn: next() < 0.5, note: maybe(pick(TEXTS)) },
   }),
+  Mark: i => ({ code: maybe(`m${i}`), text: maybe(pick(TEXTS)), weight: maybe(pick(NUMBERS)) }),
   Coupon: i => ({
     id: `123e4567-e89b-42d3-a456-4266141740${String(i).padStart(2, '0')}`,
     code: i === 7 ? '123e4567-e89b-42d3-a456-426614174001' : `C${i}`,
@@ -203,6 +204,14 @@ export const liveWrites: Record<string, Array<[string, string, unknown?]>> = {
     ['PATCH', '/', { id: 'nope', mixed: 12 }], ['PATCH', '/', { code: 'C2', value: { amount: '1.5', currency: 'USD' } }],
     ['DELETE', '/C3'], ['DELETE', '/123e4567-e89b-42d3-a456-426614174000'], ['DELETE', '/?left=l3&right=3'], ['DELETE', '/?left=l3&right=4'],
   ],
+  'orders.as#Mark': [
+    ['POST', '/', {}], ['POST', '/', [{}, {}, {}]], ['POST', '/?$onConflict=ignore', [{}, {}]], ['POST', '/?$onConflict=ignore', { code: 'new' }],
+    ...[0, 1, 2, 3].flatMap((i): Array<[string, string, unknown?]> => [
+      ['POST', '/?$onConflict=ignore', { code: `m${i}` }], ['POST', '/?$onConflict=ignore', [{ code: `m${i}` }, { code: 'new' }, {}]], ['POST', '/', { code: `m${i}` }],
+      ['PATCH', '/', { code: `m${i}`, weight: { $inc: 1 } }], ['PUT', '/', { code: `m${i}`, weight: 2 }], ['DELETE', `/?code=m${i}`],
+    ]),
+    ['PATCH', '/', { code: null, text: 'x' }], ['PUT', '/', { code: null, text: 'x' }],
+  ],
   'orders.as#Team': [
     ['DELETE', '/1'], ['DELETE', '/60'], ['PATCH', '/', { id: 1, name: 'x' }], ['POST', '/', { id: 1, name: 'x' }],
     ['POST', '/', [{ id: 101, name: 'x' }, { id: 1, name: 'x' }]], ['POST', '/?$onConflict=ignore', [{ id: 101, name: 'x' }, { id: 1, name: 'x' }]],
@@ -235,7 +244,7 @@ export const liveWrites: Record<string, Array<[string, string, unknown?]>> = {
 export async function fill(driver: PgDriver, space: any, models: TLoadedModels): Promise<void> {
   const all = new Map([...models.values()].flatMap(types => [...types]))
   const types = Object.keys(MAKE).map(name => [name, all.get(name)!] as const)
-  await driver.exec('DROP TABLE IF EXISTS customers, coupons, tasks, teams, authors, tags, book_tags, shelves, copies, __atscript_control, __atscript_counters CASCADE')
+  await driver.exec('DROP TABLE IF EXISTS customers, coupons, tasks, teams, authors, tags, book_tags, shelves, copies, marks, __atscript_control, __atscript_counters CASCADE')
   await driver.exec('DROP SCHEMA IF EXISTS warehouse CASCADE; CREATE SCHEMA warehouse')
   await driver.exec('DROP SCHEMA IF EXISTS library CASCADE; CREATE SCHEMA library')
   await syncSchema(space, types.map(([, type]) => type))

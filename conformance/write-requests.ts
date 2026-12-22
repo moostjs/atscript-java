@@ -66,6 +66,18 @@ export function writesOf(
       out.push(['PATCH', '/', { ...some, ...by }])
     }
   })
+  // Keys that name no row: only a value does
+  const [plain] = valid
+  for (const { fields } of plain ? layout.ids : []) {
+    const by = Object.fromEntries(fields.map(field => [field, plain![field] ?? 'x']))
+    for (const field of fields) {
+      for (const no of [null, { $inc: 1 }, { $mul: 2 }]) {
+        for (const body of [{ ...by, [field]: no }, { ...plain, [field]: no }, { ...key, [field]: no }]) {
+          out.push(['PATCH', '/', body], ['PATCH', '/', [body]], ['PUT', '/', { ...plain, ...body }], ['PUT', '/', [{ ...plain, ...body }]])
+        }
+      }
+    }
+  }
   const versions: TRow[] = [
     { version: 1 }, { version: 1.5 }, { version: '1' }, { version: null }, { $cas: {} }, { $cas: null }, { $cas: [1] },
     { $cas: { version: 1 } }, { $cas: { version: 1.5 } }, { $cas: { version: '1' } }, { $cas: { nope: 1 } },

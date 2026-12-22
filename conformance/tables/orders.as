@@ -99,3 +99,13 @@ export interface Step {
     @db.writeOnly
     token?: string
 }
+
+// Without a primary key, and every field may be left out
+@db.table 'marks'
+export interface Mark {
+    @db.index.unique 'code'
+    code?: string
+    @db.default 'none'
+    text?: string
+    weight?: number
+}

@@ -55,6 +55,10 @@ let made = 0
 function returned(sql: string, params: unknown[]): Array<Record<string, unknown>> {
   const names = / RETURNING (.*)$/.exec(sql)?.[1]?.slice(1, -1).split('", "')
   if (!names) return []
+  const none = / SELECT FROM generate_series\(1, (\d+)\)/.exec(sql)
+  if (none) {
+    return Array.from({ length: Number(none[1]) }, () => Object.fromEntries(names.map(name => [name, 1001 + made++])))
+  }
   const [, list, values] = /^INSERT INTO .*? \((.*?)\) VALUES (.*?)(?: ON CONFLICT| RETURNING)/.exec(sql)!
   const columns = list!.slice(1, -1).split('", "')
   return values!.slice(1, -1).split('), (').map(tuple => {
