@@ -4,12 +4,14 @@
  *
  *   atscript-java --package com.acme.models --out build/generated/java [--resources <dir>]
  */
+import path from 'node:path'
 import { parseArgs } from 'node:util'
 import { pathToFileURL } from 'node:url'
 
 import { loadConfig, resolveConfigFile } from '@atscript/core'
 
 import { generateJava } from './generate.ts'
+import { configRuntime } from './tables.ts'
 
 const { values } = parseArgs({
   options: {
@@ -28,7 +30,8 @@ try {
   if (!file) {
     throw new Error('No atscript.config found')
   }
-  const { rootDir, include, exclude, plugins } = await loadConfig(file)
+  const config = await loadConfig(file)
+  const { rootDir, include, exclude, plugins } = config
   const written = await generateJava({
     rootDir,
     include,
@@ -37,6 +40,7 @@ try {
     package: values.package,
     outDir: values.out,
     resourcesDir: values.resources,
+    runtime: await configRuntime(config, path.resolve(file)),
   })
   console.log(`${written.length} files in ${values.out}`)
 } catch (error) {

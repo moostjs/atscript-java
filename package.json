@@ -18,6 +18,7 @@
     "@uniqu/core": "0.6.0",
     "@uniqu/url": "0.6.0",
     "moost": "0.7.25",
+    "pg": "8.23.1",
     "typescript": "~5.9.0"
   },
   "packageManager": "pnpm@10.33.0"

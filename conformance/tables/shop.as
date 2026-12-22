@@ -59,6 +59,15 @@ export interface Stock {
     @db.column.sortable
     @db.sort.nulls 'last'
     note?: string
+    @db.pg.type 'REAL'
+    @db.column.filterable
+    ratio?: number
+    @db.pg.type 'TEXT'
+    @db.json
+    extra?: { a?: number, b?: string }
+    @db.column.collate 'nocase'
+    @db.column.filterable
+    label?: string
     @db.column.version
     version: number.int
 }

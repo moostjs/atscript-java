@@ -3,6 +3,9 @@
  * database's adapter — column names, storage, keys, column types — exactly as schema sync does.
  * The adapter only describes tables here; it never connects.
  */
+import { createRequire } from 'node:module'
+import { pathToFileURL } from 'node:url'
+
 import type { TAtscriptAnnotatedType } from '@atscript/typescript/utils'
 
 import type { TLoadedModels } from './graph.ts'
@@ -65,31 +68,33 @@ export interface TTableLayout {
   served: unknown
 }
 
-/** `@atscript/db` and an adapter, as installed in the project (one copy of each per project). */
+/** `@atscript/db` as installed in the project, and a space of the database's adapter. */
 export interface TDbRuntime {
   db: any
-  /** A new adapter over a driver. */
-  adapter: (driver: unknown) => any
+  space: any
 }
 
-const OFFLINE = new Proxy(
-  {},
-  {
-    get: (_, key) =>
-      key === 'then'
-        ? undefined
-        : () => {
-            throw new Error('Table layouts are made without a database')
-          },
+/**
+ * The database the config names (`db: { adapter, connection }`, what `asc db sync` uses), or
+ * undefined when it names none. Nothing connects: a space only describes tables until it is asked for
+ * rows.
+ */
+export async function configRuntime(
+  config: { db?: unknown },
+  configFile: string
+): Promise<TDbRuntime | undefined> {
+  if (!config.db) {
+    return undefined
   }
-)
-
-/** A space describing tables without a connection. */
-export function offlineSpace({ db, adapter }: TDbRuntime): any {
-  return new db.DbSpace(() => adapter(OFFLINE), {
-    // (describes columns only; nothing is ever encrypted with it)
-    encryption: { defaultKeyId: 'layout', keys: { layout: Buffer.alloc(32).toString('base64') } },
-  })
+  const load = async (name: string) =>
+    import(pathToFileURL(createRequire(configFile).resolve(name).replace(/\.cjs$/, '.mjs')).href)
+  const db = await load('@atscript/db')
+  if (typeof config.db === 'function') {
+    return { db, space: await config.db() }
+  }
+  const { adapter, options } = config.db as { adapter: string; options?: object }
+  const { createAdapter } = await load(adapter)
+  return { db, space: createAdapter('postgresql://localhost/none', options) }
 }
 
 /** The layouts of the exported tables; `nodeOf` numbers a type's node in the graph. */
@@ -99,12 +104,11 @@ export function tableLayouts(
   nodeOf: (type: TAtscriptAnnotatedType) => number
 ): Record<string, TTableLayout> {
   const { db } = runtime
-  const space = offlineSpace(runtime)
   const out: Record<string, TTableLayout> = {}
   for (const [file, types] of models) {
     for (const [name, type] of types) {
       if (db.isDbEntityType(type)) {
-        out[`${file}#${name}`] = layoutOf(space.get(type), type, runtime, nodeOf)
+        out[`${file}#${name}`] = layoutOf(runtime.space.get(type), type, runtime, nodeOf)
       }
     }
   }

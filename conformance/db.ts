@@ -4,6 +4,8 @@
  *
  *   node conformance/db.ts                                    the committed ones
  *   node conformance/db.ts --root <dir> --out <dir>            any other models
+ *   node conformance/db.ts --out <dir> --database <url>        with a real database instead: creates
+ *                                                              the tables anew and fills them
  */
 import { mkdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
@@ -12,7 +14,7 @@ import { parseArgs } from 'node:util'
 import * as db from '@atscript/db'
 import dbPlugin from '@atscript/db/plugin'
 import { MongoPlugin } from '@atscript/db-mongo/plugin'
-import { PostgresAdapter } from '@atscript/db-postgres'
+import { PgDriver, PostgresAdapter } from '@atscript/db-postgres'
 import { PostgresPlugin } from '@atscript/db-postgres/plugin'
 import { AsDbReadableController, ReadableController } from '@atscript/moost-db'
 import { MoostHttp } from '@moostjs/event-http'
@@ -20,6 +22,7 @@ import { Inherit, Moost } from 'moost'
 
 import { dumpGraph, loadModels } from '../packages/java/src/graph.ts'
 import type { TDbRuntime, TTableLayout } from '../packages/java/src/tables.ts'
+import { fill, liveRequests } from './fill.ts'
 import { requestsOf, rowsOf } from './requests.ts'
 
 const here = import.meta.dirname
@@ -27,6 +30,7 @@ const { values: args } = parseArgs({
   options: {
     root: { type: 'string', default: path.join(here, 'tables') },
     out: { type: 'string', default: path.join(here, 'golden/tables') },
+    database: { type: 'string' },
     wide: { type: 'string', default: '40' },
   },
 })
@@ -41,7 +45,6 @@ writeFileSync(
   `${JSON.stringify(dumpGraph(await loadModels({ rootDir: path.join(resources, 'atscript') })))}\n`
 )
 
-const runtime: TDbRuntime = { db, adapter: driver => new PostgresAdapter(driver as never) }
 const models = await loadModels({
   rootDir: args.root,
   plugins: [dbPlugin(), MongoPlugin(), PostgresPlugin()],
@@ -66,9 +69,11 @@ const all = async (sql: string, params: unknown[] = []) => {
   return page.map(row => Object.fromEntries(wanted.map(name => [name, row[name]])))
 }
 const recorder = { all, get: async (sql: string, params?: unknown[]) => (await all(sql, params))[0] ?? null }
-const space = new db.DbSpace(() => new PostgresAdapter(recorder as never), {
+const driver = args.database ? new PgDriver(args.database) : recorder
+const space = new db.DbSpace(() => new PostgresAdapter(driver as never), {
   encryption: { defaultKeyId: 'k', keys: { k: Buffer.alloc(32).toString('base64') } },
 } as never) as any
+const runtime: TDbRuntime = { db, space }
 // (test models may be wrong on purpose: what `@atscript/db` refuses has no answer to compare)
 const refused: string[] = []
 for (const [file, types] of models) {
@@ -110,6 +115,9 @@ for (const [name, mount] of paths) {
   meta[name] = { path: `/${mount}`, status: response!.status, body: text }
 }
 const graph = dumpGraph(models, runtime) as unknown as { tables: Record<string, TTableLayout> }
+if (args.database) {
+  await fill(driver as PgDriver, space, models)
+}
 const reads: Record<string, unknown> = {}
 const bodies = new Map<string, number>()
 let requests = 0
@@ -120,12 +128,12 @@ for (const [name, mount] of paths) {
   const answers: unknown[] = []
   const fields = [...space.get(models.get(name.split('#')[0]!)!.get(name.split('#')[1]!)).flatMap] as any[]
   const vectors = new Set(fields.filter(([, type]) => type.metadata.has('db.search.vector')).map(([at]) => at))
-  const prepared = rowsOf(layout, vectors)
-  for (const request of requestsOf(layout, Number(args.wide))) {
+  const prepared = args.database ? [] : rowsOf(layout, vectors)
+  for (const request of [...requestsOf(layout, Number(args.wide)), ...(args.database ? liveRequests[name] ?? [] : [])]) {
     statements = []
     counted = undefined
     // (every third request finds nothing)
-    rows = request.length % 3 === 0 && request.startsWith('one') ? [] : prepared
+    rows = !args.database && request.length % 3 === 0 && request.startsWith('one') ? [] : prepared
     const response = await http.request(`/${mount}/${request}`)
     const text = await response!.text()
     const type = response!.headers.get('content-type')

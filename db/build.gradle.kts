@@ -5,12 +5,16 @@ description = "Atscript tables: reading them from PostgreSQL as their clients as
 dependencies {
   api(project(":atscript-runtime"))
   implementation(project(":atscript-query"))
+  implementation("org.postgresql:postgresql:42.7.15")
+  testImplementation("com.zaxxer:HikariCP:7.0.2")
 }
 
 tasks.test {
   inputs.dir("../conformance/golden/tables")
   // Another export of conformance/db.ts: -Ptables.dir=/path
   providers.gradleProperty("tables.dir").orNull?.let { systemProperty("tables.dir", it) }
+  // Answers recorded with --database, and that database: -Pdatabase.url=jdbc:postgresql://…
+  providers.gradleProperty("database.url").orNull?.let { systemProperty("database.url", it) }
   // All differences, in a file: -Ptables.report=/path
   providers.gradleProperty("tables.report").orNull?.let { systemProperty("tables.report", it) }
 }

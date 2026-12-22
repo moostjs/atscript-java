@@ -3,6 +3,8 @@ package dev.atscript.db;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.zaxxer.hikari.HikariConfig;
+import com.zaxxer.hikari.HikariDataSource;
 import dev.atscript.AtGraph;
 import dev.atscript.AtJson;
 import java.net.URLDecoder;
@@ -15,11 +17,24 @@ import java.util.Map;
 import java.util.TreeMap;
 import org.junit.jupiter.api.Test;
 
-/** Read requests against the answers of the TypeScript controller, and the SQL it sent for them. */
+/**
+ * Read requests against the answers of the TypeScript controller, and the SQL it sent for them. With
+ * a {@code database.url}, against its answers from that database.
+ */
 class TableReaderTest {
   private static final Path DIR =
       Path.of(System.getProperty("tables.dir", "../conformance/golden/tables"));
   private static final int COUNT = 57;
+
+  private static Database live() {
+    String url = System.getProperty("database.url");
+    if (url == null) {
+      return null;
+    }
+    HikariConfig config = new HikariConfig();
+    config.setJdbcUrl(url);
+    return new JdbcDatabase(new HikariDataSource(config));
+  }
 
   /** Answers with prepared rows and remembers the statements. */
   private static final class Recorder implements Database {
@@ -53,13 +68,14 @@ class TableReaderTest {
     Map<String, Object> golden = object(AtJson.parse(Files.readString(DIR.resolve("reads.json"))));
     List<?> bodies = (List<?>) golden.get("bodies");
     List<String> wrong = new ArrayList<>();
+    Database live = live();
     int requests = 0;
     int intended = 0;
     for (Map.Entry<String, Object> entry : object(golden.get("tables")).entrySet()) {
       String[] name = entry.getKey().split("#");
       Recorder database = new Recorder();
       AtTable table = AtTable.of(graph.type(name[0], name[1]));
-      TableReader reader = new TableReader(table, database);
+      TableReader reader = new TableReader(table, live == null ? database : live);
       for (Object raw : (List<?>) object(entry.getValue()).get("answers")) {
         List<?> answer = (List<?>) raw;
         String request = (String) answer.get(0);
@@ -74,10 +90,16 @@ class TableReaderTest {
           intended++;
           continue;
         }
+        // (rows nobody asked an order for come in any)
+        boolean anyOrder = live != null && request.startsWith("query") && !request.contains("$sort");
         String expected =
-            sorted(answer.get(2) + " " + body) + "\n  " + sql(table, (List<?>) answer.get(5), database.statements.size());
+            sorted(answer.get(2) + " " + body, anyOrder)
+                + "\n  "
+                + (live != null
+                    ? "[]"
+                    : sql(table, (List<?>) answer.get(5), database.statements.size()));
         requests++;
-        got = sorted(got);
+        got = sorted(got, anyOrder);
         if (!expected.equals(got + "\n  " + AtJson.write(database.statements))) {
           wrong.add(
               entry.getKey() + " " + request + "\n  expected " + expected + "\n  got      " + got
@@ -140,9 +162,13 @@ class TableReaderTest {
   }
 
   /** An answer with the keys of its objects in order: the order means nothing to a client. */
-  private static String sorted(String answer) {
+  private static String sorted(String answer, boolean rowsToo) {
     int at = answer.indexOf(' ') + 1;
-    return answer.substring(0, at) + AtJson.write(sorted(AtJson.parse(answer.substring(at))));
+    Object body = sorted(AtJson.parse(answer.substring(at)));
+    if (rowsToo && body instanceof List<?> rows) {
+      body = rows.stream().map(AtJson::write).sorted().toList();
+    }
+    return answer.substring(0, at) + AtJson.write(body);
   }
 
   private static Object sorted(Object value) {

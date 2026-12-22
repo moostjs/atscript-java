@@ -90,7 +90,7 @@ public final class AtTable {
   public static AtTable of(AtNode type) {
     if (type.layout() == null) {
       throw new IllegalArgumentException(
-          type.id() + " has no table layout: it is no @db.table, or was generated without --db");
+          type.id() + " has no table layout: it is no @db.table, or its atscript.config names no db");
     }
     return new AtTable(type);
   }
