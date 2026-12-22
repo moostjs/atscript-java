@@ -4,4 +4,9 @@ description = "The query language of Atscript DB: URL syntax, filters and aggreg
 
 dependencies { api(project(":atscript-runtime")) }
 
-tasks.test { inputs.dir("../conformance/golden/query") }
+tasks.test {
+  inputs.dir("../conformance/golden/query")
+  // Other corpora of conformance/query.ts: -Pconformance.dirs=/path/a,/path/b
+  providers.gradleProperty("conformance.dirs").orNull?.let { systemProperty("conformance.dirs", it) }
+  maxHeapSize = "1g"
+}
