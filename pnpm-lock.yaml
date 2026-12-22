@@ -68,6 +68,9 @@ importers:
       '@atscript/db-client':
         specifier: 0.1.231
         version: 0.1.231(@atscript/db@0.1.231)(@atscript/typescript@0.2.48)
+      '@atscript/db-postgres':
+        specifier: 0.1.231
+        version: 0.1.231(@atscript/core@0.2.48)(@atscript/db@0.1.231)(@atscript/typescript@0.2.48)(@uniqu/core@0.6.0)(pg@8.23.1)
       '@atscript/typescript':
         specifier: 0.2.48
         version: 0.2.48(@atscript/core@0.2.48)(@atscript/db@0.1.231)(@prostojs/logger@0.4.4)(@prostojs/router@0.3.8)(@wooksjs/event-core@0.8.15)(wooks@0.8.15)
@@ -83,6 +86,15 @@ importers:
       '@atscript/vue-form':
         specifier: 0.1.234
         version: 0.1.234(@atscript/core@0.2.48)(@atscript/db-client@0.1.231(@atscript/db@0.1.231)(@atscript/typescript@0.2.48))(@atscript/db@0.1.231)(@atscript/typescript@0.2.48)(reka-ui@2.12.0(vue@3.5.48(typescript@5.9.3)))(vue@3.5.48(typescript@5.9.3))
+      '@atscript/vue-table':
+        specifier: 0.1.234
+        version: 0.1.234(@atscript/core@0.2.48)(@atscript/db-client@0.1.231(@atscript/db@0.1.231)(@atscript/typescript@0.2.48))(@atscript/db@0.1.231)(@atscript/typescript@0.2.48)(@atscript/vue-form@0.1.234(@atscript/core@0.2.48)(@atscript/db-client@0.1.231(@atscript/db@0.1.231)(@atscript/typescript@0.2.48))(@atscript/db@0.1.231)(@atscript/typescript@0.2.48)(reka-ui@2.12.0(vue@3.5.48(typescript@5.9.3)))(vue@3.5.48(typescript@5.9.3)))(@tanstack/vue-virtual@3.14.4(vue@3.5.48(typescript@5.9.3)))(@uniqu/core@0.6.0)(@vueuse/core@14.4.0(vue@3.5.48(typescript@5.9.3)))(reka-ui@2.12.0(vue@3.5.48(typescript@5.9.3)))(vue@3.5.48(typescript@5.9.3))
+      '@tanstack/vue-virtual':
+        specifier: ^3.13.0
+        version: 3.14.4(vue@3.5.48(typescript@5.9.3))
+      '@uniqu/core':
+        specifier: 0.6.0
+        version: 0.6.0
       '@unocss/preset-icons':
         specifier: ^66.7.0
         version: 66.14.0
@@ -92,6 +104,12 @@ importers:
       '@vitejs/plugin-vue':
         specifier: ^6.0.5
         version: 6.1.2(vite@8.4.5(@types/node@24.19.5)(jiti@2.7.0))(vue@3.5.48(typescript@5.9.3))
+      '@vueuse/core':
+        specifier: ^14.0.0
+        version: 14.4.0(vue@3.5.48(typescript@5.9.3))
+      pg:
+        specifier: 8.23.1
+        version: 8.23.1
       playwright:
         specifier: ^1.58.0
         version: 1.66.1
@@ -209,6 +227,12 @@ packages:
       unplugin-vue-components:
         optional: true
 
+  '@atscript/ui-table@0.1.234':
+    resolution: {integrity: sha512-5Z/IV3Ge7rkTBME/5zz7024W8EnTuDDHGmTqcLy1fSepR+kobdL2/0PkitcGVyRhxzfYZddH8VZsrzaxw+Dh3Q==}
+    peerDependencies:
+      '@atscript/db-client': ^0.1.231
+      '@uniqu/core': ^0.6.0
+
   '@atscript/ui@0.1.234':
     resolution: {integrity: sha512-TIZ6sYPtzeqpn4geO0JCKa4CNVqleQ+Ya6YIEnzgjnyQaYzPgD5BA5IsWn804m37dPNceYXgXI+qzLFJHv3Xpw==}
     peerDependencies:
@@ -222,6 +246,17 @@ packages:
     peerDependencies:
       '@atscript/db-client': ^0.1.231
       '@atscript/typescript': ^0.2.48
+      reka-ui: ^2.9.8
+      vue: ^3
+
+  '@atscript/vue-table@0.1.234':
+    resolution: {integrity: sha512-Vvn6cN/ZwqFMrY+c4yIeIxMoViW5Oee6kP4JMEtJ6U0b39q4U4qlkgmSHUu0cXHlRXs0G4A+1sVNCajlVE1G2Q==}
+    peerDependencies:
+      '@atscript/db-client': ^0.1.231
+      '@atscript/vue-form': ^0.1.234
+      '@tanstack/vue-virtual': ^3.13.26
+      '@uniqu/core': ^0.6.0
+      '@vueuse/core': ^14.3.0
       reka-ui: ^2.9.8
       vue: ^3
 
@@ -1486,6 +1521,17 @@ snapshots:
     optionalDependencies:
       unplugin-vue-components: 32.1.0(rolldown@1.5.1)(vite@8.4.5(@types/node@24.19.5)(jiti@2.7.0))(vue@3.5.48(typescript@5.9.3))
 
+  '@atscript/ui-table@0.1.234(@atscript/core@0.2.48)(@atscript/db-client@0.1.231(@atscript/db@0.1.231)(@atscript/typescript@0.2.48))(@atscript/db@0.1.231)(@atscript/typescript@0.2.48)(@uniqu/core@0.6.0)':
+    dependencies:
+      '@atscript/db-client': 0.1.231(@atscript/db@0.1.231)(@atscript/typescript@0.2.48)
+      '@atscript/ui': 0.1.234(@atscript/core@0.2.48)(@atscript/db-client@0.1.231(@atscript/db@0.1.231)(@atscript/typescript@0.2.48))(@atscript/db@0.1.231)(@atscript/typescript@0.2.48)
+      '@uniqu/core': 0.6.0
+      '@uniqu/url': 0.6.0
+    transitivePeerDependencies:
+      - '@atscript/core'
+      - '@atscript/db'
+      - '@atscript/typescript'
+
   '@atscript/ui@0.1.234(@atscript/core@0.2.48)(@atscript/db-client@0.1.231(@atscript/db@0.1.231)(@atscript/typescript@0.2.48))(@atscript/db@0.1.231)(@atscript/typescript@0.2.48)':
     dependencies:
       '@atscript/core': 0.2.48
@@ -1504,6 +1550,22 @@ snapshots:
     transitivePeerDependencies:
       - '@atscript/core'
       - '@atscript/db'
+
+  '@atscript/vue-table@0.1.234(@atscript/core@0.2.48)(@atscript/db-client@0.1.231(@atscript/db@0.1.231)(@atscript/typescript@0.2.48))(@atscript/db@0.1.231)(@atscript/typescript@0.2.48)(@atscript/vue-form@0.1.234(@atscript/core@0.2.48)(@atscript/db-client@0.1.231(@atscript/db@0.1.231)(@atscript/typescript@0.2.48))(@atscript/db@0.1.231)(@atscript/typescript@0.2.48)(reka-ui@2.12.0(vue@3.5.48(typescript@5.9.3)))(vue@3.5.48(typescript@5.9.3)))(@tanstack/vue-virtual@3.14.4(vue@3.5.48(typescript@5.9.3)))(@uniqu/core@0.6.0)(@vueuse/core@14.4.0(vue@3.5.48(typescript@5.9.3)))(reka-ui@2.12.0(vue@3.5.48(typescript@5.9.3)))(vue@3.5.48(typescript@5.9.3))':
+    dependencies:
+      '@atscript/db-client': 0.1.231(@atscript/db@0.1.231)(@atscript/typescript@0.2.48)
+      '@atscript/ui': 0.1.234(@atscript/core@0.2.48)(@atscript/db-client@0.1.231(@atscript/db@0.1.231)(@atscript/typescript@0.2.48))(@atscript/db@0.1.231)(@atscript/typescript@0.2.48)
+      '@atscript/ui-table': 0.1.234(@atscript/core@0.2.48)(@atscript/db-client@0.1.231(@atscript/db@0.1.231)(@atscript/typescript@0.2.48))(@atscript/db@0.1.231)(@atscript/typescript@0.2.48)(@uniqu/core@0.6.0)
+      '@atscript/vue-form': 0.1.234(@atscript/core@0.2.48)(@atscript/db-client@0.1.231(@atscript/db@0.1.231)(@atscript/typescript@0.2.48))(@atscript/db@0.1.231)(@atscript/typescript@0.2.48)(reka-ui@2.12.0(vue@3.5.48(typescript@5.9.3)))(vue@3.5.48(typescript@5.9.3))
+      '@tanstack/vue-virtual': 3.14.4(vue@3.5.48(typescript@5.9.3))
+      '@uniqu/core': 0.6.0
+      '@vueuse/core': 14.4.0(vue@3.5.48(typescript@5.9.3))
+      reka-ui: 2.12.0(vue@3.5.48(typescript@5.9.3))
+      vue: 3.5.48(typescript@5.9.3)
+    transitivePeerDependencies:
+      - '@atscript/core'
+      - '@atscript/db'
+      - '@atscript/typescript'
 
   '@babel/helper-string-parser@7.29.20': {}
 

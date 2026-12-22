@@ -19,6 +19,11 @@ public final class TableMeta {
 
   /** The metadata of a table served for reading at {@code httpPath} ({@code /api/users}). */
   public static Map<String, Object> of(AtTable table, String httpPath) {
+    return of(table, httpPath, ReadRules.ALL);
+  }
+
+  /** {@link #of(AtTable, String)} without the fields the rules hide. */
+  public static Map<String, Object> of(AtTable table, String httpPath, ReadRules rules) {
     Map<String, Object> out = new LinkedHashMap<>();
     out.put("searchable", false);
     out.put("vectorSearchable", false);
@@ -27,8 +32,8 @@ public final class TableMeta {
     out.put("primaryKeys", table.primaryKey());
     out.put("preferredId", table.preferredId());
     out.put("relations", List.of());
-    out.put("fields", fields(table));
-    out.put("type", type(table, httpPath));
+    out.put("fields", fields(table, rules));
+    out.put("type", type(table, httpPath, rules));
     out.put("actions", List.of());
     Map<String, Object> crud = new LinkedHashMap<>();
     crud.put("query", QUERY_CONTROLS);
@@ -47,9 +52,12 @@ public final class TableMeta {
     return out;
   }
 
-  private static Map<String, Object> fields(AtTable table) {
+  private static Map<String, Object> fields(AtTable table, ReadRules rules) {
     Map<String, Object> out = new LinkedHashMap<>();
     for (AtColumn column : table.columns().values()) {
+      if (!table.visible(column.path(), rules)) {
+        continue;
+      }
       Map<String, Object> field = new LinkedHashMap<>();
       field.put("sortable", column.sortable());
       field.put("filterable", column.filterable());
@@ -71,12 +79,47 @@ public final class TableMeta {
   }
 
   /** The type, telling clients where its own rows are. */
-  private static Map<String, Object> type(AtTable table, String httpPath) {
-    Map<String, Object> out = new LinkedHashMap<>(table.served());
+  private static Map<String, Object> type(AtTable table, String httpPath, ReadRules rules) {
+    Object served =
+        rules == ReadRules.ALL ? table.served() : prune(table.served(), "", table, rules);
+    Map<String, Object> out = new LinkedHashMap<>();
+    ((Map<?, ?>) served).forEach((key, value) -> out.put((String) key, value));
     Map<String, Object> metadata = new LinkedHashMap<>();
     ((Map<?, ?>) out.get("metadata")).forEach((key, value) -> metadata.put((String) key, value));
     metadata.put("db.http.path", httpPath);
     out.put("metadata", metadata);
+    return out;
+  }
+
+  /** A served type without the fields hidden from {@code path} on, through lists and unions. */
+  private static Object prune(Object type, String path, AtTable table, ReadRules rules) {
+    if (type instanceof List<?> list) {
+      return list.stream().map(item -> prune(item, path, table, rules)).toList();
+    }
+    if (!(type instanceof Map<?, ?> map)) {
+      return type;
+    }
+    Map<String, Object> out = new LinkedHashMap<>();
+    map.forEach(
+        (key, value) -> {
+          switch ((String) key) {
+            case "type", "of", "items" ->
+                out.put((String) key, prune(value, path, table, rules));
+            case "props" -> {
+              Map<String, Object> props = new LinkedHashMap<>();
+              ((Map<?, ?>) value)
+                  .forEach(
+                      (name, prop) -> {
+                        String at = path.isEmpty() ? (String) name : path + "." + name;
+                        if (table.visible(at, rules)) {
+                          props.put((String) name, prune(prop, at, table, rules));
+                        }
+                      });
+              out.put("props", props);
+            }
+            default -> out.put((String) key, value);
+          }
+        });
     return out;
   }
 }

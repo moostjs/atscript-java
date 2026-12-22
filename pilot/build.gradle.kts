@@ -27,6 +27,8 @@ sourceSets.main {
 dependencies {
   implementation(platform(org.springframework.boot.gradle.plugin.SpringBootPlugin.BOM_COORDINATES))
   implementation(project(":atscript-runtime"))
+  implementation(project(":atscript-db"))
   implementation("org.springframework.boot:spring-boot-starter-webmvc")
+  implementation("org.springframework.boot:spring-boot-starter-jdbc")
   testImplementation("org.springframework.boot:spring-boot-starter-webmvc-test")
 }
