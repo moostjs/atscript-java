@@ -60,7 +60,7 @@ final class RowPlan {
     Map<String, Object> out = new LinkedHashMap<>(capacity(top.length));
     for (Field field : top) {
       if (field.column != null) {
-        out.put(field.name, value(field.column, cells[field.cell]));
+        out.put(field.name, value(field.column, cells[field.cell], view));
       } else {
         object(out, field, cells);
       }
@@ -79,7 +79,7 @@ final class RowPlan {
         empty &= made.get(field.name) == null;
         continue;
       }
-      Object value = value(field.column, cells[field.cell]);
+      Object value = value(field.column, cells[field.cell], view);
       if (value != null || !field.column.partial()) {
         made.put(field.name, value);
         empty &= value == null;
@@ -97,7 +97,7 @@ final class RowPlan {
   }
 
   /** A value of the database as the model has it: exact numbers as text, small ones as numbers. */
-  private Object value(AtColumn column, Object cell) {
+  static Object value(AtColumn column, Object cell, boolean view) {
     if (cell == null) {
       return null;
     }

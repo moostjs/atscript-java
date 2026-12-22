@@ -49,6 +49,78 @@ public final class RequestException extends RuntimeException {
     return new RequestException(400, message, body);
   }
 
+  /** One entry of the {@code errors} of a body. */
+  static Map<String, Object> entry(
+      String path, String message, String code, Map<String, Object> params) {
+    Map<String, Object> entry = new LinkedHashMap<>();
+    entry.put("path", path);
+    entry.put("message", message);
+    if (code != null) {
+      entry.put("code", code);
+    }
+    if (params != null) {
+      entry.put("params", params);
+    }
+    return entry;
+  }
+
+  /** An answer about entries of a kind of their own under a code for all. */
+  static RequestException of(
+      int status, String reason, String message, String code, List<Map<String, Object>> errors) {
+    Map<String, Object> body = new LinkedHashMap<>();
+    body.put("message", message);
+    body.put("statusCode", status);
+    body.put("code", code);
+    body.put("errors", errors);
+    body.put("error", reason);
+    return new RequestException(status, message, body);
+  }
+
+  static RequestException conflict(String code, List<Map<String, Object>> errors) {
+    return of(409, "Conflict", (String) errors.get(0).get("message"), code, errors);
+  }
+
+  /** The database is busy with other writes: the same request may succeed later. */
+  static RequestException busy(String code, String message) {
+    return of(
+        503, "Service Unavailable", message, code, List.of(entry("", message, null, null)));
+  }
+
+  static RequestException unsupported(String path, String message) {
+    return badRequest(path, message, "NOT_SUPPORTED", null);
+  }
+
+  static RequestException versionWrite(String field) {
+    String message =
+        "Cannot write to version column \"" + field + "\" directly; omit it from the payload or use"
+            + " $cas for conflict detection";
+    return of(
+        400, "Bad Request", message, "VERSION_COLUMN_WRITE",
+        List.of(entry(field, message, null, null)));
+  }
+
+  static RequestException tooDeep(String path, int limit, int depth) {
+    String at = path.replaceAll("\\.(\\d+)", "[$1]");
+    String message =
+        "Nested write depth " + depth + " exceeds declared @db.depth.limit " + limit + " at '" + at
+            + "'";
+    return of(
+        400, "Bad Request", message, "DEPTH_EXCEEDED", List.of(entry(at, message, null, null)));
+  }
+
+  /** The row is not the one the client read: {@code current} is its version now. */
+  static RequestException versionMismatch(Object current) {
+    Map<String, Object> body = new LinkedHashMap<>();
+    body.put("message", "version_mismatch");
+    body.put("statusCode", 409);
+    body.put("code", "VERSION_MISMATCH");
+    body.put("params", Map.of("currentVersion", current));
+    body.put("kind", "version_mismatch");
+    body.put("currentVersion", current);
+    body.put("error", "Conflict");
+    return new RequestException(409, "version_mismatch", body);
+  }
+
   static RequestException invalidQuery(String path, String message) {
     return badRequest(path, message, "INVALID_QUERY", null);
   }

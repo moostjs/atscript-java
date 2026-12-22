@@ -16,6 +16,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.function.Supplier;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -27,7 +28,7 @@ class TableReaderTest {
       Path.of(System.getProperty("tables.dir", "../conformance/golden/tables"));
   private static final int COUNT = 57;
 
-  private static Database live() {
+  static Database live() {
     String url = System.getProperty("database.url");
     if (url == null) {
       return null;
@@ -61,6 +62,21 @@ class TableReaderTest {
       statements.add(List.of(sql.text(), sql.params()));
       return COUNT;
     }
+
+    @Override
+    public long update(Sql sql) {
+      throw new UnsupportedOperationException();
+    }
+
+    @Override
+    public <T> T transaction(Supplier<T> work) {
+      throw new UnsupportedOperationException();
+    }
+
+    @Override
+    public String columnType(AtTable table, AtColumn column) {
+      throw new UnsupportedOperationException();
+    }
   }
 
   @Test
@@ -68,7 +84,7 @@ class TableReaderTest {
     Path shop = Path.of("../conformance/golden/tables/graph.json");
     Map<String, Object> graph = object(AtJson.parse(Files.readString(shop)));
     Map<String, Object> tables = object(graph.get("tables"));
-    String name = tables.keySet().iterator().next();
+    String name = "shop.as#Coupon";
     Map<String, Object> table = object(tables.get(name));
     String id = (String) ((List<?>) table.get("preferredId")).get(0);
     for (Object column : (List<?>) table.get("columns")) {
@@ -76,7 +92,7 @@ class TableReaderTest {
         object(column).put("writeOnly", true);
       }
     }
-    AtTable sealed = AtTable.of(AtGraph.parse(AtJson.write(graph)).type("shop.as", name.split("#")[1]));
+    AtTable sealed = AtTable.of(AtGraph.parse(AtJson.write(graph)).type("shop.as", "Coupon"));
     IllegalArgumentException refused =
         assertThrows(IllegalArgumentException.class, () -> new TableReader(sealed, new Recorder()));
     assertTrue(refused.getMessage().contains("cannot be @db.writeOnly"), refused.getMessage());

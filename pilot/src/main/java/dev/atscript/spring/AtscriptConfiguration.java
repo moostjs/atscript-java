@@ -2,6 +2,8 @@ package dev.atscript.spring;
 
 import dev.atscript.db.Database;
 import dev.atscript.db.JdbcDatabase;
+import dev.atscript.db.Transactions;
+import java.util.function.Supplier;
 import javax.sql.DataSource;
 import org.apache.tomcat.util.buf.EncodedSolidusHandling;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
@@ -11,6 +13,8 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.datasource.TransactionAwareDataSourceProxy;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /** Everything a Spring MVC app needs to serve Atscript models. */
 @Configuration(proxyBeanMethods = false)
@@ -21,11 +25,19 @@ public class AtscriptConfiguration {
     return new AtscriptJacksonModule();
   }
 
-  /** Reads join the transaction of the service that asks for them. */
+  /** Reads and writes join the transaction of the service that asks for them. */
   @Bean
   @ConditionalOnMissingBean
-  Database atscriptDatabase(DataSource source) {
-    return new JdbcDatabase(new TransactionAwareDataSourceProxy(source));
+  Database atscriptDatabase(DataSource source, PlatformTransactionManager manager) {
+    TransactionTemplate template = new TransactionTemplate(manager);
+    return new JdbcDatabase(
+        new TransactionAwareDataSourceProxy(source),
+        new Transactions() {
+          @Override
+          public <T> T run(Supplier<T> work) {
+            return template.execute(status -> work.get());
+          }
+        });
   }
 
   /**

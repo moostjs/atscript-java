@@ -63,6 +63,11 @@ public final class ValidationError {
     return details;
   }
 
+  /** The same error at another path. */
+  public ValidationError at(String path) {
+    return new ValidationError(path, message, code, params, custom, details);
+  }
+
   ValidationError withDetails(List<ValidationError> details) {
     return new ValidationError(path, message, code, params, custom, details);
   }

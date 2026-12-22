@@ -142,6 +142,11 @@ public final class AtColumn {
     return (String) raw.get("default");
   }
 
+  /** Whether the database fills the default in. */
+  boolean nativeDefault() {
+    return raw.containsKey("native");
+  }
+
   /** Whether the column is of a JSON type of the database, not text holding JSON. */
   boolean json() {
     return json;

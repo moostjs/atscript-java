@@ -183,6 +183,18 @@ final class Walk implements ValidatorPlugin.Context {
   }
 
   @Override
+  public boolean validateAt(String name, AtNode type, Object value) {
+    int kept = strips.size();
+    push(name);
+    boolean passed = safe(type, value);
+    pop(!passed);
+    if (!passed) {
+      drop(kept);
+    }
+    return passed;
+  }
+
+  @Override
   public void error(String message) {
     error(message, null, null, Map.of(), null);
   }

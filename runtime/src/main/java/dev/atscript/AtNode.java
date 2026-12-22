@@ -1,6 +1,8 @@
 package dev.atscript;
 
+import java.util.Collection;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * One type as a model uses it: its {@linkplain AtDef structure}, its metadata and whether it may be
@@ -68,6 +70,30 @@ public final class AtNode {
   /** The type of property {@code name}, or null. */
   public AtNode prop(String name) {
     return def.prop(name);
+  }
+
+  /** The type as one that may not be missing. */
+  public AtNode required() {
+    return optional ? copy(def) : this;
+  }
+
+  /** The object type with these properties alone, and no name patterns. */
+  public AtNode only(Collection<String> names) {
+    AtDef part = new AtDef(def.kind, def.designType, def.literal, def.tags, def.cut);
+    String[] kept = names.toArray(String[]::new);
+    AtNode[] props = new AtNode[kept.length];
+    for (int i = 0; i < kept.length; i++) {
+      props[i] = Objects.requireNonNull(def.prop(kept[i]), kept[i]);
+    }
+    part.props(kept, props, new AtDef.PropPattern[0]);
+    return copy(part);
+  }
+
+  private AtNode copy(AtDef def) {
+    AtNode copy = new AtNode(def, metadata, id, false);
+    copy.refTarget = refTarget;
+    copy.refField = refField;
+    return copy;
   }
 
   /** A validator with the default options. */

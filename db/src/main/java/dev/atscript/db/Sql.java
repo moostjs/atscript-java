@@ -18,6 +18,11 @@ public record Sql(String text, List<Object> params) {
     return new Sql(text.append(after).toString(), params);
   }
 
+  /** The statement with more text after it. */
+  Sql then(String more) {
+    return new Sql(text + more, params);
+  }
+
   static String quote(String name) {
     return "\"" + name.replace("\"", "\"\"") + "\"";
   }

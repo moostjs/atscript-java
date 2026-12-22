@@ -41,6 +41,48 @@ export interface TColumnLayout {
   sealed?: 1
   /** The kind of default the database or a write fills in. */
   default?: string
+  /** The database fills the default in. */
+  native?: 1
+}
+
+/** A foreign key: its fields, and the table their values name a row of. */
+export interface TForeignKeyLayout {
+  fields: string[]
+  columns: string[]
+  target: string
+}
+
+/** What a write does beside storing what it is given. Paths are those of fields. */
+export interface TWriteLayout {
+  /** Filled in where an insert or a replace leaves them out, in this order. */
+  defaults?: Array<{ path: string; value?: unknown; fn?: 'now' | 'uuid' }>
+  /** Set to the current time by every update. */
+  now?: string[]
+  /** Counted up by every update. */
+  count?: string[]
+  /** Kept as inserted: an update drops them. */
+  insertOnly?: string[]
+  /** `@db.writable.create` / `@db.writable.update`. */
+  createOnly?: string[]
+  updateOnly?: string[]
+  /** Objects and arrays a patch merges into, instead of replacing them. */
+  merge?: string[]
+  /** Arrays that take patch operators. */
+  arrays?: string[]
+  /** Fields whose change does not count as a new version. */
+  exempt?: string[]
+  /** Declared but not stored. */
+  ignored?: string[]
+  /** Required write-only fields a patch may leave out only while one is stored. */
+  secrets?: string[]
+  /** Foreign keys the validator does not ask for, though the table does. */
+  requiredOnInsert?: string[]
+  requiredOnReplace?: string[]
+  foreignKeys?: TForeignKeyLayout[]
+  /** Unique indexes, with the names the database may report. */
+  uniques?: Array<{ name: string; names: string[]; fields: string[]; columns: string[] }>
+  /** How many levels of related rows a client may write. */
+  depth?: number
 }
 
 export interface TTableLayout {
@@ -64,6 +106,8 @@ export interface TTableLayout {
   relations?: Array<{ name: string; direction: string; isArray: boolean; target: number }>
   /** Fields the application computes after the read. */
   host?: string[]
+  /** Not for views. */
+  writes?: TWriteLayout
   /** The type as `/meta` serves it. */
   served: unknown
 }
@@ -151,7 +195,9 @@ function layoutOf(
       column.sealed = 1
     }
     if (fd.defaultValue) {
-      column.default = fd.defaultValue.kind === 'fn' ? fd.defaultValue.fn : 'value'
+      const { kind, fn } = fd.defaultValue
+      column.default = kind === 'fn' ? fn : 'value'
+      if (table.dbAdapter.nativeDefaultFns().has(fn)) column.native = 1
     }
     columns.push(column)
   }
@@ -187,7 +233,61 @@ function layoutOf(
     unique: table._totalOrderKeys().map((names: readonly string[]) => [...names]),
     ...(table.hostComputedFields.size > 0 ? { host: [...table.hostComputedFields.keys()] } : {}),
     ...(relations.length > 0 ? { relations } : {}),
+    ...(table.isView ? {} : { writes: writesOf(table, db) }),
     served: db.serializeMetaType(type),
+  }
+}
+
+/** The rules of the table's own write methods, some of which it keeps to itself. */
+function writesOf(table: any, db: any): TWriteLayout {
+  const meta = table.getMetadata()
+  const defaults: TWriteLayout['defaults'] = []
+  const fillable = (path: string) => !path.includes('.') || table._nestedDefaultFillable(path)
+  for (const [path, def] of meta.defaults) {
+    const make = table._sdkDefaultMaker(path, def, table.dbAdapter.nativeDefaultFns(), 0)
+    if (make && fillable(path)) {
+      defaults.push(def.kind === 'fn' ? { path, fn: def.fn } : { path, value: make() })
+    }
+  }
+  const uniques = [...meta.indexes.values()]
+    .filter((index: any) => index.type === 'unique')
+    .map((index: any) => {
+      const columns = index.fields.map((field: any) => field.name)
+      return {
+        name: index.name,
+        names: [...new Set([index.key, index.name, db.tableIndexName(table.tableName, index.key)])],
+        fields: columns.map((column: string) => meta.physicalToPath.get(column) ?? column),
+        columns,
+      }
+    })
+  const foreignKeys = [...meta.foreignKeys.values()].map((fk: any) => ({
+    fields: [...fk.fields],
+    columns: [...(fk.physicalFields ?? fk.fields)],
+    target: fk.targetTable,
+  }))
+  const all: Record<string, unknown[]> = {
+    defaults,
+    now: [...meta.onUpdateNow].filter(fillable),
+    count: [...meta.onUpdateInc],
+    insertOnly: [...meta.insertOnly],
+    createOnly: [...meta.createOnly],
+    updateOnly: [...meta.updateOnly],
+    merge: [...meta.mergePaths],
+    arrays: [...table.flatMap]
+      .filter(([, type]: any) => type.metadata.has('db.__topLevelArray') && !type.metadata.has('db.json'))
+      .map(([path]: any) => path),
+    exempt: [...meta.versionExemptPaths],
+    ignored: [...meta.ignoredFields].filter(path => !meta.navFields.has(path)),
+    secrets: table._nullableSecrets().map((secret: any) => secret.path),
+    requiredOnInsert: table._requiredFks('insert').map((fk: any) => fk.field),
+    requiredOnReplace: table._requiredFks('replace').map((fk: any) => fk.field),
+    foreignKeys,
+    uniques,
+  }
+  const depth = table.type.metadata.get('db.depth.limit')
+  return {
+    ...Object.fromEntries(Object.entries(all).filter(([, list]) => list.length > 0)),
+    ...(depth ? { depth } : {}),
   }
 }
 

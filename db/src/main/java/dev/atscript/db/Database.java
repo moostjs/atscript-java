@@ -1,12 +1,34 @@
 package dev.atscript.db;
 
 import java.util.List;
+import java.util.function.Supplier;
 
 /** Runs the statements of a table. */
 public interface Database {
-  /** The rows of a SELECT: a cell for each of {@code columns}, null for NULL. */
+  /**
+   * The rows of a SELECT, or of a write with RETURNING: a cell for each of {@code columns}, null for
+   * NULL.
+   *
+   * @throws ConstraintViolation when a write breaks a key
+   */
   List<Object[]> select(Sql sql, List<AtColumn> columns);
 
   /** The number a {@code SELECT COUNT(*)} gives. */
   long count(Sql sql);
+
+  /**
+   * Runs a write and tells how many rows it changed.
+   *
+   * @throws ConstraintViolation when it breaks a key
+   */
+  long update(Sql sql);
+
+  /**
+   * Runs {@code work} in one transaction, taken back when it throws. Inside another one it is part of
+   * that one.
+   */
+  <T> T transaction(Supplier<T> work);
+
+  /** The database's name for the type a column really has, such as {@code jsonb}. */
+  String columnType(AtTable table, AtColumn column);
 }

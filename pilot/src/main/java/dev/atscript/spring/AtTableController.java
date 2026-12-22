@@ -5,23 +5,28 @@ import dev.atscript.AtModel;
 import dev.atscript.AtType;
 import dev.atscript.db.AtTable;
 import dev.atscript.db.Database;
-import dev.atscript.db.ReadRules;
-import dev.atscript.db.TableMeta;
-import dev.atscript.db.TableReader;
+import dev.atscript.db.RequestException;
+import dev.atscript.db.TableWriter;
+import dev.atscript.db.WriteAction;
+import dev.atscript.db.WriteRules;
 import jakarta.servlet.http.HttpServletRequest;
 import java.nio.charset.StandardCharsets;
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
-import org.springframework.http.CacheControl;
+import java.util.EnumSet;
+import java.util.Set;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
-import org.springframework.util.DigestUtils;
-import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 
 /**
- * Serves a table to Atscript clients: {@code /meta} describes it, {@code /query}, {@code /pages} and
- * {@code /one} read it. Extend it, and give the class its path:
+ * Lets Atscript clients read and write a table: beside what {@link AtReadOnlyTableController}
+ * answers, POST inserts rows, PUT replaces, PATCH changes and DELETE removes them. Extend it, and
+ * give the class its path:
  *
  * <pre>{@code
  * @RestController
@@ -33,74 +38,57 @@ import org.springframework.web.bind.annotation.PathVariable;
  * }
  * }</pre>
  */
-public abstract class AtTableController<T extends AtModel> {
-  private record Meta(byte[] json, String etag) {}
-
-  private final TableReader reader;
-
-  /** The unrestricted answers, by the path the table is served at. */
-  private final Map<String, Meta> metas = new ConcurrentHashMap<>();
+public abstract class AtTableController<T extends AtModel> extends AtReadOnlyTableController<T> {
+  private final TableWriter writer;
 
   protected AtTableController(AtType<T> type, Database database) {
-    this.reader = new TableReader(AtTable.of(type.node()), database);
+    super(type, database);
+    this.writer = new TableWriter(AtTable.of(type.node()), database);
   }
 
-  /** What the current request may see. Override it to decide from the signed-in user. */
-  protected ReadRules rules() {
-    return ReadRules.ALL;
+  /** What the current request may write. Override it to decide from the signed-in user. */
+  protected WriteRules writeRules() {
+    return WriteRules.ALL;
   }
 
-  @GetMapping("/meta")
-  public ResponseEntity<byte[]> meta(HttpServletRequest request) {
-    String uri = request.getRequestURI();
-    String path = uri.substring(0, uri.length() - "/meta".length());
-    ReadRules rules = rules();
-    Meta meta =
-        rules == ReadRules.ALL
-            ? metas.computeIfAbsent(path, at -> describe(at, rules))
-            : describe(path, rules);
-    // (a client asks again each time, and is told when nothing changed)
-    return ResponseEntity.ok()
+  @Override
+  protected Set<WriteAction> writable() {
+    return EnumSet.allOf(WriteAction.class);
+  }
+
+  @PostMapping(path = {"", "/"}, consumes = MediaType.APPLICATION_JSON_VALUE)
+  public ResponseEntity<byte[]> insert(@RequestBody byte[] body, HttpServletRequest request) {
+    Object stored = writer.insert(parse(body), request.getQueryString(), rules(), writeRules());
+    return ResponseEntity.status(HttpStatus.CREATED)
         .contentType(MediaType.APPLICATION_JSON)
-        .cacheControl(CacheControl.noCache().cachePrivate())
-        .varyBy("Authorization", "Cookie")
-        .eTag(meta.etag)
-        .body(meta.json);
+        .body(json(stored));
   }
 
-  private Meta describe(String path, ReadRules rules) {
-    byte[] json = json(TableMeta.of(reader.table(), path, rules));
-    return new Meta(json, "W/\"" + DigestUtils.md5DigestAsHex(json) + "\"");
+  @PutMapping(path = {"", "/"}, consumes = MediaType.APPLICATION_JSON_VALUE)
+  public ResponseEntity<byte[]> replace(@RequestBody byte[] body) {
+    return answer(writer.replace(parse(body), rules(), writeRules()));
   }
 
-  @GetMapping("/query")
-  public ResponseEntity<byte[]> query(HttpServletRequest request) {
-    Object answer = reader.query(request.getQueryString(), rules());
-    return answer instanceof Long count
-        ? ResponseEntity.ok().contentType(MediaType.TEXT_PLAIN).body(json(count))
-        : answer(answer);
+  @PatchMapping(path = {"", "/"}, consumes = MediaType.APPLICATION_JSON_VALUE)
+  public ResponseEntity<byte[]> update(@RequestBody byte[] body) {
+    return answer(writer.update(parse(body), rules(), writeRules()));
   }
 
-  @GetMapping("/pages")
-  public ResponseEntity<byte[]> pages(HttpServletRequest request) {
-    return answer(reader.pages(request.getQueryString(), rules()));
+  @DeleteMapping("/{id}")
+  public ResponseEntity<byte[]> remove(@PathVariable String id) {
+    return answer(writer.remove(id, rules(), writeRules()));
   }
 
-  @GetMapping("/one/{id}")
-  public ResponseEntity<byte[]> one(@PathVariable String id, HttpServletRequest request) {
-    return answer(reader.one(id, request.getQueryString(), rules()));
+  @DeleteMapping({"", "/"})
+  public ResponseEntity<byte[]> removeByKey(HttpServletRequest request) {
+    return answer(writer.removeByKey(request.getQueryString(), rules(), writeRules()));
   }
 
-  @GetMapping("/one")
-  public ResponseEntity<byte[]> one(HttpServletRequest request) {
-    return answer(reader.one(request.getQueryString(), rules()));
-  }
-
-  private static ResponseEntity<byte[]> answer(Object body) {
-    return ResponseEntity.ok().contentType(MediaType.APPLICATION_JSON).body(json(body));
-  }
-
-  private static byte[] json(Object value) {
-    return AtJson.write(value).getBytes(StandardCharsets.UTF_8);
+  private static Object parse(byte[] body) {
+    try {
+      return AtJson.parse(new String(body, StandardCharsets.UTF_8));
+    } catch (IllegalArgumentException e) {
+      throw RequestException.badRequest("", "Malformed request body", "INVALID_QUERY", null);
+    }
   }
 }

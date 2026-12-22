@@ -12,18 +12,16 @@ import path from 'node:path'
 import { parseArgs } from 'node:util'
 
 import * as db from '@atscript/db'
-import dbPlugin from '@atscript/db/plugin'
-import { MongoPlugin } from '@atscript/db-mongo/plugin'
-import { PgDriver, PostgresAdapter } from '@atscript/db-postgres'
-import { PostgresPlugin } from '@atscript/db-postgres/plugin'
+import { PgDriver } from '@atscript/db-postgres'
 import { AsDbReadableController, ReadableController } from '@atscript/moost-db'
 import { MoostHttp } from '@moostjs/event-http'
 import { Inherit, Moost } from 'moost'
 
 import { dumpGraph, loadModels } from '../packages/java/src/graph.ts'
-import type { TDbRuntime, TTableLayout } from '../packages/java/src/tables.ts'
+import type { TTableLayout } from '../packages/java/src/tables.ts'
 import { fill, liveRequests } from './fill.ts'
 import { requestsOf, rowsOf } from './requests.ts'
+import { openTables } from './space.ts'
 
 const here = import.meta.dirname
 const { values: args } = parseArgs({
@@ -35,20 +33,12 @@ const { values: args } = parseArgs({
   },
 })
 
-// (the framework lists every route it adds)
-process.stdout.write = ((write) => (text: any, ...rest: any[]) =>
-  /^\d+ tables,/.test(String(text)) ? write(text, ...rest) : true)(process.stdout.write.bind(process.stdout)) as never
-
 const resources = path.join(here, '../db/src/main')
 writeFileSync(
   path.join(resources, 'resources/dev/atscript/db/controls.json'),
   `${JSON.stringify(dumpGraph(await loadModels({ rootDir: path.join(resources, 'atscript') })))}\n`
 )
 
-const models = await loadModels({
-  rootDir: args.root,
-  plugins: [dbPlugin(), MongoPlugin(), PostgresPlugin()],
-})
 const at = (index: Map<string, number>, text: string) =>
   index.get(text) ?? (index.set(text, index.size), index.size - 1)
 let statements: Array<{ sql: string; params: unknown[] }> = []
@@ -70,29 +60,7 @@ const all = async (sql: string, params: unknown[] = []) => {
 }
 const recorder = { all, get: async (sql: string, params?: unknown[]) => (await all(sql, params))[0] ?? null }
 const driver = args.database ? new PgDriver(args.database) : recorder
-const space = new db.DbSpace(() => new PostgresAdapter(driver as never), {
-  encryption: { defaultKeyId: 'k', keys: { k: Buffer.alloc(32).toString('base64') } },
-} as never) as any
-const runtime: TDbRuntime = { db, space }
-// (test models may be wrong on purpose: what `@atscript/db` refuses has no answer to compare)
-const refused: string[] = []
-const probe = new Moost()
-class Probe extends AsDbReadableController<any> {
-  computeHost() {}
-}
-for (const [file, types] of models) {
-  for (const [name, type] of types) {
-    try {
-      if (!db.isDbEntityType(type)) continue
-      const table = space.get(type)
-      table.fieldDescriptors
-      new Probe(probe, table)
-    } catch (error) {
-      types.delete(name)
-      refused.push(`${file}#${name}: ${(error as Error).message.slice(0, 110)}`)
-    }
-  }
-}
+const { models, space, runtime, refused } = await openTables(args.root, driver)
 const paths = new Map<string, string>()
 const controllers: Function[] = []
 for (const [file, types] of models) {

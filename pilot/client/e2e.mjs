@@ -7,6 +7,7 @@ import { spawn } from 'node:child_process'
 import { existsSync, globSync } from 'node:fs'
 import path from 'node:path'
 
+import { Client } from '@atscript/db-client'
 import { chromium } from 'playwright'
 import { createServer } from 'vite'
 
@@ -116,6 +117,51 @@ try {
   assert.deepEqual(asked.filter(a => a.status !== 200), [])
   assert.deepEqual(problems.filter(p => !/400/.test(p)), [])
   console.log('table served by Java')
+
+  // ── Writes, with the client the UI uses ───────────────────────────────────
+  const customers = new Client(`${process.env.SERVER_URL}/api/customers`)
+  const guest = {
+    name: 'Zed', email: 'Zed@Example.com', level: 'gold', newsletter: true, address: { city: 'Bath', country: 'GB' },
+    stays: 1, spent: '10.50', note: 'late arrival',
+  }
+  const total = await customers.count()
+  const { insertedId } = await customers.insert(guest)
+  const stored = await customers.one(insertedId)
+  assert.deepEqual(
+    [stored.email, stored.spent, stored.address, 'note' in stored],
+    ['zed@example.com', '10.50', { city: 'Bath', country: 'GB' }, false]
+  )
+  await assert.rejects(customers.insert(guest), error => {
+    assert.equal(error.status, 409)
+    assert.deepEqual([error.body.errors[0].path, error.body.errors[0].code], ['email', 'UNIQUE'])
+    return true
+  })
+  // (the client checks a row before it sends it; the server does so by itself)
+  await assert.rejects(customers.insert({ ...guest, email: 'no' }), { name: 'ClientValidationError' })
+  const raw = await fetch(`${process.env.SERVER_URL}/api/customers`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ ...guest, email: 'no' }),
+  })
+  assert.deepEqual([raw.status, (await raw.json()).errors[0].path], [400, 'email'])
+  assert.deepEqual(await customers.update({ id: insertedId, stays: { $inc: 2 }, address: { city: 'York', country: 'GB' } }), {
+    matchedCount: 1,
+    modifiedCount: 1,
+  })
+  const changed = await customers.one(insertedId)
+  assert.deepEqual([changed.stays, changed.address.city, changed.name], [3, 'York', 'Zed'])
+  await customers.replace({ ...guest, id: insertedId, name: 'Zoë' })
+  assert.equal((await customers.one(insertedId)).stays, 1)
+  // Several at once: all or none
+  const many = [1, 2, 3].map(i => ({ ...guest, email: `zed${i}@example.com` }))
+  await assert.rejects(customers.insert([...many, guest]), { status: 409 })
+  assert.equal(await customers.count(), total + 1)
+  const skipped = await customers.insert([...many, guest], { onConflict: 'ignore' })
+  assert.deepEqual([skipped.insertedCount, skipped.conflicts], [3, [3]])
+  for (const id of [insertedId, ...skipped.insertedIds]) await customers.remove(id)
+  assert.equal(await customers.count(), total)
+  await assert.rejects(customers.remove(insertedId), { status: 404 })
+  console.log('rows written through Java')
 } finally {
   await browser?.close()
   await client.close()

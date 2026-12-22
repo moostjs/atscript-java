@@ -2,7 +2,9 @@ package dev.atscript.db;
 
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * What {@code GET /meta} answers: all a client knows about a table. It names only what this server
@@ -24,6 +26,12 @@ public final class TableMeta {
 
   /** {@link #of(AtTable, String)} without the fields the rules hide. */
   public static Map<String, Object> of(AtTable table, String httpPath, ReadRules rules) {
+    return of(table, httpPath, rules, Set.of());
+  }
+
+  /** {@code writes} are the things clients may do to the rows beside reading them. */
+  public static Map<String, Object> of(
+      AtTable table, String httpPath, ReadRules rules, Set<WriteAction> writes) {
     Map<String, Object> out = new LinkedHashMap<>();
     out.put("searchable", false);
     out.put("vectorSearchable", false);
@@ -39,6 +47,11 @@ public final class TableMeta {
     crud.put("query", QUERY_CONTROLS);
     crud.put("pages", PAGES_CONTROLS);
     crud.put("one", ONE_CONTROLS);
+    for (WriteAction action : writes) {
+      crud.put(
+          action.name().toLowerCase(Locale.ROOT),
+          action == WriteAction.INSERT ? List.of("onConflict") : List.of());
+    }
     out.put("crud", crud);
     if (table.versionColumn() != null) {
       out.put("versionColumn", table.versionColumn());

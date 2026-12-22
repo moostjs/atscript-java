@@ -60,6 +60,10 @@ public final class AtDef {
     public AtNode node() {
       return node;
     }
+
+    public boolean matches(String name) {
+      return regex.test(name);
+    }
   }
 
   final Kind kind;

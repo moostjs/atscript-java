@@ -38,6 +38,7 @@ public final class AtTable {
   private final List<RowId> rowIds;
   private final List<Relation> relations;
   private final Set<String> inside;
+  private final WriteLayout writes;
   private final Map<String, List<AtColumn>> below = new HashMap<>();
 
   private AtTable(AtNode type) {
@@ -78,6 +79,8 @@ public final class AtTable {
     this.objects = Collections.unmodifiableMap(objects);
     this.rowIds = List.copyOf(rowIds);
     this.relations = List.copyOf(relations);
+    Object writes = layout.get("writes");
+    this.writes = writes == null ? WriteLayout.none() : new WriteLayout(object(writes));
     this.inside = Set.copyOf(strings(layout.getOrDefault("inside", List.of())));
   }
 
@@ -208,6 +211,10 @@ public final class AtTable {
   /** The columns of an object kept as columns. */
   List<AtColumn> below(String path) {
     return below.getOrDefault(path, List.of());
+  }
+
+  WriteLayout writes() {
+    return writes;
   }
 
   /** The fields the application computes after a read. */

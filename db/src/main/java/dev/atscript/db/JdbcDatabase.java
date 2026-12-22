@@ -12,6 +12,7 @@ import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import javax.sql.DataSource;
@@ -23,10 +24,25 @@ public final class JdbcDatabase implements Database {
   private static final Pattern INVALID_INPUT =
       Pattern.compile("invalid input syntax for type ([\\w ]+)");
 
-  private final DataSource source;
+  private static final Pattern KEY = Pattern.compile("Key \\(([^)]+)\\)=");
+  private static final Pattern REFERENCED =
+      Pattern.compile("is still referenced from table \"([^\"]+)\"");
 
+  private final DataSource source;
+  private final Transactions transactions;
+
+  /** The connection of the transaction this thread is in, when they are this object's own. */
+  private final ThreadLocal<Connection> open = new ThreadLocal<>();
+
+  /** Transactions are this object's own. */
   public JdbcDatabase(DataSource source) {
+    this(source, null);
+  }
+
+  /** {@code source} must give the connection of the transaction {@code transactions} has open. */
+  public JdbcDatabase(DataSource source, Transactions transactions) {
     this.source = source;
+    this.transactions = transactions;
   }
 
   @Override
@@ -60,13 +76,84 @@ public final class JdbcDatabase implements Database {
         });
   }
 
+  @Override
+  public long update(Sql sql) {
+    return prepared(sql, PreparedStatement::executeLargeUpdate);
+  }
+
+  @Override
+  public String columnType(AtTable table, AtColumn column) {
+    String from = (table.schema() == null ? "" : Sql.quote(table.schema()) + ".");
+    Sql none =
+        new Sql(
+            "SELECT " + Sql.quote(column.name()) + " FROM " + from + Sql.quote(table.name())
+                + " LIMIT 0",
+            List.of());
+    return run(none, result -> result.getMetaData().getColumnTypeName(1));
+  }
+
+  @Override
+  public <T> T transaction(Supplier<T> work) {
+    if (transactions != null) {
+      return transactions.run(work);
+    }
+    if (open.get() != null) {
+      return work.get();
+    }
+    try (Connection connection = source.getConnection()) {
+      boolean auto = connection.getAutoCommit();
+      connection.setAutoCommit(false);
+      open.set(connection);
+      try {
+        T out = work.get();
+        connection.commit();
+        return out;
+      } catch (Throwable e) {
+        connection.rollback();
+        throw e;
+      } finally {
+        open.remove();
+        connection.setAutoCommit(auto);
+      }
+    } catch (SQLException e) {
+      throw refused(new Sql("COMMIT", List.of()), e);
+    }
+  }
+
   private interface Work<R> {
     R from(ResultSet result) throws SQLException;
   }
 
+  private interface Run<R> {
+    R with(PreparedStatement statement) throws SQLException;
+  }
+
   private <R> R run(Sql sql, Work<R> work) {
-    try (Connection connection = source.getConnection();
-        PreparedStatement statement = connection.prepareStatement(sql.text())) {
+    return prepared(
+        sql,
+        statement -> {
+          try (ResultSet result = statement.executeQuery()) {
+            return work.from(result);
+          }
+        });
+  }
+
+  private <R> R prepared(Sql sql, Run<R> run) {
+    Connection own = open.get();
+    try {
+      if (own != null) {
+        return prepared(own, sql, run);
+      }
+      try (Connection connection = source.getConnection()) {
+        return prepared(connection, sql, run);
+      }
+    } catch (SQLException e) {
+      throw refused(sql, e);
+    }
+  }
+
+  private static <R> R prepared(Connection connection, Sql sql, Run<R> run) throws SQLException {
+    try (PreparedStatement statement = connection.prepareStatement(sql.text())) {
       int at = 1;
       for (Object param : sql.params()) {
         // (as text of no type: the database reads it as the type of what it is compared with)
@@ -76,16 +163,29 @@ public final class JdbcDatabase implements Database {
           statement.setObject(at++, text(param), Types.OTHER);
         }
       }
-      try (ResultSet result = statement.executeQuery()) {
-        return work.from(result);
-      }
-    } catch (SQLException e) {
-      throw refused(sql, e);
+      return run.with(statement);
     }
   }
 
   private static String text(Object param) {
-    return param instanceof List ? AtJson.write(param) : JsValues.string(param);
+    return param instanceof List ? AtJson.write(param) : wellFormed(JsValues.string(param));
+  }
+
+  /** Half a character cannot be stored: the replacement character is, as Node does it. */
+  private static String wellFormed(String text) {
+    StringBuilder out = null;
+    for (int i = 0; i < text.length(); i++) {
+      if (!Character.isSurrogate(text.charAt(i))) {
+        continue;
+      }
+      if (i + 1 < text.length() && Character.isSurrogatePair(text.charAt(i), text.charAt(i + 1))) {
+        i++;
+        continue;
+      }
+      out = out == null ? new StringBuilder(text) : out;
+      out.setCharAt(i, '\uFFFD');
+    }
+    return out == null ? text : out.toString();
   }
 
   // ── Results ───────────────────────────────────────────────────────────────
@@ -145,10 +245,48 @@ public final class JdbcDatabase implements Database {
 
   // ── Errors ────────────────────────────────────────────────────────────────
 
+  /** A write that breaks a key, or null. */
+  private static ConstraintViolation violation(SQLException e, ServerErrorMessage server) {
+    boolean unique = "23505".equals(e.getSQLState());
+    if (server == null || !unique && !"23503".equals(e.getSQLState())) {
+      return null;
+    }
+    String detail = server.getDetail() == null ? String.valueOf(server.getMessage()) : server.getDetail();
+    Matcher referenced = REFERENCED.matcher(detail);
+    if (!unique && referenced.find()) {
+      return new ConstraintViolation(
+          ConstraintViolation.Kind.STILL_REFERENCED, null, List.of(), referenced.group(1), e);
+    }
+    Matcher key = KEY.matcher(detail);
+    List<String> columns = new ArrayList<>();
+    if (key.find()) {
+      for (String column : key.group(1).split(",")) {
+        columns.add(column.trim().replaceAll("^\"|\"$", ""));
+      }
+    }
+    return new ConstraintViolation(
+        unique ? ConstraintViolation.Kind.UNIQUE : ConstraintViolation.Kind.MISSING_TARGET,
+        server.getConstraint(), columns, null, e);
+  }
+
   /** A value of the request the database cannot read is the client's fault, anything else is not. */
   private static RuntimeException refused(Sql sql, SQLException e) {
     ServerErrorMessage server = e instanceof PSQLException pg ? pg.getServerErrorMessage() : null;
+    ConstraintViolation violation = violation(e, server);
+    if (violation != null) {
+      return violation;
+    }
     String message = server == null ? String.valueOf(e.getMessage()) : server.getMessage();
+    String busy =
+        switch (String.valueOf(e.getSQLState())) {
+          case "40P01" -> "DEADLOCK";
+          case "55P03" -> "LOCK_TIMEOUT";
+          case "40001" -> "SERIALIZATION_FAILURE";
+          default -> null;
+        };
+    if (busy != null) {
+      return RequestException.busy(busy, message);
+    }
     String told =
         switch (String.valueOf(e.getSQLState())) {
           case "22003" -> "Numeric value out of range";

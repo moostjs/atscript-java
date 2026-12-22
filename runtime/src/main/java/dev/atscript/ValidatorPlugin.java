@@ -25,6 +25,9 @@ public interface ValidatorPlugin {
     /** Validates a value at the current path; its errors are reported here. */
     boolean validate(AtNode type, Object value);
 
+    /** {@link #validate} for a value inside the current one, whose type may let it be missing. */
+    boolean validateAt(String name, AtNode type, Object value);
+
     /** Reports an error with the app's own text at the current path. */
     void error(String message);
 

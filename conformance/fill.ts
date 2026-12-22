@@ -51,6 +51,23 @@ const MAKE: Record<string, (i: number) => Record<string, unknown>> = {
     extra: maybe({ a: i, b: pick(TEXTS) }),
     label: maybe(pick(['Red', 'RED', 'red', 'Blue'])),
   }),
+  Team: i => ({ id: i + 1, name: pick(TEXTS) }),
+  Task: i => ({
+    teamId: 1 + (i % 7),
+    reviewTeamId: maybe(1 + (i % 5)),
+    ref: `REF-${i}`,
+    status: pick(['open', 'done']),
+    cost: pick(['0', '12.50', '9999999.99']),
+    views: maybe(i),
+    plan: { start: maybe(i), effort: i, owner: maybe({ name: pick(TEXTS), mail: maybe('a@b.c') }), note: maybe('n') },
+    place: maybe({ city: pick(TEXTS), floor: maybe(i), code: `code-${i}` }),
+    lines: Array.from({ length: i % 4 }, (_, k) => ({ sku: `s${k}`, qty: k, text: maybe('T') })),
+    steps: maybe([{ key: 'a', text: 'A', token: 'ta' }, { key: 'b', text: 'B' }, { key: 'a', text: 'A2' }].slice(0, i % 4)),
+    labels: ['x', 'y', 'z'].slice(0, i % 4),
+    numbers: maybe([1, 2, 2, 1.5].slice(0, i % 5)),
+    meta: maybe({ a: i, 'x-one': 'X' }),
+    amount: pick([undefined, null, { value: 1.5, unit: 'kg' }]),
+  }),
   Coupon: i => ({
     id: `123e4567-e89b-42d3-a456-4266141740${String(i).padStart(2, '0')}`,
     code: i === 7 ? '123e4567-e89b-42d3-a456-426614174001' : `C${i}`,
@@ -97,9 +114,76 @@ export const liveRequests: Record<string, string[]> = {
   ],
 }
 
+/** Writes that meet the rows there are, for each table. */
+export const liveWrites: Record<string, Array<[string, string, unknown?]>> = {
+  'shop.as#Customer': [
+    ['POST', '/', { email: 'USER3@example.com', name: 'x', level: 'gold', active: true, billing: { rate: 1 }, settings: { theme: 't', sizes: [] }, tags: [], balance: '1', points: '1' }],
+    ['POST', '/?$onConflict=ignore', { email: 'USER3@example.com', name: 'x', level: 'gold', active: true, billing: { rate: 1 }, settings: { theme: 't', sizes: [] }, tags: [], balance: '1', points: '1' }],
+    ['PATCH', '/', { id: 1, email: 'user2@example.com' }],
+    ['PATCH', '/', { email: 'user2@example.com', name: 'By mail' }],
+    ['PATCH', '/', { email: 'USER2@EXAMPLE.COM', name: 'By mail' }],
+    ['PATCH', '/', { id: 99999999999, name: 'x' }], ['PATCH', '/', { id: 999, name: 'x' }],
+    ['PATCH', '/', { id: 2, visits: 40000 }], ['PATCH', '/', { id: 2, visits: { $inc: 40000 } }],
+    ['PATCH', '/', { id: 2, visits: { $inc: 1.5 } }], ['PATCH', '/', { id: 2, visits: { $mul: 2 }, score: { $dec: 0.1 } }],
+    ['PATCH', '/', { id: 2, balance: '99999999999.99' }], ['PATCH', '/', { id: 2, balance: '1.005' }],
+    ['PATCH', '/', { id: 2, name: 'a\u0000b' }], ['PATCH', '/', { id: 2, settings: { theme: '\ud800', sizes: [] } }],
+    ['PATCH', '/', [{ id: 1, name: 'one' }, { id: 2, name: 'two' }, { id: 2, email: 'user1@example.com' }]],
+    ['PATCH', '/', [{ id: 1, name: 'one' }, { id: 999, name: 'none' }]],
+    ['PATCH', '/', { id: 3, address: { street: 's', city: 'c', spot: [4.9, 52.4] } }], ['PATCH', '/', { id: 3, address: null }],
+    ['PUT', '/', { id: 3, email: 'new@example.com', name: 'x', level: 'gold', active: true, billing: { rate: 1.23456 }, settings: { theme: 't', sizes: [1e21, 0.1] }, tags: ['a'], balance: '1', points: '9223372036854775807' }],
+    ['DELETE', '/3'], ['DELETE', '/user4%40example.com'], ['DELETE', '/USER4%40EXAMPLE.COM'], ['DELETE', '/?email=user5@example.com'], ['DELETE', '/999'],
+  ],
+  'shop.as#Stock': [
+    ['PATCH', '/', { warehouse: 'w1', sku: 'nope', amount: 1, version: 0 }],
+    ['PUT', '/', [{ warehouse: 'w1', sku: 'nope', amount: 1 }]],
+    ['POST', '/', [{ warehouse: 'n', sku: 'a', amount: 1, extra: { a: 1 } }, { warehouse: 'n', sku: 'a', amount: 2 }]],
+    ['POST', '/?$onConflict=ignore', [{ warehouse: 'n', sku: 'a', amount: 1, ratio: 0.1 }, { warehouse: 'n', sku: 'a', amount: 2 }, { warehouse: 'n', sku: 'b', amount: 2 }]],
+  ],
+  'shop.as#Coupon': [
+    ['POST', '/', { code: 'C1', left: 'a', right: 1, value: { percent: 1 } }], ['POST', '/', { code: 'new', left: 'l1', right: 1, value: { percent: 1 } }],
+    ['POST', '/', { code: 'new', left: 'a', right: 1, value: { amount: '1', currency: 'EUR' }, mixed: '5' }],
+    ['POST', '/?$onConflict=ignore', [
+      { code: 'C1', left: 'a', right: 1, value: { percent: 1 } }, { code: 'n1', left: 'l1', right: 1, value: { percent: 1 } },
+      { id: '123E4567-E89B-42D3-A456-426614174099', code: 'n2', left: 'a', right: 2, value: { percent: 1 } },
+      { id: '123e4567-e89b-42d3-a456-426614174099', code: 'n3', left: 'a', right: 3, value: { percent: 1 } },
+    ]],
+    ['PATCH', '/', { code: 'C2', value: { percent: 7 } }], ['PATCH', '/', { left: 'l2', right: 2, mixed: 12 }],
+    ['PATCH', '/', { id: 'nope', mixed: 12 }], ['PATCH', '/', { code: 'C2', value: { amount: '1.5', currency: 'USD' } }],
+    ['DELETE', '/C3'], ['DELETE', '/123e4567-e89b-42d3-a456-426614174000'], ['DELETE', '/?left=l3&right=3'], ['DELETE', '/?left=l3&right=4'],
+  ],
+  'orders.as#Team': [
+    ['DELETE', '/1'], ['DELETE', '/60'], ['PATCH', '/', { id: 1, name: 'x' }], ['POST', '/', { id: 1, name: 'x' }],
+    ['POST', '/', [{ id: 101, name: 'x' }, { id: 1, name: 'x' }]], ['POST', '/?$onConflict=ignore', [{ id: 101, name: 'x' }, { id: 1, name: 'x' }]],
+  ],
+  'orders.as#Task': [
+    ['PATCH', '/', { id: 1, teamId: 999 }], ['PATCH', '/', { id: 1, reviewTeamId: null }], ['PATCH', '/', { id: 2, version: 0, status: 'done' }],
+    ['PATCH', '/', { id: 2, version: 1, status: 'done' }], ['PATCH', '/', { id: 2, version: 0 }], ['PATCH', '/', { id: 2 }],
+    ['PATCH', '/', { id: 2, views: 7 }], ['PATCH', '/', { id: 2, views: { $inc: 7 }, version: 0 }], ['PATCH', '/', { id: 2, plan: { note: 'only' } }],
+    ['PATCH', '/', { id: 2, plan: { note: 'both', effort: { $inc: 1 } } }], ['PATCH', '/', { id: 2, plan: { owner: { mail: 'UP@CASE' } } }],
+    ['PATCH', '/', { id: 2, plan: { owner: null } }], ['PATCH', '/', { id: 2, plan: {} }], ['PATCH', '/', { id: 2, plan: { owner: {} } }],
+    ['PATCH', '/', { id: 2, ref: 'ref-other', status: 'done' }], ['PATCH', '/', { ref: ' ref-3 ', status: 'done' }],
+    ['PATCH', '/', { id: 2, closedBy: 'me', draft: 'dropped' }],
+    ...[2, 3, 4, 5, 6, 7, 8, 9].flatMap((id): Array<[string, string, unknown]> => [
+      ['PATCH', '/', { id, place: { city: 'new' } }], ['PATCH', '/', { id, place: { city: 'new', code: 'c' } }], ['PATCH', '/', { id, place: null }],
+      ['PATCH', '/', { id, lines: { $update: [{ sku: 's1', qty: 9 }], $insert: [{ sku: 's1' }, { sku: 'n', text: 'UP' }], $remove: [{ sku: 's0' }] } }],
+      ['PATCH', '/', { id, lines: { $upsert: [{ sku: 's1', text: 'UP' }, { sku: 'n' }] } }], ['PATCH', '/', { id, steps: { $update: [{ key: 'a', text: 'new' }] } }],
+      ['PATCH', '/', { id, steps: { $upsert: [{ key: 'a', text: 'new' }, { key: 'c', text: 'C' }], $remove: [{ key: 'b' }] } }],
+      ['PATCH', '/', { id, labels: { $insert: ['x', 'new'], $remove: ['y'] } }], ['PATCH', '/', { id, numbers: { $insert: [2], $remove: [1.5], $upsert: [1, 8] } }],
+      ['PATCH', '/', { id, numbers: { $remove: [] } }], ['PATCH', '/', { id, meta: { list: { $insert: [1] } } }], ['PATCH', '/', { id, amount: { value: 2, unit: 'lb' } }],
+      ['PUT', '/', { id, teamId: 1, ref: 'kept', cost: '1', plan: { effort: 1 }, lines: [{ sku: 'q' }], labels: [] }],
+      ['PUT', '/', { id, version: 0, teamId: 1, cost: '1', plan: { effort: 1 }, lines: [], labels: ['a'], place: { city: 'c', code: 'd' }, meta: {} }],
+    ]),
+    ['POST', '/', { teamId: 1, ref: 'ref-1', cost: '1', plan: { effort: 1 }, lines: [], labels: [] }],
+    ['POST', '/', { teamId: 999, ref: 'new', plan: { effort: 1 }, lines: [], labels: [] }], ['POST', '/', { ref: 'new', plan: { effort: 1 }, lines: [], labels: [] }],
+    ['POST', '/', { teamId: 1, ref: ' new ', plan: { effort: 1 }, lines: [{ sku: 'a' }], labels: [], meta: {}, closedBy: 'x' }],
+    ['PATCH', '/', { ref: null, status: 'done' }],
+  ],
+}
+
 export async function fill(driver: PgDriver, space: any, models: TLoadedModels): Promise<void> {
-  const types = [...models.get('shop.as')!].filter(([name]) => MAKE[name])
-  await driver.exec('DROP TABLE IF EXISTS customers, coupons, __atscript_control, __atscript_counters CASCADE')
+  const all = new Map([...models.values()].flatMap(types => [...types]))
+  const types = Object.keys(MAKE).map(name => [name, all.get(name)!] as const)
+  await driver.exec('DROP TABLE IF EXISTS customers, coupons, tasks, teams, __atscript_control, __atscript_counters CASCADE')
   await driver.exec('DROP SCHEMA IF EXISTS warehouse CASCADE; CREATE SCHEMA warehouse')
   await syncSchema(space, types.map(([, type]) => type))
   for (const [name, type] of types) {
