@@ -97,6 +97,14 @@ public final class AtGraph {
     for (int i = 0; i < defs.length; i++) {
       link(defs[i], object(rawDefs.get(i)), nodes);
     }
+    Map<String, Object> tables = object(graph.getOrDefault("tables", Map.of()));
+    for (Object raw : tables.values()) {
+      Map<String, Object> layout = object(raw);
+      for (Object column : list(layout.get("columns"))) {
+        object(column).computeIfPresent("node", (key, at) -> nodes[index(at)]);
+      }
+      nodes[index(layout.get("node"))].layout = Collections.unmodifiableMap(layout);
+    }
     Map<String, Map<String, AtNode>> files = new LinkedHashMap<>();
     for (Map.Entry<String, Object> file : object(graph.get("files")).entrySet()) {
       Map<String, AtNode> types = new LinkedHashMap<>();

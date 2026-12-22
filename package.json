@@ -8,8 +8,16 @@
   },
   "devDependencies": {
     "@atscript/core": "0.2.48",
+    "@atscript/db": "0.1.231",
+    "@atscript/db-mongo": "0.1.231",
+    "@atscript/db-postgres": "0.1.231",
+    "@atscript/moost-db": "0.1.231",
     "@atscript/typescript": "0.2.48",
+    "@moostjs/event-http": "0.7.25",
     "@types/node": "^24.0.0",
+    "@uniqu/core": "0.6.0",
+    "@uniqu/url": "0.6.0",
+    "moost": "0.7.25",
     "typescript": "~5.9.0"
   },
   "packageManager": "pnpm@10.33.0"

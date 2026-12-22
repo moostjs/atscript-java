@@ -1,0 +1,82 @@
+package dev.atscript.db;
+
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * What {@code GET /meta} answers: all a client knows about a table. It names only what this server
+ * does; a client does not offer the rest.
+ */
+public final class TableMeta {
+  static final List<String> QUERY_CONTROLS =
+      List.of("filter", "insights", "skip", "limit", "count", "sort", "nulls", "select", "actions");
+  static final List<String> PAGES_CONTROLS =
+      List.of("filter", "page", "size", "sort", "nulls", "select", "actions");
+  static final List<String> ONE_CONTROLS = List.of("select", "actions");
+
+  private TableMeta() {}
+
+  /** The metadata of a table served for reading at {@code httpPath} ({@code /api/users}). */
+  public static Map<String, Object> of(AtTable table, String httpPath) {
+    Map<String, Object> out = new LinkedHashMap<>();
+    out.put("searchable", false);
+    out.put("vectorSearchable", false);
+    out.put("geoSearchable", false);
+    out.put("searchIndexes", List.of());
+    out.put("primaryKeys", table.primaryKey());
+    out.put("preferredId", table.preferredId());
+    out.put("relations", List.of());
+    out.put("fields", fields(table));
+    out.put("type", type(table, httpPath));
+    out.put("actions", List.of());
+    Map<String, Object> crud = new LinkedHashMap<>();
+    crud.put("query", QUERY_CONTROLS);
+    crud.put("pages", PAGES_CONTROLS);
+    crud.put("one", ONE_CONTROLS);
+    out.put("crud", crud);
+    if (table.versionColumn() != null) {
+      out.put("versionColumn", table.versionColumn());
+    }
+    out.put("aggregateFns", List.of());
+    out.put("aggregateExpressions", false);
+    out.put("conditionalAggregates", false);
+    out.put("distinctFieldLists", false);
+    out.put("nestedAggregates", false);
+    out.put("nullsPlacement", true);
+    return out;
+  }
+
+  private static Map<String, Object> fields(AtTable table) {
+    Map<String, Object> out = new LinkedHashMap<>();
+    for (AtColumn column : table.columns().values()) {
+      Map<String, Object> field = new LinkedHashMap<>();
+      field.put("sortable", column.sortable());
+      field.put("filterable", column.filterable());
+      if (!column.filterOps().isEmpty()) {
+        field.put("filterOps", column.filterOps());
+      }
+      flag(field, "indexed", column.indexed());
+      flag(field, "encrypted", column.encrypted());
+      flag(field, "writeOnly", column.writeOnly());
+      out.put(column.path(), field);
+    }
+    return out;
+  }
+
+  private static void flag(Map<String, Object> field, String name, boolean on) {
+    if (on) {
+      field.put(name, true);
+    }
+  }
+
+  /** The type, telling clients where its own rows are. */
+  private static Map<String, Object> type(AtTable table, String httpPath) {
+    Map<String, Object> out = new LinkedHashMap<>(table.served());
+    Map<String, Object> metadata = new LinkedHashMap<>();
+    ((Map<?, ?>) out.get("metadata")).forEach((key, value) -> metadata.put((String) key, value));
+    metadata.put("db.http.path", httpPath);
+    out.put("metadata", metadata);
+    return out;
+  }
+}

@@ -13,6 +13,7 @@ public final class AtNode {
   final boolean optional;
   AtNode refTarget;
   String refField;
+  Map<String, Object> layout;
   private Checks checks;
 
   AtNode(AtDef def, Map<String, Object> metadata, String id, boolean optional) {
@@ -54,6 +55,11 @@ public final class AtNode {
   /** The path of the field a reference such as {@code User.id} names; empty for a whole type. */
   public String refField() {
     return refField;
+  }
+
+  /** How a database stores the type, as generated; null for a type that is no table. */
+  public Map<String, Object> layout() {
+    return layout;
   }
 
   /** The type of property {@code name}, or null. */

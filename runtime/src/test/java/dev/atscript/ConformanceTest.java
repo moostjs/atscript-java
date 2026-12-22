@@ -29,7 +29,7 @@ class ConformanceTest {
     for (String root : ("../conformance/golden," + dirs).split(",")) {
       if (!root.isBlank()) {
         try (Stream<Path> children = Files.list(Path.of(root))) {
-          children.filter(Files::isDirectory).sorted().forEach(out::add);
+          children.filter(dir -> Files.exists(dir.resolve("validate.json"))).sorted().forEach(out::add);
         }
       }
     }

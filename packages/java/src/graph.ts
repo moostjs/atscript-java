@@ -15,6 +15,8 @@ import { build, type AtscriptDoc, type TAtscriptPlugin } from '@atscript/core'
 import { tsPlugin } from '@atscript/typescript'
 import { isAnnotatedType, type TAtscriptAnnotatedType } from '@atscript/typescript/utils'
 
+import { tableLayouts, type TDbRuntime, type TTableLayout } from './tables.ts'
+
 export const GRAPH_VERSION = 1
 
 /** `[prop name, node index]` */
@@ -52,6 +54,8 @@ export interface TGraph {
   files: Record<string, Record<string, number>>
   nodes: TGraphNode[]
   defs: TGraphDef[]
+  /** By `file.as#Type`; only with a database. */
+  tables?: Record<string, TTableLayout>
 }
 
 export interface TLoadOptions {
@@ -136,7 +140,7 @@ function cutOrigins(): WeakMap<object, unknown> | undefined {
 }
 
 /** Writes the types out as one graph. */
-export function dumpGraph(models: TLoadedModels): TGraph {
+export function dumpGraph(models: TLoadedModels, runtime?: TDbRuntime): TGraph {
   const nodes: TGraphNode[] = []
   const defs: TGraphDef[] = []
   const nodeIndex = new Map<object, number>()
@@ -241,6 +245,7 @@ export function dumpGraph(models: TLoadedModels): TGraph {
       files[file][name] = nodeOf(type)
     }
   }
+  const tables = runtime && tableLayouts(models, runtime, nodeOf)
   while (pending.length > 0) {
     pending.shift()!()
   }
@@ -250,7 +255,7 @@ export function dumpGraph(models: TLoadedModels): TGraph {
       defs[index].cut = cut
     }
   }
-  return { $graph: GRAPH_VERSION, files, nodes, defs }
+  return { $graph: GRAPH_VERSION, files, nodes, defs, ...(tables ? { tables } : {}) }
 }
 
 /** The type an annotation value refers to: the type itself, or the getter generated for one. */
