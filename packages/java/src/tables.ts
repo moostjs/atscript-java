@@ -28,11 +28,17 @@ export interface TColumnLayout {
   optional?: 1
   /** Declared by some members of a union only: left out of rows that have none. */
   partial?: 1
+  /** A number the database may give as text: an exact one, or a sum in a view. */
+  text?: 1
   key?: 1
   /** A location: JSON, or a PostGIS column where the database has that. */
   point?: 1
   /** Computed by the database from other fields: null when they are. */
   derived?: 1
+  /** `@db.compute`: a view computes it. */
+  computed?: 1
+  /** The fields it is computed from: it shows no more than they do. */
+  sources?: string[]
   indexed?: 1
   encrypted?: 1
   /** Never read back (it, or an object around it, is `@db.writeOnly`). */
@@ -151,8 +157,10 @@ export interface TTableLayout {
   relations?: TRelationLayout[]
   /** More names a computed column of a query may not have: declared, but not stored. */
   reserved?: string[]
-  /** Fields the application computes after the read. */
-  host?: string[]
+  /** Fields the application computes after the read, each with the fields it reads for that. */
+  host?: Record<string, string[]>
+  /** The table a writable view writes to, and the fields the view adds to those of the table. */
+  entry?: { target: number; own: string[] }
   /** Not for views. */
   writes?: TWriteLayout
   search?: TSearchIndexLayout[]
@@ -253,9 +261,13 @@ function layoutOf(
     }
     if (fd.optional) column.optional = 1
     if (presence(type, fd.path) === 'partial') column.partial = 1
+    if (fd.designType === 'number' && column.storage !== 'json' && !fd.encrypted && table.dbAdapter.formatValue(fd)) column.text = 1
     if (fd.isPrimaryKey) column.key = 1
     if (fd.isGeoPoint) column.point = 1
     if (fd.derived) column.derived = 1
+    if (fd.computed) column.computed = 1
+    const sources = [fd.derived?.sourcePath, ...(fd.computed?.operands ?? []), ...(fd.computed?.via ?? [])].filter(Boolean)
+    if (sources.length > 0) column.sources = [...new Set<string>(sources)]
     if (fd.isIndexed) column.indexed = 1
     if (fd.encrypted) column.encrypted = 1
     if (selfAndParents(fd.path).some(at => table.flatMap.get(at)?.metadata.has('db.writeOnly'))) {
@@ -277,7 +289,7 @@ function layoutOf(
   // (the objects around flattened columns, outermost first)
   const parents = new Set<string>()
   for (const { path, storage } of columns) {
-    for (let dot = path.indexOf('.'); storage === 'flat' && dot > 0; dot = path.indexOf('.', dot + 1)) {
+    for (let dot = path.indexOf('.'); storage !== undefined && dot > 0; dot = path.indexOf('.', dot + 1)) {
       parents.add(path.slice(0, dot))
     }
   }
@@ -323,8 +335,9 @@ function layoutOf(
     ...(reserved.length > 0 ? { reserved: [...new Set(reserved)] } : {}),
     // (the sets the TypeScript reads use to tell whether a sort needs the primary key too)
     unique: table._totalOrderKeys().map((names: readonly string[]) => [...names]),
-    ...(table.hostComputedFields.size > 0 ? { host: [...table.hostComputedFields.keys()] } : {}),
+    ...(table.hostComputedFields.size > 0 ? { host: Object.fromEntries([...table.hostComputedFields].map(([name, inputs]) => [name, [...inputs]])) } : {}),
     ...(relations.length > 0 ? { relations } : {}),
+    ...(table.isWritable ? { entry: { target: nodeOf(table.entryTable.type), own: [...db.writableViewReadOnlyFields(type)] } } : {}),
     ...(table.isView ? {} : { writes: writesOf(table, db) }),
     ...(search.length > 0 ? { search } : {}),
     ...(searchable.length > 0 ? { searchable } : {}),

@@ -20,6 +20,9 @@ import java.util.function.Supplier;
  * <p>Rows may hold rows of related tables, as deep as {@code @db.depth.limit} of the model says:
  * they are written in the same transaction.
  *
+ * <p>For a view marked {@code @db.view.writable} it writes the rows of its table. Bodies may be rows
+ * of the view: what the view adds to those of the table is left out.
+ *
  * <p>Every method throws {@link RequestException} for a request that is refused and {@link
  * ValidationException} for a row that does not match its type. Nothing is stored then.
  */
@@ -31,14 +34,19 @@ public final class TableWriter {
   private final RowKeys keys;
   private final RowSql sql;
 
+  /** The view the rows are read through, or null. */
+  private final RowSource view;
+
   /**
-   * @throws IllegalArgumentException for a view, or sealed fields without a key
+   * @throws IllegalArgumentException for a view that writes to no table, or sealed fields without a key
    */
   public TableWriter(AtTable table, Database database) {
     this(table, database, Clock.systemUTC(), () -> UUID.randomUUID().toString());
   }
 
-  TableWriter(AtTable table, Database database, Clock clock, Supplier<String> uuids) {
+  TableWriter(AtTable read, Database database, Clock clock, Supplier<String> uuids) {
+    this.view = read.entry() == null ? null : new RowSource(read, database);
+    AtTable table = view == null ? read : read.entry();
     String problem = RowWriter.problem(table, database);
     if (problem != null) {
       throw new IllegalArgumentException(problem);
@@ -171,6 +179,9 @@ public final class TableWriter {
     }
     List<Map<String, Object>> out = new ArrayList<>(given.size());
     given.forEach(row -> out.add(Values.object(Values.copy(row))));
+    if (view != null) {
+      out.forEach(row -> row.keySet().removeAll(view.table.own()));
+    }
     if (reads != ReadRules.ALL) {
       out.forEach(row -> refuseHidden(row, "", reads));
     }
@@ -278,12 +289,28 @@ public final class TableWriter {
   private Map<String, Object> remove(List<Map<String, Object>> candidates, ReadRules reads) {
     // (the first key that addresses a row wins, as when reading one)
     for (Map<String, Object> key : candidates) {
-      long removed = writer.remove(key, reads);
+      long removed =
+          view == null || reads.scope() == null
+              ? writer.remove(key, reads)
+              : removeSeen(key, reads);
       if (removed > 0) {
         return Map.of("deletedCount", removed);
       }
     }
     throw RequestException.notFound();
+  }
+
+  /** The scope is about the rows of the view, and may name what only those have. */
+  private long removeSeen(Map<String, Object> key, ReadRules reads) {
+    List<AtColumn> id = view.table.columns(table.primaryKey());
+    List<Map<String, Object>> seen =
+        view.find(id, List.of(), view.where(key, reads), "", 1L, null).rows();
+    if (seen.isEmpty()) {
+      return 0;
+    }
+    Map<String, Object> both = new LinkedHashMap<>(key);
+    both.putAll(seen.get(0));
+    return writer.remove(both, ReadRules.ALL);
   }
 
   // ── After the write ───────────────────────────────────────────────────────

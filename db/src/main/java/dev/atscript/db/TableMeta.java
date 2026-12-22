@@ -168,7 +168,25 @@ public final class TableMeta {
       flag(field, "groupable", gate.groupable(column));
       flag(field, "bucketable", gate.bucketable(column));
       flag(field, "numeric", FieldGate.numeric(column));
+      flag(field, "derived", column.derived());
+      flag(field, "computed", column.computed());
+      flag(
+          field,
+          "readOnly",
+          column.derived()
+              || column.computed()
+              || table.own().contains(column.path().split("\\.", 2)[0]));
       out.put(column.path(), field);
+    }
+    for (String name : table.host().names()) {
+      if (table.visible(name, rules)) {
+        Map<String, Object> field = new LinkedHashMap<>();
+        field.put("sortable", false);
+        field.put("filterable", false);
+        field.put("hostComputed", true);
+        field.put("readOnly", true);
+        out.put(name, field);
+      }
     }
     return out;
   }

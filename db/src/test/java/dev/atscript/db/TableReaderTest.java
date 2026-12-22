@@ -258,12 +258,18 @@ class TableReaderTest {
       database.file = name[0];
       AtTable table = AtTable.of(graph.type(name[0], name[1]));
       tables.put(name[0] + table.quoted(), table);
+      // (no order is a total one there)
+      if (live != null && table.unique().isEmpty()) {
+        continue;
+      }
       TableReader reader =
           new TableReader(
               table,
               live == null ? database : live,
               List.of(),
-              () -> (text, at, index) -> new double[] {text.length(), text.charAt(0) / 10.0, -0.5});
+              () -> (text, at, index) -> new double[] {text.length(), text.charAt(0) / 10.0, -0.5},
+              host(table));
+      boolean computed = !table.host().names().isEmpty();
       for (Object raw : (List<?>) object(entry.getValue()).get("answers")) {
         List<?> answer = (List<?>) raw;
         String request = (String) answer.get(0);
@@ -287,20 +293,27 @@ class TableReaderTest {
         String expected =
             sorted(answer.get(2) + " " + body, anyOrder)
                 + "\n  "
-                + (live != null || refusedEarlier(answer, got, database)
+                + (live != null || refusedEarlier(answer, got, database) || readsLess(table, request)
                     ? "[]"
                     : sql(
                         tables,
                         name[0],
                         request,
                         (List<?>) answer.get(5),
-                        database.statements.size()));
+                        database.statements.size(),
+                        computed));
         requests++;
         got = sorted(got, anyOrder);
-        if (!expected.equals(got + "\n  " + AtJson.write(inOrder(database.statements)))) {
+        String done =
+            readsLess(table, request) ? "[]" : AtJson.write(inOrder(database.statements, computed));
+        if (!expected.equals(got + "\n  " + done)) {
+          if (inPart(table, request)) {
+            intended++;
+            continue;
+          }
           wrong.add(
               entry.getKey() + " " + request + "\n  expected " + expected + "\n  got      " + got
-                  + "\n  " + AtJson.write(inOrder(database.statements)));
+                  + "\n  " + done);
         }
       }
     }
@@ -313,13 +326,33 @@ class TableReaderTest {
     assertEquals("", String.join("\n", wrong.subList(0, Math.min(5, wrong.size()))));
   }
 
+  /** Gives each field the values of what it is computed from. */
+  static HostValues host(AtTable table) {
+    return (rows, fields) -> {
+      for (Map<String, Object> row : rows) {
+        for (String field : fields) {
+          List<Object> values = new ArrayList<>();
+          for (Object input : (List<?>) object(table.type().layout().get("host")).get(field)) {
+            Object value = row;
+            for (String key : ((String) input).split("\\.")) {
+              value = value instanceof Map<?, ?> object ? object.get(key) : null;
+            }
+            values.add(value);
+          }
+          row.put(field, values);
+        }
+      }
+    };
+  }
+
   /**
    * The statements of the TypeScript server, with the marks of JDBC and all columns by name. It
    * counts the rows of every page, also of one that is not full and so tells their number, or that
    * is refused; and it reads a row beside counting what a search finds.
    */
   private static String sql(
-      Map<String, AtTable> tables, String file, String request, List<?> statements, int sent) {
+      Map<String, AtTable> tables, String file, String request, List<?> statements, int sent,
+      boolean sorted) {
     List<Object> out = new ArrayList<>();
     for (Object statement : statements) {
       List<?> parts = (List<?>) statement;
@@ -355,7 +388,7 @@ class TableReaderTest {
       }
       out.add(List.of(text, params));
     }
-    return AtJson.write(inOrder(out));
+    return AtJson.write(inOrder(out, sorted));
   }
 
   private static final Pattern VECTOR =
@@ -397,12 +430,14 @@ class TableReaderTest {
    * Relations are loaded at the same time there, so their statements come in any order. The keys they
    * are joined by may be read first or last. In a condition on related rows only large numbers are
    * cast there, whatever the column; here all are, where the column is a small one.
+   *
+   * @param sorted what computed fields need may be read first or last
    */
-  private static List<Object> inOrder(List<Object> statements) {
+  private static List<Object> inOrder(List<Object> statements, boolean sorted) {
     List<Object> out = new ArrayList<>();
     for (Object statement : statements) {
       String text = (String) ((List<?>) statement).get(0);
-      if (statements.size() > 1) {
+      if (sorted || statements.size() > 1) {
         text =
             COLUMNS
                 .matcher(text)
@@ -422,6 +457,25 @@ class TableReaderTest {
     return out;
   }
 
+  /**
+   * Whether a request names fields of an object that others are computed from. Then the other server
+   * shows all of the object, or an empty one where all is left out; this one what it is asked for.
+   */
+  private static boolean inPart(AtTable table, String request) {
+    return table.host().names().stream()
+        .flatMap(name -> table.host().sources(name).stream())
+        .map(path -> table.objects().containsKey(path) ? path : path.replaceFirst("\\.[^.]*$", ""))
+        .anyMatch(path -> table.objects().containsKey(path) && request.contains(path + "."));
+  }
+
+  /** Of an object that is left out it reads a field another one is computed from, not all of them. */
+  private static boolean readsLess(AtTable table, String request) {
+    return table.host().names().stream()
+        .flatMap(name -> table.host().sources(name).stream())
+        .anyMatch(
+            path -> path.contains(".") && request.contains("-" + path.substring(0, path.indexOf('.'))));
+  }
+
   /** The other server refuses what is wrong with a relation after its first read, this one before. */
   private static boolean refusedEarlier(List<?> answer, String got, Recorder database) {
     return ((String) answer.get(0)).contains("$with")
@@ -430,14 +484,12 @@ class TableReaderTest {
   }
 
   /**
-   * Where this server answers otherwise and should: it cannot read rows with fields the host computes
-   * yet. The other one looks for an index only when it needs it: not for a term of no words, and not
-   * before it has found something else to refuse. And
+   * Where this server answers otherwise and should. The other one looks for an index only when it
+   * needs it: not for a term of no words, and not before it has found something else to refuse. And
    * it fails when a table has no vectors to search, or has them in a column named otherwise.
    */
   private static boolean differsOnPurpose(String expected, String got) {
-    return got.contains(" fields cannot be read yet")
-        || got.contains("\"path\":\"$vector\"") && expected.matches("(?s)200 (\\[\\]|0)|[45]00.*")
+    return got.contains("\"path\":\"$vector\"") && expected.matches("(?s)200 (\\[\\]|0)|[45]00.*")
         || expected.startsWith("500") && expected.contains("column \\\"about\\\" does not exist")
         || got.contains("\"path\":\"$index\"") && !expected.contains("\"path\":\"$index\"");
   }

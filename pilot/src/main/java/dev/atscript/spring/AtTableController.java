@@ -12,7 +12,10 @@ import dev.atscript.db.WriteRules;
 import jakarta.servlet.http.HttpServletRequest;
 import java.nio.charset.StandardCharsets;
 import java.util.EnumSet;
+import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -37,8 +40,13 @@ import org.springframework.web.bind.annotation.RequestBody;
  *   }
  * }
  * }</pre>
+ *
+ * <p>For a view marked {@code @db.view.writable} it reads the view, and writes to its table.
  */
 public abstract class AtTableController<T extends AtModel> extends AtReadOnlyTableController<T> {
+  private static final Pattern STORED =
+      Pattern.compile("\\s*return\\s*=\\s*\"?representation\"?\\s*(;.*)?", Pattern.CASE_INSENSITIVE);
+
   private final TableWriter writer;
 
   protected AtTableController(AtType<T> type, Database database) {
@@ -56,12 +64,35 @@ public abstract class AtTableController<T extends AtModel> extends AtReadOnlyTab
     return EnumSet.allOf(WriteAction.class);
   }
 
+  /**
+   * Whether an insert may answer with the row it stored, for clients that ask for it by {@code
+   * Prefer: return=representation}. Return true only where everyone who may insert rows may read
+   * them within {@link #rules()}: a rule for the path or method of reading them is not asked.
+   */
+  protected boolean returnsStored() {
+    return false;
+  }
+
   @PostMapping(path = {"", "/"}, consumes = MediaType.APPLICATION_JSON_VALUE)
   public ResponseEntity<byte[]> insert(@RequestBody byte[] body, HttpServletRequest request) {
-    Object stored = writer.insert(parse(body), request.getQueryString(), rules(), writeRules());
-    return ResponseEntity.status(HttpStatus.CREATED)
-        .contentType(MediaType.APPLICATION_JSON)
-        .body(json(stored));
+    Map<String, Object> out =
+        writer.insert(parse(body), request.getQueryString(), rules(), writeRules());
+    ResponseEntity.BodyBuilder response =
+        ResponseEntity.status(HttpStatus.CREATED).contentType(MediaType.APPLICATION_JSON);
+    if (out.containsKey("insertedId") && returnsStored() && asksForStored(request)) {
+      Map<String, Object> row = stored(out.get("insertedId"));
+      if (row != null) {
+        out.put("row", row);
+        response.header("Preference-Applied", "return=representation");
+      }
+    }
+    return response.body(json(out));
+  }
+
+  private static boolean asksForStored(HttpServletRequest request) {
+    String prefer = request.getHeader("Prefer");
+    return prefer != null
+        && Stream.of(prefer.split(",")).anyMatch(one -> STORED.matcher(one).matches());
   }
 
   @PutMapping(path = {"", "/"}, consumes = MediaType.APPLICATION_JSON_VALUE)

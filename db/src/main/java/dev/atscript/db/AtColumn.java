@@ -37,7 +37,7 @@ public final class AtColumn {
   private final ValueKinds kinds;
   private final boolean narrow;
   private final boolean json;
-  private final boolean numeric;
+  private final boolean text;
   private final boolean point;
   private final boolean vector;
 
@@ -69,7 +69,7 @@ public final class AtColumn {
     kinds = ValueKinds.of(this);
     String sql = sqlType.trim().toLowerCase(Locale.ROOT);
     json = sql.equals("json") || sql.equals("jsonb");
-    numeric = sql.startsWith("numeric") || sql.startsWith("decimal");
+    text = raw.containsKey("text");
     vector = type.meta("db.search.vector") != null;
     narrow = NARROW_INTEGERS.contains(sqlType.trim().toUpperCase(Locale.ROOT));
   }
@@ -90,7 +90,7 @@ public final class AtColumn {
     this.kinds = kinds;
     json = false;
     // (sums and averages are exact, and read as text)
-    numeric = true;
+    text = true;
     vector = false;
     point = false;
     narrow = false;
@@ -139,6 +139,11 @@ public final class AtColumn {
     return raw.containsKey("partial");
   }
 
+  /** A number the database may give as text. */
+  boolean text() {
+    return text;
+  }
+
   public boolean key() {
     return raw.containsKey("key");
   }
@@ -146,6 +151,17 @@ public final class AtColumn {
   /** Computed by the database from other fields. */
   public boolean derived() {
     return raw.containsKey("derived");
+  }
+
+  /** Computed by a view from other fields. */
+  public boolean computed() {
+    return raw.containsKey("computed");
+  }
+
+  /** The fields it is computed from. */
+  @SuppressWarnings("unchecked")
+  List<String> sources() {
+    return (List<String>) raw.getOrDefault("sources", List.of());
   }
 
   public boolean indexed() {
@@ -228,11 +244,6 @@ public final class AtColumn {
   /** Whether the values are lists for vector search: JSON, or the vector type where there is one. */
   boolean vector() {
     return vector;
-  }
-
-  /** Whether the column is of an exact decimal type. */
-  boolean numeric() {
-    return numeric;
   }
 
   /** Whether the database has an order for the values. */

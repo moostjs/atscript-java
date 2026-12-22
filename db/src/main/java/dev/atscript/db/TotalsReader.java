@@ -354,7 +354,7 @@ final class TotalsReader {
     filters.forEach(one -> gate.filter(one, at, rules));
     Selection.checkMixed(level.get("$select"));
     sorted.forEach(path -> gate.sort(path, rules));
-    plain.forEach(path -> gate.select(path, rules));
+    plain.forEach(path -> gate.column(path, rules));
     groups.forEach(path -> gate.group(path, rules));
     List<String> conditions = new ArrayList<>();
     FieldGate.eachField(having, (path, value) -> conditions.add(path));

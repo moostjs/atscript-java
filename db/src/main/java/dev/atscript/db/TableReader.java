@@ -6,6 +6,7 @@ import dev.atscript.Validator;
 import dev.atscript.db.FieldGate.At;
 import dev.atscript.db.GeoSearch.Near;
 import dev.atscript.db.GeoSearch.Point;
+import dev.atscript.db.HostFields.Selected;
 import dev.atscript.db.RelationReader.Load;
 import dev.atscript.db.TextSearch.Excerpt;
 import dev.atscript.db.TextSearch.Search;
@@ -51,9 +52,10 @@ public final class TableReader {
   private final TotalsReader totals;
   private final TableActions actions;
   private final Supplier<Embedding> embedding;
+  private final HostValues host;
 
   /**
-   * @throws IllegalArgumentException for a table with fields this version cannot read
+   * @throws IllegalArgumentException for fields the application computes, or sealed ones without a key
    */
   public TableReader(AtTable table, Database database) {
     this(table, database, List.of());
@@ -62,21 +64,34 @@ public final class TableReader {
   /**
    * A reader that tells for each row which of {@code actions} it can have, when it is asked to.
    *
-   * @throws IllegalArgumentException for a table with fields this version cannot read, or for actions
-   *     that do not fit it or each other
+   * @throws IllegalArgumentException for a table that cannot be read like this, or for actions that
+   *     do not fit it or each other
    */
   public TableReader(AtTable table, Database database, List<TableAction> actions) {
-    this(table, database, actions, () -> null);
+    this(table, database, actions, () -> null, null);
   }
 
-  /** {@code embedding} gives what searches by meaning need, or null for none. */
+  /**
+   * {@code embedding} gives what searches by meaning need, or null for none; {@code host} computes
+   * the fields of a view that the database has none of, and may be null where there are none.
+   *
+   * @throws IllegalArgumentException for a table that cannot be read like this, or for actions that
+   *     do not fit it or each other
+   */
   public TableReader(
       AtTable table,
       Database database,
       List<TableAction> actions,
-      Supplier<Embedding> embedding) {
+      Supplier<Embedding> embedding,
+      HostValues host) {
     this.embedding = embedding;
-    String problem = RowSource.problem(table, database);
+    this.host = host;
+    String problem = FieldCipher.problem(table, database);
+    if (problem == null && host == null && !table.host().names().isEmpty()) {
+      problem =
+          table.name() + " declares @db.compute.host fields ("
+              + String.join(", ", table.host().names()) + "), and nothing computes them";
+    }
     if (problem != null) {
       throw new IllegalArgumentException(problem);
     }
@@ -145,7 +160,7 @@ public final class TableReader {
       source.gate.values(request.filter);
       return found.blank() ? 0L : source.count(where(found, rules));
     }
-    List<AtColumn> columns = source.selection.columns(controls.get("$select"), rules);
+    Selected columns = source.selection.columns(controls.get("$select"), rules);
     Long limit = controls.get("$limit") == null ? Long.valueOf(DEFAULT_LIMIT) : row(controls, "$limit");
     if (limit == 0) {
       return List.of();
@@ -169,7 +184,7 @@ public final class TableReader {
   private Object nearest(
       Request request, Search none, ReadRules rules, ActionRules actionRules, boolean count) {
     Map<String, Object> controls = request.controls;
-    List<AtColumn> columns = source.selection.columns(controls.get("$select"), rules);
+    Selected columns = source.selection.columns(controls.get("$select"), rules);
     Long limit = controls.get("$limit") == null ? Long.valueOf(DEFAULT_LIMIT) : row(controls, "$limit");
     if (limit == 0) {
       return count ? (Object) 0L : List.of();
@@ -185,7 +200,7 @@ public final class TableReader {
             columns,
             relations.plan(table, request.with, rules),
             listed(request, rules, actionRules),
-            keys -> source.near(columns, keys, where, near, limit, started(skip)));
+            keys -> source.near(columns.columns(), keys, where, near, limit, started(skip)));
   }
 
   /** (nothing left out is not worth telling the database) */
@@ -211,7 +226,7 @@ public final class TableReader {
     TextSearch search = table.search();
     search.checkExcerpt(controls);
     Search found = search.of(request.filter, controls, rules);
-    List<AtColumn> columns = source.selection.columns(controls.get("$select"), rules);
+    Selected columns = source.selection.columns(controls.get("$select"), rules);
     double page = Math.max(numberOf(controls.get("$page"), 1), 1);
     double size = Math.max(numberOf(controls.get("$size"), DEFAULT_PAGE_SIZE), 1);
     long limit = safe("$limit", size);
@@ -226,7 +241,7 @@ public final class TableReader {
               columns,
               relations.plan(table, request.with, rules),
               listed(request, rules, actionRules),
-              keys -> source.near(columns, keys, around, near, limit, started(skip)));
+              keys -> source.near(columns.columns(), keys, around, near, limit, started(skip)));
       return page(data, page, limit, skip, () -> source.count(around, near));
     }
     source.gate.values(request.filter);
@@ -272,7 +287,7 @@ public final class TableReader {
     totals.check(controls);
     Request request = checked(parsed, GEO);
     check(request, rules);
-    List<AtColumn> columns = source.selection.columns(controls.get("$select"), rules);
+    Selected columns = source.selection.columns(controls.get("$select"), rules);
     boolean paged = controls.containsKey("$page") || controls.containsKey("$size");
     if (!paged && controls.get("$limit") instanceof Number n && n.doubleValue() == 0) {
       return List.of();
@@ -292,7 +307,7 @@ public final class TableReader {
             columns,
             relations.plan(table, request.with, rules),
             listed(request, rules, actionRules),
-            keys -> source.near(columns, keys, where, near, limit, skip));
+            keys -> source.near(columns.columns(), keys, where, near, limit, skip));
     return paged ? page(data, page, limit, skip, () -> source.count(where, near)) : data;
   }
 
@@ -325,10 +340,31 @@ public final class TableReader {
     return one(request, keys.compound(fields, rules), rules, actionRules);
   }
 
+  /**
+   * The row an insert gave this id, as {@code GET /one} would answer with it; null when these rules
+   * do not show it. {@code id} is a value, or the fields of a key.
+   */
+  public Map<String, Object> inserted(Object id, ReadRules rules, ActionRules actionRules) {
+    try {
+      if (!(id instanceof Map<?, ?> key)) {
+        return one(textOf(id), null, rules, actionRules);
+      }
+      Map<String, String> fields = new LinkedHashMap<>();
+      key.forEach((field, value) -> fields.put((String) field, textOf(value)));
+      return one(ofOne(OneQuery.split(null)), keys.compound(fields, rules), rules, actionRules);
+    } catch (RequestException e) {
+      return null;
+    }
+  }
+
+  private static String textOf(Object value) {
+    return value instanceof Double n ? JsValues.number(n) : String.valueOf(value);
+  }
+
   private Map<String, Object> one(
       Request request, List<Map<String, Object>> keys, ReadRules rules, ActionRules actionRules) {
     check(request, rules);
-    List<AtColumn> columns = source.selection.columns(request.controls.get("$select"), rules);
+    Selected columns = source.selection.columns(request.controls.get("$select"), rules);
     List<Load> with = relations.plan(table, request.with, rules);
     RowActions listed = listed(request, rules, actionRules);
     Search none = table.search().of(Map.of(), Map.of(), rules);
@@ -505,7 +541,7 @@ public final class TableReader {
   }
 
   private List<Map<String, Object>> rows(
-      List<AtColumn> columns,
+      Selected columns,
       Search search,
       Sql where,
       Sql orderBy,
@@ -521,23 +557,27 @@ public final class TableReader {
         keys ->
             search.blank()
                 ? null
-                : source.find(columns, keys, where, orderBy, limit, skip, excerpt));
+                : source.find(columns.columns(), keys, where, orderBy, limit, skip, excerpt));
   }
 
   /** The rows {@code read} gives for the columns it is to read too, and what belongs to them. */
   private List<Map<String, Object>> loaded(
-      List<AtColumn> columns,
+      Selected columns,
       List<Load> with,
       RowActions listed,
       Function<List<AtColumn>, RowSource.Found> read) {
     List<AtColumn> keys = RelationReader.keys(table, with);
-    if (columns.isEmpty() && keys.isEmpty()) {
+    if (columns.columns().isEmpty() && columns.inputs().isEmpty() && keys.isEmpty()) {
       throw RequestException.invalidQuery("$select", "it excludes every field");
     }
     if (listed != null) {
       keys = Stream.concat(listed.columns().stream(), keys.stream()).toList();
     }
-    RowSource.Found found = read.apply(keys);
+    RowSource.Found found =
+        read.apply(
+            columns.inputs().isEmpty()
+                ? keys
+                : Stream.concat(columns.inputs().stream(), keys.stream()).toList());
     if (found == null) {
       return List.of();
     }
@@ -545,6 +585,7 @@ public final class TableReader {
     if (listed != null) {
       listed.addTo(found);
     }
+    table.host().fill(found, columns, host);
     return found.rows();
   }
 }

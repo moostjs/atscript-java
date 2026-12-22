@@ -15,22 +15,24 @@ import java.util.Set;
 final class FieldGate {
   /** The places a field can be named in: its name for programs, and in sentences. */
   private enum Place {
-    FILTER("filter", "Filtering on", "filter"),
-    SORT("sort", "Sorting on", "sort by"),
-    SELECT("select", "Selecting", "select"),
-    GROUP("groupBy", "Grouping by", "group by"),
-    HAVING("having", "Filtering ($having) on", "filter ($having) on"),
-    TOTAL("aggregate", "Aggregating over", "aggregate over"),
-    BUCKET("bucket", "Bucketing", "bucket");
+    FILTER("filter", "Filtering on", "filter", "a filter"),
+    SORT("sort", "Sorting on", "sort by", "$sort"),
+    SELECT("select", "Selecting", "select", null),
+    GROUP("groupBy", "Grouping by", "group by", "$groupBy"),
+    HAVING("having", "Filtering ($having) on", "filter ($having) on", "$having"),
+    TOTAL("aggregate", "Aggregating over", "aggregate over", "an aggregate"),
+    BUCKET("bucket", "Bucketing", "bucket", "a calendar bucket");
 
     final String code;
     final String doing;
     final String verb;
+    final String where;
 
-    Place(String code, String doing, String verb) {
+    Place(String code, String doing, String verb, String where) {
       this.code = code;
       this.doing = doing;
       this.verb = verb;
+      this.where = where;
     }
   }
 
@@ -71,6 +73,14 @@ final class FieldGate {
 
   void select(String path, ReadRules rules) {
     check(path, Place.SELECT, null, At.root(), rules);
+  }
+
+  /** A field that is shown of groups. */
+  void column(String path, ReadRules rules) {
+    select(path, rules);
+    if (table.host().has(path)) {
+      throw hostComputed(path, "groupedSelect", "a grouped $select");
+    }
   }
 
   void sort(String path, ReadRules rules) {
@@ -220,6 +230,12 @@ final class FieldGate {
     if (!exists(local, rules)) {
       throw RequestException.unknownField(path);
     }
+    if (table.host().has(local)) {
+      if (place != Place.SELECT) {
+        throw hostComputed(path, place.code, place.where);
+      }
+      return;
+    }
     AtColumn column = table.columns().get(local);
     if (column != null) {
       if (place != Place.SELECT) {
@@ -258,6 +274,14 @@ final class FieldGate {
             + place.verb + " JSON paths; select \"" + parent
             + "\" and read the value client-side.",
         parent);
+  }
+
+  private static RequestException hostComputed(String path, String op, String where) {
+    return RequestException.badRequest(
+        path,
+        "Field \"" + path + "\" is computed by the host after the read and cannot be used in " + where,
+        "FIELD_HOST_COMPUTED",
+        Map.of("field", path, "op", op));
   }
 
   private boolean exists(String path, ReadRules rules) {

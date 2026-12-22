@@ -116,6 +116,11 @@ const MAKE: Record<string, (i: number) => Record<string, unknown>> = {
     name: pick(TEXTS), pin: maybe(`pin ${pick(TEXTS)}`), limit: pick(NUMBERS), sum: maybe(pick(['0', '12.50'])), count: maybe(pick(['5', '9223372036854775807'])), open: maybe(next() < 0.5), mail: maybe(' Ann@Example.com '),
     card: maybe({ number: pick(TEXTS), until: maybe('2030'), limits: [1.5, i] }), codes: TEXTS.slice(0, i % 4), contact: { phone: maybe('+31 20'), city: maybe(pick(TEXTS)) }, notes: maybe({ text: 'x' }), secret: maybe('hidden'), partOf: i === 0 ? undefined : maybe(1 + (i % Math.min(i, 6))),
   }),
+  Agent: i => ({ name: pick(TEXTS), city: maybe(pick(TEXTS)) }),
+  Ticket: i => ({
+    code: `T-${i}`, title: pick(TEXTS), agentId: maybe(1 + (i % 9)), estimate: pick(NUMBERS), ...(i % 3 ? { spent: i / 4 } : {}), detail: i % 4 ? { note: maybe(pick(TEXTS)), hours: maybe(i) } : {},
+    items: Array.from({ length: i % 3 }, (_, n) => ({ sku: pick(TEXTS), qty: n })), secret: maybe('hidden'),
+  }),
   Memo: i => ({
     text: words(5), meaning: [pick([0, 1, -1, 0.5]), i / 60, 1], mood: maybe([i / 10, pick([1, 2]), -0.5]), topic: maybe([1, 0, i / 7]), about: maybe([i / 9, 1, 1]), stars: maybe(i % 5), replyTo: i === 0 ? undefined : maybe(1 + (i % Math.min(i, 6))),
   }),
@@ -291,13 +296,16 @@ export const liveWrites: Record<string, Array<[string, string, unknown?]>> = {
 export async function fill(driver: PgDriver, space: any, models: TLoadedModels): Promise<void> {
   const all = new Map([...models.values()].flatMap(types => [...types]))
   const types = Object.keys(MAKE).map(name => [name, all.get(name)!] as const)
-  await driver.exec('DROP TABLE IF EXISTS customers, coupons, tasks, teams, authors, tags, book_tags, shelves, copies, marks, clients, people, projects, memberships, stages, checks, remarks, reviews, articles, writers, badges, sales, places, vaults, memos, __atscript_control, __atscript_counters CASCADE')
+  await driver.exec('DROP VIEW IF EXISTS ticket_rows, agent_load')
+  await driver.exec('DROP TABLE IF EXISTS tickets, agents, customers, coupons, tasks, teams, authors, tags, book_tags, shelves, copies, marks, clients, people, projects, memberships, stages, checks, remarks, reviews, articles, writers, badges, sales, places, vaults, memos, __atscript_control, __atscript_counters CASCADE')
   await driver.exec('DROP SCHEMA IF EXISTS warehouse CASCADE; CREATE SCHEMA warehouse')
   await driver.exec('DROP SCHEMA IF EXISTS library CASCADE; CREATE SCHEMA library')
-  await syncSchema(space, types.map(([, type]) => type))
+  await syncSchema(space, [...types.map(([, type]) => type), ...['TicketRow', 'AgentLoad'].map(name => all.get(name)!)])
   for (const [name, type] of types) {
     await space.getTable(type).insertMany(Array.from({ length: ROWS }, (_, i) => MAKE[name]!(i)))
   }
+  // (they find the nearest rows only nearly, and not the same ones each time)
+  await driver.exec(`DO $$ DECLARE name text; BEGIN FOR name IN SELECT indexname FROM pg_indexes WHERE indexdef LIKE '%USING hnsw%' AND schemaname = 'public' LOOP EXECUTE format('DROP INDEX %I', name); END LOOP; END $$`)
   // (update-only: an insert leaves it out)
   if (all.has('Review')) await driver.exec('UPDATE reviews SET "projectId" = 1 + id % 9 WHERE id % 3 > 0')
 }

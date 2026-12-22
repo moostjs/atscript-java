@@ -20,9 +20,6 @@ class TableMetaTest {
       Path.of(System.getProperty("tables.dir", "../conformance/golden/tables"));
 
   /** What the TypeScript server does and this one does not, so does not claim either. */
-  private static final Set<String> LATER_FIELD_FLAGS =
-      Set.of("derived", "computed", "readOnly");
-
   @Test
   void answersAsTheTypeScriptServer() throws Exception {
     AtGraph graph = AtGraph.parse(Files.readString(DIR.resolve("graph.json")));
@@ -65,12 +62,6 @@ class TableMetaTest {
   }
 
   private static void reduce(Map<String, Object> meta) {
-    Map<String, Object> fields = object(meta.get("fields"));
-    fields.values().removeIf(field -> object(field).containsKey("hostComputed"));
-    for (Object raw : fields.values()) {
-      Map<String, Object> field = object(raw);
-      field.keySet().removeAll(LATER_FIELD_FLAGS);
-    }
     Map<String, Object> crud = object(meta.get("crud"));
     crud.keySet().retainAll(Set.of("query", "pages", "one", "geo"));
     list(crud.get("query")).retainAll(TableMeta.QUERY_CONTROLS);

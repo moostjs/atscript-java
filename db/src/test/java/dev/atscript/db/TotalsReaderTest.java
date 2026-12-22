@@ -82,8 +82,18 @@ class TotalsReaderTest {
     for (Map.Entry<String, Object> entry : Values.object(golden.get("tables")).entrySet()) {
       String[] name = entry.getKey().split("#");
       Recorder recorder = new Recorder();
+      AtTable table = AtTable.of(graph.type(name[0], name[1]));
+      // (no order is a total one there)
+      if (live != null && table.unique().isEmpty()) {
+        continue;
+      }
       TableReader reader =
-          new TableReader(AtTable.of(graph.type(name[0], name[1])), live == null ? recorder : live);
+          new TableReader(
+              table,
+              live == null ? recorder : live,
+              List.of(),
+              () -> null,
+              TableReaderTest.host(table));
       for (Object raw : (List<?>) entry.getValue()) {
         List<?> answer = (List<?>) raw;
         String request = (String) answer.get(0);

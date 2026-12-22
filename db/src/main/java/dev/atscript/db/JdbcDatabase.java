@@ -333,6 +333,11 @@ public final class JdbcDatabase implements Database {
             Matcher type = INVALID_INPUT.matcher(message);
             yield type.find() ? "Invalid " + type.group(1) : "Invalid input value";
           }
+          // (of a list of numbers to store: that of a search is not the client's)
+          case "22000" ->
+              message.contains("dimension") && !sql.text().contains(Ranking.DISTANCE)
+                  ? "Invalid vector: " + message
+                  : null;
           case "22001" -> "Value too long: " + message;
           case "22021" -> "Invalid text: " + message;
           case "2201B" -> "Invalid pattern ($regex): " + message;

@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Stream;
 
 /**
  * How a model is stored: its table, columns and keys. Immutable. Decided when the classes are
@@ -68,6 +69,7 @@ public final class AtTable {
   private final GeoSearch geo;
   private final VectorSearch vectors;
   private final boolean sealed;
+  private final HostFields host;
   private final Map<String, List<AtColumn>> below = new HashMap<>();
 
   /** This table and those its relations lead to, made when they are asked for. */
@@ -134,6 +136,7 @@ public final class AtTable {
     this.search = new TextSearch(this, list("search"), list("searchable"));
     this.geo = new GeoSearch(this, list("geo"));
     this.vectors = new VectorSearch(this, list("vectors"));
+    this.host = new HostFields(this, object(layout.getOrDefault("host", Map.of())));
     this.sealed = columns.values().stream().anyMatch(AtColumn::encrypted);
   }
 
@@ -254,7 +257,10 @@ public final class AtTable {
 
   /** Whether the model has a field at {@code path}, stored or not. */
   boolean exists(String path) {
-    if (columns.containsKey(path) || objects.containsKey(path) || inside.contains(path)) {
+    if (columns.containsKey(path)
+        || objects.containsKey(path)
+        || inside.contains(path)
+        || host.has(path)) {
       return true;
     }
     Relation relation = relation(path);
@@ -266,11 +272,21 @@ public final class AtTable {
             && related(relation).exists(path.substring(relation.name().length() + 1));
   }
 
-  /** Whether the rules show the field and every object around it. */
+  /** Whether the rules show the field and what it is computed from. */
   boolean visible(String path, ReadRules rules) {
     if (rules == ReadRules.ALL) {
       return true;
     }
+    if (!shown(path, rules)) {
+      return false;
+    }
+    AtColumn column = columns.get(path);
+    List<String> sources = column == null ? host.sources(path) : column.sources();
+    return sources.stream().allMatch(source -> shown(source, rules));
+  }
+
+  /** Whether the rules show a field and every object around it. */
+  private static boolean shown(String path, ReadRules rules) {
     for (int dot = path.indexOf('.'); dot > 0; dot = path.indexOf('.', dot + 1)) {
       if (!rules.visible(path.substring(0, dot))) {
         return false;
@@ -342,8 +358,27 @@ public final class AtTable {
   }
 
   /** The fields the application computes after a read. */
-  List<String> hostFields() {
-    return strings(layout.getOrDefault("host", List.of()));
+  HostFields host() {
+    return host;
+  }
+
+  /** The table a view writes to, whose rows are its own; null for another view, and for a table. */
+  public AtTable entry() {
+    Map<String, Object> entry = object(layout.get("entry"));
+    return entry == null ? null : of((AtNode) entry.get("target"), known);
+  }
+
+  /** The fields a view that writes to a table has beside those of the table. */
+  Set<String> own() {
+    Map<String, Object> entry = object(layout.get("entry"));
+    return entry == null ? Set.of() : Set.copyOf(strings(entry.get("own")));
+  }
+
+  /** The paths of fields inside of the one at {@code path}. */
+  Stream<String> pathsBelow(String path) {
+    return Stream.of(columns.keySet(), objects.keySet(), inside)
+        .flatMap(Set::stream)
+        .filter(at -> at.startsWith(path + "."));
   }
 
   /** Whether it says which fields may be grouped by and which summed up. */

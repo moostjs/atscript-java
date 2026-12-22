@@ -110,6 +110,9 @@ public final class AtGraph {
           object(to.get("via")).computeIfPresent("target", (key, at) -> nodes[index(at)]);
         }
       }
+      if (layout.containsKey("entry")) {
+        object(layout.get("entry")).computeIfPresent("target", (key, at) -> nodes[index(at)]);
+      }
       nodes[index(layout.get("node"))].layout = Collections.unmodifiableMap(layout);
     }
     Map<String, Map<String, AtNode>> files = new LinkedHashMap<>();

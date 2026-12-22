@@ -836,7 +836,7 @@ final class RowWriter {
     for (Object[] cells : database.select(select, columns)) {
       Map<String, Object> row = new LinkedHashMap<>();
       for (int i = 0; i < cells.length; i++) {
-        row.put(fields.get(i), RowPlan.value(columns.get(i), cells[i], false));
+        row.put(fields.get(i), RowPlan.value(columns.get(i), cells[i]));
       }
       out.add(row);
     }

@@ -1,5 +1,6 @@
 package dev.atscript.spring;
 
+import dev.atscript.db.AtTable;
 import jakarta.servlet.ServletContext;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
@@ -15,7 +16,8 @@ import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandl
 /**
  * Where the tables of the app are served, so that a client finds the rows a field refers to. Of
  * several controllers for one model the {@link org.springframework.context.annotation.Primary
- * @Primary} one counts.
+ * @Primary} one counts. One for a view that writes to a table serves the rows of the table too, where
+ * those have no controller of their own.
  */
 final class TablePaths {
   private static final Logger LOG = LoggerFactory.getLogger(TablePaths.class);
@@ -49,13 +51,16 @@ final class TablePaths {
   private Map<String, String> find() {
     Map<String, Set<String>> all = new HashMap<>();
     Map<String, Set<String>> primary = new HashMap<>();
+    Map<String, Set<String>> views = new HashMap<>();
     mappings.stream()
         .flatMap(mapping -> mapping.getHandlerMethods().entrySet().stream())
         .filter(entry -> entry.getValue().hasMethodAnnotation(AtReadOnlyTableController.Meta.class))
         .forEach(
             entry -> {
               HandlerMethod method = entry.getValue().createWithResolvedBean();
-              String type = AtReadOnlyTableController.of(method.getBean()).type();
+              AtTable table = AtReadOnlyTableController.of(method.getBean()).table();
+              String type = table.type().id();
+              String written = table.entry() == null ? type : table.entry().type().id();
               for (String pattern : entry.getKey().getPatternValues()) {
                 if (pattern.endsWith(META) && pattern.indexOf('{') < 0 && pattern.indexOf('*') < 0) {
                   String path =
@@ -64,10 +69,13 @@ final class TablePaths {
                   all.computeIfAbsent(type, key -> new LinkedHashSet<>()).add(path);
                   if (isPrimary(entry.getValue())) {
                     primary.computeIfAbsent(type, key -> new LinkedHashSet<>()).add(path);
+                    primary.computeIfAbsent(written, key -> new LinkedHashSet<>()).add(path);
                   }
+                  views.computeIfAbsent(written, key -> new LinkedHashSet<>()).add(path);
                 }
               }
             });
+    views.forEach(all::putIfAbsent);
     Map<String, String> out = new HashMap<>();
     all.forEach(
         (type, paths) -> {

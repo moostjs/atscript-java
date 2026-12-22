@@ -112,7 +112,7 @@ final class RelationReader {
   private void check(AtTable table, With entry) {
     Relation relation = table.relationNamed(entry.name());
     RowSource source = source(table.related(relation));
-    String problem = RowSource.problem(source.table, database);
+    String problem = FieldCipher.problem(source.table, database);
     if (problem != null) {
       throw RequestException.unsupported("$with", problem);
     }

@@ -59,7 +59,7 @@ final class RowSql {
       AtColumn key = keys.get(i);
       Object value = given(cells, key);
       if (value == null) {
-        value = RowPlan.value(key, made[i], false);
+        value = RowPlan.value(key, made[i]);
       }
       if (value == null || keys.size() == 1) {
         return value;

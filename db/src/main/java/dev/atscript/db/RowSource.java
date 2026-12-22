@@ -20,7 +20,7 @@ final class RowSource {
     List<Object> key(int[] at, int i) {
       List<Object> out = new ArrayList<>(at.length);
       for (int cell : at) {
-        Object value = RowPlan.value(columns.get(cell), cells.get(i)[cell], table.view());
+        Object value = RowPlan.value(columns.get(cell), cells.get(i)[cell]);
         if (value == null) {
           return null;
         }
@@ -59,14 +59,6 @@ final class RowSource {
     this.selection = new Selection(table);
     this.sorting = new Sorting(table);
     this.from = " FROM " + table.quoted() + " WHERE ";
-  }
-
-  /** Why the rows of a table cannot be read yet, or null. */
-  static String problem(AtTable table, Database database) {
-    return table.hostFields().isEmpty()
-        ? FieldCipher.problem(table, database)
-        : table.name() + "." + table.hostFields().get(0)
-            + ": @db.compute.host fields cannot be read yet";
   }
 
   /** The condition of a client, within the rows the rules show. */

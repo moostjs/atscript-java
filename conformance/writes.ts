@@ -106,7 +106,7 @@ const graph = dumpGraph(models, runtime) as unknown as { tables: Record<string, 
 const mounts = new Map<string, string>()
 const controllers: Function[] = []
 for (const [name, layout] of Object.entries(graph.tables)) {
-  if (layout.view) continue
+  if (layout.view && !layout.entry) continue
   const [file, type] = name.split('#') as [string, string]
   const Controller = class extends AsDbController<any> {
     computeHost() {}
@@ -146,6 +146,8 @@ const typeOf = (name: string) => {
   return models.get(file)!.get(type)!
 }
 const byNode = new Map(Object.entries(graph.tables).map(([name, layout]) => [layout.node, name]))
+/** The table a view writes to. */
+const written = (name: string) => byNode.get(graph.tables[name]!.entry?.target ?? -1) ?? name
 
 /** A table and all that its rows are related to, directly or not. */
 function around(name: string): string[] {
@@ -221,10 +223,12 @@ let requests = 0
 // (a database for each part: they do not wait for each other then)
 const [part, parts] = args.part.split('/').map(Number) as [number, number]
 for (const [name, mount] of [...mounts].filter((_, i) => i % parts === part)) {
-  const layout = graph.tables[name]!
-  const tables = around(name)
+  const { own } = graph.tables[name]!.entry ?? {}
+  const base = written(name)
+  const layout = graph.tables[base]!
+  const tables = around(base)
   const answers: unknown[] = []
-  const adapter = space.get(typeOf(name)).getAdapter()
+  const adapter = space.get(typeOf(base)).getAdapter()
   const dump = dumpOf(tables.map(at => graph.tables[at]!).filter(at => !at.view))
   const lines = async () => (await adapter._exec().all(dump)).map((line: any) => line.line) as string[]
   const before = args.database ? await lines() : []
@@ -235,10 +239,13 @@ for (const [name, mount] of [...mounts].filter((_, i) => i % parts === part)) {
   )
   const restart = counters.length > 0 ? `SELECT (${counters.join(' + ')})::text AS line` : undefined
   const requested = [
-    ...writesOf(layout, typeOf(name), name, Number(args.count), !!args.database),
+    ...writesOf(layout, typeOf(base), base, Number(args.count), !!args.database),
     ...nestedWritesOf(nestedTables.get(layout.node)!, node => nestedTables.get(node), Number(args.nested)),
   ]
-  for (const [method, at, body] of requested) {
+  // (rows of a view are sent back as they came)
+  const seen = (item: unknown) => (item && typeof item === 'object' && !Array.isArray(item) ? { ...item, ...Object.fromEntries(own!.map((field, i) => [field, [1, 'x', null, { a: 1 }][i % 4]])) } : item)
+  for (const [method, at, sent] of requested) {
+    const body = !own || sent === undefined ? sent : Array.isArray(sent) ? sent.map(seen) : seen(sent)
     const send = () =>
       http.request(`/${mount}${at.replace(/^\/(?=\?|$)/, '')}`, {
         method,
@@ -251,7 +258,7 @@ for (const [name, mount] of [...mounts].filter((_, i) => i % parts === part)) {
     if (!args.database) {
       // (some requests find no row at all, some none of another table)
       const found = [1, 1, 1, 0, 1, 1, 2][answers.length % 7]!
-      stored = new Map((found === 0 ? [] : found === 1 ? tables : [name]).map(at => [quoted(graph.tables[at]!), recorded.get(at)!]))
+      stored = new Map((found === 0 ? [] : found === 1 ? tables : [base]).map(at => [quoted(graph.tables[at]!), recorded.get(at)!]))
       statements = []
       await record(found)
     } else {

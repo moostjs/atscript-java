@@ -334,6 +334,18 @@ try {
   await customers.remove(guestId)
   assert.equal(await visits.count(), all)
   console.log('a customer written together with its visits through Java')
+
+  // ── A view: read with what it adds, written through to its table ──────────
+  const [someone] = await customers.query({ filter: {}, controls: { $limit: 1, $select: ['name'] } })
+  const added = await visits.insert({ customerId: someone.id, ...stay('open', 9) }, { returning: true })
+  assert.deepEqual([added.row.customerName, added.row.until], [someone.name, Date.UTC(2025, 0, 9, 2)])
+  await visits.update({ ...added.row, hours: 3 })
+  const seen = { filter: { customerName: someone.name, id: added.insertedId }, controls: { $select: ['until'] } }
+  assert.deepEqual(await visits.query(seen), [{ id: added.insertedId, until: Date.UTC(2025, 0, 9, 3) }])
+  await assert.rejects(visits.query({ filter: { until: 1 } }))
+  await visits.remove(added.insertedId)
+  assert.equal(await visits.count(), all)
+  console.log('a view read, and written through to its table')
 } finally {
   await browser?.close()
   await client.close()

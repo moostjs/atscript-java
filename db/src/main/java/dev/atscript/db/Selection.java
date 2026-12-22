@@ -1,5 +1,6 @@
 package dev.atscript.db;
 
+import dev.atscript.db.HostFields.Selected;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -36,7 +37,7 @@ final class Selection {
    * readable never reads more than was asked: it gives those fields. Where there are none, a list is
    * refused and exclusions give no column, which is refused by reading rows, not by counting them.
    */
-  List<AtColumn> columns(Object select, ReadRules rules) {
+  Selected columns(Object select, ReadRules rules) {
     List<AtColumn> open = open(rules);
     Set<AtColumn> out = new LinkedHashSet<>();
     boolean names = false;
@@ -57,10 +58,11 @@ final class Selection {
       }
     }
     add(out, table.preferredId(), open);
-    if (out.isEmpty() && names) {
+    Selected selected = table.host().selected(List.copyOf(out), select, rules);
+    if (out.isEmpty() && names && selected.host().isEmpty()) {
       throw RequestException.invalidQuery("$select", "it names no readable field");
     }
-    return List.copyOf(out);
+    return selected;
   }
 
   /**

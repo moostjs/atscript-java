@@ -34,7 +34,8 @@ class VectorSearchTest {
             (text, table, index) -> {
               embedded.add(text + " " + index);
               return new double[] {1, 0.5, 0};
-            });
+            },
+        null);
   }
 
   private static ReadRules rules(String hidden, Map<String, Object> scope) {

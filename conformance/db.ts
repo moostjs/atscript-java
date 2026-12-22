@@ -21,7 +21,7 @@ import { dumpGraph, loadModels } from '../packages/java/src/graph.ts'
 import type { TTableLayout } from '../packages/java/src/tables.ts'
 import { aggregateRequests } from './aggregate-requests.ts'
 import { fill, liveRequests } from './fill.ts'
-import { geoRequests, relationRequests, requestsOf, rowsOf, searchRequests, vectorOf, vectorRequests } from './requests.ts'
+import { geoRequests, hostRequests, relationRequests, requestsOf, rowsOf, searchRequests, vectorOf, vectorRequests } from './requests.ts'
 import { openTables } from './space.ts'
 
 const here = import.meta.dirname
@@ -150,15 +150,20 @@ const driver = args.database ? new PgDriver(args.database) : recorder
 const { models, space, runtime, refused } = await openTables(args.root, driver)
 // (before any controller is there: they write their paths into the models)
 const graph = dumpGraph(models, runtime) as unknown as { tables: Record<string, TTableLayout> }
+type TRow = Record<string, unknown>
+const valueAt = (row: TRow, path: string) => path.split('.').reduce<any>((value, key) => value?.[key], row) ?? null
 const paths = new Map<string, string>()
 const controllers: Function[] = []
 for (const [file, types] of models) {
   for (const [name, type] of types) {
     if (!db.isDbEntityType(type)) continue
     const mount = `t${paths.size}`
+    const layout = graph.tables[`${file}#${name}`]!
     const Controller = class extends AsDbReadableController<any> {
-      // (required by views with fields the host computes; `/meta` never calls it)
-      computeHost() {}
+      // (gives each field the values of what it is computed from)
+      computeHost(rows: TRow[], { fields }: { fields: ReadonlySet<string> }) {
+        for (const row of rows) for (const field of fields) row[field] = structuredClone(layout.host![field]!.map(input => valueAt(row, input)))
+      }
       override async computeEmbedding(text: string) {
         return vectorOf(text)
       }
@@ -200,8 +205,6 @@ const bodies = new Map<string, number>()
 let requests = 0
 for (const [name, mount] of paths) {
   const layout = graph.tables[name]!
-  // (values the host computes are not read in Java yet: such tables are refused)
-  if (layout.host) continue
   const answers: unknown[] = []
   const own = args.database ? [] : rowsOf(layout, vectorsOf(name))
   asked = name.split('#')[0]!
@@ -210,6 +213,7 @@ for (const [name, mount] of paths) {
     ...searchRequests(layout),
     ...geoRequests(layout),
     ...vectorRequests(layout),
+    ...hostRequests(layout),
     ...relationRequests(layout, graph.tables, Number(args.wide)),
     ...(args.database ? liveRequests[name] ?? [] : []),
   ]
@@ -231,7 +235,6 @@ const grouped: Record<string, unknown> = {}
 const groupedBodies = new Map<string, number>()
 for (const [name, mount] of paths) {
   const layout = graph.tables[name]!
-  if (layout.host) continue
   rows = args.database ? [] : rowsOf(layout, vectorsOf(name))
   const answers: unknown[] = []
   for (const request of aggregateRequests(name, layout, Number(args.many), Number(args.wide))) {

@@ -155,6 +155,30 @@ export function vectorRequests(layout: TTableLayout): string[] {
   return [...new Set(out)]
 }
 
+/** Fields of a view the server computes after the read. */
+export function hostRequests(layout: TTableLayout): string[] {
+  const out: string[] = []
+  const paths = layout.columns.map(column => column.path)
+  const [first, last] = [paths[0]!, paths.at(-1)!]
+  const all = Object.keys(layout.host ?? {})
+  for (const [name, inputs] of Object.entries(layout.host ?? {})) {
+    const selects = [
+      name, `${name},${first}`, `${last},${name}`, `-${name}`, `-${name},-${last}`, `${name},-${last}`, `${name},nope`, `${name}.nope`, `${name},${name}`, all.join(','), all.map(one => `-${one}`).join(','), `-${paths.join(',-')}`,
+      ...inputs.flatMap(input => [`${input},${name}`, `-${input}`, `-${input},-${name}`]),
+      ...paths.filter(path => inputs.some(input => path.startsWith(`${input}.`))).flatMap(path => [`${path},${name}`, `-${path}`]),
+    ]
+    for (const select of selects) {
+      out.push(`query?$select=${select}`, `pages?$select=${select}&$size=2`, `one/1?$select=${select}`, `query?$select=${select}&$count`)
+    }
+    out.push(
+      `query?$select=${name}&$actions`, `query?$select=${name}&$limit=0`, `query?$select=${name}&$sort=-${last}`, `query?$sort=${name}`, `pages?$sort=-${name}`, `query?${name}=1`, `query?${name}!=null`, `query?${name}.nope=1`, `query?${first}=1^${name}=1`, `one/1?${name}=1`,
+      `query?$groupBy=${name}&$select=count(*)`, `query?$groupBy=${first}&$select=${name},count(*)`, `query?$groupBy=${first}&$select=${first},max(${name})`, `query?$select=${name},count(*)`, `query?$groupBy=${first}&$select=${first},count(*):n&$having=${name}>1`, `query?$groupBy=${first}&$select=${first}&$sort=${name}`,
+      `query?$select=bucket(${name},day):d&$groupBy=d`, `query?$with=${name}`, `query?$search=x&$select=${name}`, `query?$with=${layout.relations?.[0]?.name}&$select=${name}`,
+    )
+  }
+  return [...new Set(out)]
+}
+
 /** Searches around a point. */
 export function geoRequests(layout: TTableLayout): string[] {
   const out = ['geo', 'geo?$center=4.9,52.4']

@@ -17,16 +17,22 @@ import java.lang.annotation.ElementType;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
+import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.aop.framework.AopProxyUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.CacheControl;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.util.ClassUtils;
 import org.springframework.util.DigestUtils;
+import org.springframework.util.ReflectionUtils;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 
@@ -41,6 +47,8 @@ public abstract class AtReadOnlyTableController<T extends AtModel> {
       return new Served(json, "W/\"" + DigestUtils.md5DigestAsHex(json) + "\"");
     }
   }
+
+  private static final Logger LOG = LoggerFactory.getLogger(AtReadOnlyTableController.class);
 
   private final TableReader reader;
 
@@ -61,8 +69,25 @@ public abstract class AtReadOnlyTableController<T extends AtModel> {
   protected AtReadOnlyTableController(AtType<T> type, Database database) {
     this.reader =
         new TableReader(
-            AtTable.of(type.node()), database, ControllerActions.of(this), this::embedding);
+            AtTable.of(type.node()),
+            database,
+            ControllerActions.of(this),
+            this::embedding,
+            computesHost() ? this::computeHost : null);
   }
+
+  private boolean computesHost() {
+    Class<?> own = ClassUtils.getUserClass(this);
+    Method method =
+        ReflectionUtils.findMethod(own, "computeHost", List.class, Set.class);
+    return method != null && method.getDeclaringClass() != AtReadOnlyTableController.class;
+  }
+
+  /**
+   * Puts the values of {@code fields} into the rows of a response. Override it for a view with
+   * {@code @db.compute.host} fields: the rows hold what those are computed from.
+   */
+  protected void computeHost(List<Map<String, Object>> rows, Set<String> fields) {}
 
   /** What the current request may see. Override it to decide from the signed-in user. */
   protected ReadRules rules() {
@@ -102,9 +127,8 @@ public abstract class AtReadOnlyTableController<T extends AtModel> {
     return (AtReadOnlyTableController<?>) (target == null ? bean : target);
   }
 
-  /** The id of the type of the rows. */
-  String type() {
-    return reader.table().type().id();
+  AtTable table() {
+    return reader.table();
   }
 
   ActionRun start(String action, Object body) {
@@ -200,6 +224,17 @@ public abstract class AtReadOnlyTableController<T extends AtModel> {
   @GetMapping("/one/{id}")
   public ResponseEntity<byte[]> one(@PathVariable String id, HttpServletRequest request) {
     return answer(reader.one(id, request.getQueryString(), rules(), actionRules()));
+  }
+
+  /** A row that was just inserted, or null when it cannot be shown. */
+  Map<String, Object> stored(Object id) {
+    try {
+      return reader.inserted(id, rules(), actionRules());
+    } catch (RuntimeException e) {
+      // (the row is stored: this must not look as if it was not)
+      LOG.warn("The row {} was inserted, and could not be read back", id, e);
+      return null;
+    }
   }
 
   @GetMapping("/one")

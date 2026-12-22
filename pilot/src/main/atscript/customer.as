@@ -74,6 +74,21 @@ export interface Visit {
     hours: number.int
 }
 
+@meta.label 'Visits'
+@db.view 'visit_rows'
+@db.view.for Visit
+@db.view.joins Customer, `Customer.id = Visit.customerId`, 'left'
+@db.view.writable
+export interface VisitRow extends Visit {
+    @meta.label 'Customer'
+    customerName?: Customer.name
+
+    @meta.label 'Until'
+    @db.compute.host 'from'
+    @db.compute.host 'hours'
+    until?: number.timestamp
+}
+
 @meta.label 'A note about the customer'
 export interface CustomerNote {
     @meta.label 'Note'

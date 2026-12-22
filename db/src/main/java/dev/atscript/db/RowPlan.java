@@ -25,7 +25,6 @@ final class RowPlan {
 
   private final Field[] top;
   private final Map<Field, Field[]> children = new java.util.IdentityHashMap<>();
-  private final boolean view;
 
   /** Rows of the first {@code shown} columns; the cells of the others are left out. */
   RowPlan(AtTable table, List<AtColumn> columns, int shown) {
@@ -34,7 +33,6 @@ final class RowPlan {
 
   /** Rows of the columns at some places among the cells. */
   RowPlan(AtTable table, List<AtColumn> columns, int[] shown) {
-    view = table.view();
     Field root = new Field("");
     for (int i : shown) {
       AtColumn column = columns.get(i);
@@ -68,7 +66,7 @@ final class RowPlan {
     Map<String, Object> out = new LinkedHashMap<>(capacity(top.length));
     for (Field field : top) {
       if (field.column != null) {
-        out.put(field.name, value(field.column, cells[field.cell], view));
+        out.put(field.name, value(field.column, cells[field.cell]));
       } else {
         object(out, field, cells);
       }
@@ -87,7 +85,7 @@ final class RowPlan {
         empty &= made.get(field.name) == null;
         continue;
       }
-      Object value = value(field.column, cells[field.cell], view);
+      Object value = value(field.column, cells[field.cell]);
       if (value != null || !field.column.partial()) {
         made.put(field.name, value);
         empty &= value == null;
@@ -105,7 +103,7 @@ final class RowPlan {
   }
 
   /** A value of the database as the model has it: exact numbers as text, small ones as numbers. */
-  static Object value(AtColumn column, Object cell, boolean view) {
+  static Object value(AtColumn column, Object cell) {
     // (a sealed value comes as it was given)
     if (cell == null || column.encrypted()) {
       return cell;
@@ -126,9 +124,7 @@ final class RowPlan {
           cell instanceof BigDecimal sum
               ? sum.toPlainString()
               : cell instanceof Number n ? Long.toString(n.longValue()) : cell;
-      case "number" ->
-          // (an exact type is read as text; so is a sum or average in a view)
-          column.numeric() || view ? Numbers.toNumber(cell) : cell;
+      case "number" -> column.text() ? Numbers.toNumber(cell) : cell;
       case "boolean" -> cell instanceof Number n ? (Object) (n.doubleValue() != 0) : cell;
       default -> cell;
     };
