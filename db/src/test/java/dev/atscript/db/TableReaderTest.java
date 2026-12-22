@@ -42,12 +42,17 @@ class TableReaderTest {
       Pattern.compile("= ANY\\((?:\\?|(CAST)\\(\\? AS BIGINT\\[\\]\\))\\)");
 
   static Database live() {
+    return live("");
+  }
+
+  /** {@code {part}} in the address is that part of a recording. */
+  static Database live(String part) {
     String url = System.getProperty("database.url");
     if (url == null) {
       return null;
     }
     HikariConfig config = new HikariConfig();
-    config.setJdbcUrl(url);
+    config.setJdbcUrl(url.replace("{part}", part));
     return new JdbcDatabase(new HikariDataSource(config));
   }
 
@@ -334,9 +339,29 @@ class TableReaderTest {
     int at = answer.indexOf(' ') + 1;
     Object body = sorted(AtJson.parse(answer.substring(at)));
     if (rowsToo && body instanceof List<?> rows) {
-      body = rows.stream().map(AtJson::write).sorted().toList();
+      body = unordered(rows);
     }
     return answer.substring(0, at) + AtJson.write(body);
+  }
+
+  /** Rows in an order of their own, and so the related rows in each. */
+  private static List<Object> unordered(List<?> rows) {
+    List<Object> out = new ArrayList<>();
+    for (Object row : rows) {
+      Object known = row;
+      if (row instanceof Map<?, ?> fields) {
+        Map<String, Object> copy = new TreeMap<>(object(fields));
+        copy.replaceAll(
+            (name, value) ->
+                value instanceof List<?> list && list.stream().allMatch(Map.class::isInstance)
+                    ? unordered(list)
+                    : value);
+        known = copy;
+      }
+      out.add(known);
+    }
+    out.sort(Comparator.comparing(AtJson::write));
+    return out;
   }
 
   private static Object sorted(Object value) {

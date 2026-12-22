@@ -1,5 +1,6 @@
 package dev.atscript.db;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -97,6 +98,53 @@ public final class RequestException extends RuntimeException {
     return of(
         400, "Bad Request", message, "VERSION_COLUMN_WRITE",
         List.of(entry(field, message, null, null)));
+  }
+
+  /** A link to a row that is not there. */
+  static RequestException missingTarget(String path, String message) {
+    return of(
+        400, "Bad Request", message, "FK_VIOLATION", List.of(entry(path, message, null, null)));
+  }
+
+  /** A row that does not say which one it is. */
+  static RequestException missingKey(String path, String message) {
+    return of(400, "Bad Request", message, "NOT_FOUND", List.of(entry(path, message, null, null)));
+  }
+
+  /** Deeper than any request may go. */
+  static RequestException beyondDepth(String path, int limit) {
+    String message =
+        "Nested data in '" + path + "' exceeds maxDepth (" + limit
+            + "). Increase maxDepth or strip nested data before writing.";
+    return of(
+        400, "Bad Request", message, "DEPTH_EXCEEDED", List.of(entry(path, message, null, null)));
+  }
+
+  /** A path told from the row that holds the related row it is in. */
+  static String below(String relation, Object path) {
+    return "".equals(path) ? relation : relation + "." + path;
+  }
+
+  /** The refusal of a related row, told from the row that holds it. */
+  RequestException below(String relation) {
+    if (!(body.get("errors") instanceof List<?> errors)) {
+      return this;
+    }
+    List<Map<String, Object>> told = new ArrayList<>();
+    for (Object error : errors) {
+      Map<String, Object> entry = new LinkedHashMap<>(Values.object(error));
+      entry.put("path", below(relation, entry.get("path")));
+      if (entry.get("params") instanceof Map<?, ?> params
+          && params.get("fields") instanceof List<?> fields) {
+        Map<String, Object> own = new LinkedHashMap<>(Values.object(params));
+        own.put("fields", fields.stream().map(field -> relation + "." + field).toList());
+        entry.put("params", own);
+      }
+      told.add(entry);
+    }
+    Map<String, Object> out = new LinkedHashMap<>(body);
+    out.put("errors", told);
+    return new RequestException(status, getMessage(), out);
   }
 
   static RequestException tooDeep(String path, int limit, int depth) {

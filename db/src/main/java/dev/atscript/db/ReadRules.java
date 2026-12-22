@@ -31,8 +31,9 @@ public interface ReadRules {
 
   /**
    * The condition related rows must meet to exist for this request, or null for none: others are not
-   * loaded, and filters by related rows do not see them. {@code relation} is the path from this
-   * table: {@code tasks}, {@code tasks.comments}.
+   * loaded, filters by related rows do not see them, and a write does not change, remove, link or
+   * unlink them. {@code relation} is the path from this table: {@code tasks}, {@code
+   * tasks.comments}.
    */
   default Map<String, Object> scope(String relation) {
     return null;

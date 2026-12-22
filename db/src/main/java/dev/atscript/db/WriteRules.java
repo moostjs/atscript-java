@@ -34,13 +34,18 @@ public interface WriteRules {
   /**
    * Called for each row or patch before it is validated, to refuse it or to set fields clients may
    * not. The row may be changed, or another one returned.
+   *
+   * <p>Where {@code @db.depth.limit} lets clients write related rows inside a row, they are in it
+   * here: under the name of the relation, a patch has them below {@code $insert}, {@code $update} and
+   * so on. The rules of the related table's own controller are not asked about them.
    */
   default Map<String, Object> incoming(WriteAction action, Map<String, Object> row) {
     return row;
   }
 
   /**
-   * Checks what an insert, a replace or an update has stored, or null for no check:
+   * Checks what an insert, a replace or an update has stored, or null for no check. It is told of the
+   * rows of this table, once their related rows are written too:
    *
    * <pre>{@code
    * return written -> {

@@ -23,7 +23,7 @@ export function writesOf(
   const valid = validRows(type, name, count)
   const rows = [...valid, ...payloads(type, `${name}/rows`, count).filter(isRow)]
   const out: TWrite[] = []
-  const key = keyOf(layout, 0)
+  const key = keyOf(layout, type, 0)
   const flag = (row: TRow, i: number): TRow =>
     layout.version && i % 3 > 0
       ? { ...row, ...(i % 3 === 1 ? { [layout.version]: pick([0, 1, 5]) } : { $cas: { [layout.version]: pick([0, 1, 5]) } }) }
@@ -31,13 +31,13 @@ export function writesOf(
 
   // Whole rows
   rows.forEach((row, i) => {
-    const keyed = { ...row, ...keyOf(layout, i % 5) }
+    const keyed = { ...row, ...keyOf(layout, type, i % 5) }
     out.push(['POST', '/', row], ['POST', i % 2 ? '/?$onConflict=ignore' : '/', keyed], ['PUT', '/', flag(keyed, i)])
     if (i % 4 === 0) out.push(['PUT', '/', row])
   })
   for (let i = 0; i < valid.length; i += 3) {
     const some = valid.slice(i, i + 3)
-    const keyed = some.map((row, k) => ({ ...row, ...keyOf(layout, k) }))
+    const keyed = some.map((row, k) => ({ ...row, ...keyOf(layout, type, k) }))
     out.push(['POST', '/', some], ['POST', '/', keyed], ['PUT', '/', keyed.map(flag)], ['PATCH', '/', keyed.map(flag)])
     out.push(['POST', '/?$onConflict=ignore', [...keyed, ...keyed.slice(0, 1)]], ['PUT', '/', [...some, rows[1] ?? {}]])
   }
@@ -54,7 +54,8 @@ export function writesOf(
     }
     const { [top]: _, ...without } = full
     out.push(['PUT', '/', without], ['POST', '/', without])
-    for (const value of inside(prop, good.slice(0, 3))) out.push(['PATCH', '/', { ...key, [top]: value }])
+    // (rows in place of a relation have requests of their own)
+    for (const value of isRelation(prop) ? [] : inside(prop, good.slice(0, 3))) out.push(['PATCH', '/', { ...key, [top]: value }])
   }
 
   // Several fields, versions, keys
@@ -111,11 +112,15 @@ export function writesOf(
   return out
 }
 
+function isRelation(prop: TAtscriptAnnotatedType): boolean {
+  return [...prop.metadata.keys()].some(at => /^db\.rel\.(to|from|via|store)$/.test(at as string))
+}
+
 /** Rows of which every field is valid by itself. */
-function validRows(type: TAtscriptAnnotatedType, name: string, count: number): TRow[] {
+export function validRows(type: TAtscriptAnnotatedType, name: string, count: number): TRow[] {
   const next = random(`${name}/valid`)
   const props = [...((type.type as any).props as Map<string, TAtscriptAnnotatedType>)]
-    .filter(([, prop]) => ![...prop.metadata.keys()].some(at => /^db\.rel\.(to|from|via|store)$/.test(at as string)))
+    .filter(([, prop]) => !isRelation(prop))
     .map(([at, prop]) => [at, prop.optional, validValues(prop, `${name}/${at}`)] as const)
   return Array.from({ length: count }, (_, i) => {
     const out: TRow = {}
@@ -135,15 +140,16 @@ function isRow(value: unknown): value is TRow {
 }
 
 /** The `i`th primary key. */
-function keyOf(layout: TTableLayout, i: number): TRow {
+function keyOf(layout: TTableLayout, type: TAtscriptAnnotatedType, i: number): TRow {
   return Object.fromEntries(
     layout.primaryKey
       .filter(path => !path.includes('.'))
-      .map(path => [path, keyValue(layout.columns.find(column => column.path === path)!, i)])
+      .map(path => [path, keyValue(layout.columns.find(column => column.path === path)!, (type.type as any).props.get(path), i)])
   )
 }
 
-function keyValue({ design, sql }: TColumnLayout, i: number): unknown {
+/** Another key for each `i` below 1000. */
+export function keyValue({ design }: TColumnLayout, type: TAtscriptAnnotatedType, i: number): unknown {
   switch (design) {
     case 'number':
       return i + 1
@@ -152,8 +158,10 @@ function keyValue({ design, sql }: TColumnLayout, i: number): unknown {
       return String(i + 1)
     case 'boolean':
       return i % 2 === 0
-    default:
-      return sql === 'UUID' || design === 'uuid' ? `123e4567-e89b-42d3-a456-42661417400${i}` : `k${i}`
+    default: {
+      const uuid = `123e4567-e89b-42d3-a456-426614174${String(i).padStart(3, '0')}`
+      return type.validator().validate(uuid, true) && !type.validator().validate(`k${i}`, true) ? uuid : `k${i}`
+    }
   }
 }
 

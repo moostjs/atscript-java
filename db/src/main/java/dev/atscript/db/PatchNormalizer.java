@@ -10,11 +10,11 @@ import java.util.Map;
 
 /** Applies {@code @normalize.*} to a patch: to the values it sets, also those inside operators. */
 final class PatchNormalizer {
-  private final WriteLayout layout;
+  private final WriteChecks checks;
   private final ValidatorOptions options;
 
-  PatchNormalizer(WriteLayout layout, ValidatorOptions options) {
-    this.layout = layout;
+  PatchNormalizer(WriteChecks checks, ValidatorOptions options) {
+    this.checks = checks;
     this.options = options;
   }
 
@@ -47,20 +47,31 @@ final class PatchNormalizer {
     if (value == null || Values.fieldOp(value) != null) {
       return value;
     }
-    boolean json = type.metadata().containsKey("db.json");
+    boolean rows =
+        type.metadata().containsKey("db.rel.from") || type.metadata().containsKey("db.rel.via");
+    boolean json = !rows && type.metadata().containsKey("db.json");
     if (type.type().kind() == Kind.ARRAY && !json && WriteChecks.arrayOps(value)) {
       AtNode of = type.type().of();
       Map<String, Object> ops = Values.object(value);
       ops.replaceAll(
           (op, items) ->
-              op.equals("$replace") || op.equals("$insert") || op.equals("$upsert")
+              op.equals("$replace") || op.equals("$insert") || op.equals("$upsert") && !rows
                   ? normalize(type, items, path)
                   : items instanceof List<?> list
-                      ? list.stream().map(item -> normalize(of, item, path)).toList()
+                      ? list.stream().map(item -> item(of, item, path, rows)).toList()
                       : items);
       return ops;
     }
-    if (type.type().kind() == Kind.OBJECT && !json && value instanceof Map) {
+    if (type.type().kind() == Kind.OBJECT && !json && !rows && value instanceof Map) {
+      row(type, Values.object(value), path);
+      return value;
+    }
+    return normalize(type, value, path);
+  }
+
+  /** An item of a relation is a patch of a row. */
+  private Object item(AtNode type, Object value, String path, boolean row) {
+    if (row && type.type().kind() == Kind.OBJECT && value instanceof Map) {
       row(type, Values.object(value), path);
       return value;
     }
@@ -73,6 +84,6 @@ final class PatchNormalizer {
         type,
         value,
         options.partialIf(
-            (def, at) -> layout.merge.contains(at.isEmpty() ? path : path + "." + at)));
+            (def, at) -> checks.partial(at.isEmpty() ? path : path + "." + at)));
   }
 }

@@ -1,5 +1,6 @@
 @meta.label 'Customers'
 @db.table 'customers'
+@db.depth.limit 1
 export interface Customer {
     @meta.id
     @db.default.increment

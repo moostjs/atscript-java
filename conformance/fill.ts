@@ -18,6 +18,7 @@ const TEXTS = [
 ]
 const NUMBERS = [0, -1, 1.5, 0.1, 1e21, 1e-7, 123456789.125, -2.5e-10, 40000, 3]
 
+const stageId = (i: number) => `bbbbbbbb-0000-4000-8000-0000000000${String(i).padStart(2, '0')}`
 const bookId = (i: number) => `aaaaaaaa-0000-4000-8000-0000000000${String(i).padStart(2, '0')}`
 
 const MAKE: Record<string, (i: number) => Record<string, unknown>> = {
@@ -95,6 +96,20 @@ const MAKE: Record<string, (i: number) => Record<string, unknown>> = {
     ...(i % 3 ? { room: TEXTS[(i % 8) % 5], place: i % 8 } : i % 2 ? { room: 'Ann' } : {}),
     state: { worn: next() < 0.5, note: maybe(pick(TEXTS)) },
   }),
+  Client: i => ({ code: `C${i}`, name: pick(TEXTS) }),
+  Person: i => ({ nick: `P${i}`, name: pick(TEXTS), role: maybe('boss'), contact: maybe({ mail: maybe('a@b.c'), phone: maybe('1') }) }),
+  Project: i => ({
+    slug: `s-${i}`, title: pick(TEXTS), leadNick: maybe(`P${i % 9}`), clientCode: `C${i % 7}`,
+    parentId: i === 0 ? undefined : maybe(1 + (i % Math.min(i, 5))),
+  }),
+  Membership: i => ({ projectId: 1 + (i % 12), personNick: `P${Math.floor(i / 12) + (i % 3)}`, as: maybe('lead') }),
+  Stage: i => ({
+    id: stageId(i), place: i, label: pick(TEXTS), tasks: ['a', 'b'].slice(0, i % 3), projectId: 1 + (i % 9),
+    plan: maybe({ from: maybe(i), to: maybe(i + 1) }), limits: maybe({ hours: i, code: 'c' }),
+  }),
+  Check: i => ({ stageId: stageId(i % 11), no: i, ofStage: stageId(i % 11), done: next() < 0.5, data: maybe({ a: i }) }),
+  Remark: i => ({ text: pick(TEXTS), projectId: maybe(1 + (i % 9)) }),
+  Review: i => ({ mark: i % 5 }),
   Mark: i => ({ code: maybe(`m${i}`), text: maybe(pick(TEXTS)), weight: maybe(pick(NUMBERS)) }),
   Coupon: i => ({
     id: `123e4567-e89b-42d3-a456-4266141740${String(i).padStart(2, '0')}`,
@@ -246,11 +261,13 @@ export const liveWrites: Record<string, Array<[string, string, unknown?]>> = {
 export async function fill(driver: PgDriver, space: any, models: TLoadedModels): Promise<void> {
   const all = new Map([...models.values()].flatMap(types => [...types]))
   const types = Object.keys(MAKE).map(name => [name, all.get(name)!] as const)
-  await driver.exec('DROP TABLE IF EXISTS customers, coupons, tasks, teams, authors, tags, book_tags, shelves, copies, marks, __atscript_control, __atscript_counters CASCADE')
+  await driver.exec('DROP TABLE IF EXISTS customers, coupons, tasks, teams, authors, tags, book_tags, shelves, copies, marks, clients, people, projects, memberships, stages, checks, remarks, reviews, __atscript_control, __atscript_counters CASCADE')
   await driver.exec('DROP SCHEMA IF EXISTS warehouse CASCADE; CREATE SCHEMA warehouse')
   await driver.exec('DROP SCHEMA IF EXISTS library CASCADE; CREATE SCHEMA library')
   await syncSchema(space, types.map(([, type]) => type))
   for (const [name, type] of types) {
     await space.getTable(type).insertMany(Array.from({ length: ROWS }, (_, i) => MAKE[name]!(i)))
   }
+  // (update-only: an insert leaves it out)
+  if (all.has('Review')) await driver.exec('UPDATE reviews SET "projectId" = 1 + id % 9 WHERE id % 3 > 0')
 }

@@ -25,13 +25,17 @@ import java.util.regex.Pattern;
 final class WriteChecks implements ValidatorPlugin {
   /**
    * One validation, of the row at {@code at} in the request; {@code ambiguous} are the paths of
-   * unions and tuples it went through.
+   * unions and tuples it went through. {@code depths} tells how deep in related rows a relation is,
+   * null when nobody counts: when the row is itself inside another one.
    */
-  record Pass(WriteMode mode, String at, Set<String> ambiguous) {
-    Pass(WriteMode mode, String at) {
-      this(mode, at, new HashSet<>());
+  record Pass(WriteMode mode, String at, Set<String> ambiguous, Map<String, Integer> depths) {
+    Pass(WriteMode mode, String at, boolean outermost) {
+      this(mode, at, new HashSet<>(), outermost ? new HashMap<>() : null);
     }
   }
+
+  /** A path as the table it is in has it: that of a related row is not the one of the request. */
+  private record Place(AtTable table, String path) {}
 
   private static final Set<String> ARRAY_OPS =
       Set.of("$replace", "$insert", "$upsert", "$update", "$remove");
@@ -77,6 +81,12 @@ final class WriteChecks implements ValidatorPlugin {
         "NAV_STORE_WRITE",
         "Navigation property '{field}' is read from the store and cannot be written");
     TEXTS.put(
+        "NAV_PATCH_PLAIN_VALUE",
+        "Cannot patch {relation} relation '{field}' with a plain value — use patch operators ({"
+            + " $insert, $remove, $replace, $update, $upsert })");
+    TEXTS.put(
+        "NAV_PATCH_NOT_ARRAY", "Cannot use patch operators on non-array relation '{field}'");
+    TEXTS.put(
         "PATCH_UNKNOWN_OPERATOR",
         "Unknown patch operator(s): {operators}. Allowed: $replace, $insert, $upsert, $update,"
             + " $remove");
@@ -108,7 +118,12 @@ final class WriteChecks implements ValidatorPlugin {
     if (mode != WriteMode.PATCH) {
       return options;
     }
-    return options.partialIf((type, path) -> path.isEmpty() || layout.merge.contains(path));
+    return options.partialIf((type, path) -> partial(path));
+  }
+
+  /** Whether a patch may leave fields out of the object at a path. */
+  boolean partial(String path) {
+    return path.isEmpty() || layout.merge.contains(path) || table.relation(path) != null;
   }
 
   private void findMembers(AtNode type, Set<Object> seen) {
@@ -247,63 +262,118 @@ final class WriteChecks implements ValidatorPlugin {
 
   // ── Related rows ──────────────────────────────────────────────────────────
 
-  private boolean relation(Context context, AtNode type, Object value, Pass pass) {
+  /** The table a path belongs to, one relation after the other. */
+  private Place place(String path) {
+    AtTable at = table;
+    String rest = path;
+    for (AtTable.Relation next = at.relation(rest);
+        next != null && rest.length() > next.name().length();
+        next = at.relation(rest)) {
+      rest = rest.substring(next.name().length() + 1);
+      at = at.related(next);
+    }
+    return new Place(at, rest);
+  }
+
+  private Boolean relation(Context context, AtNode type, Object value, Pass pass) {
     if (value == Undefined.INSTANCE) {
       return true;
     }
     String path = context.path();
-    Map<String, Object> field = Map.of("field", path.substring(path.lastIndexOf('.') + 1));
+    String name = path.substring(path.lastIndexOf('.') + 1);
+    Map<String, Object> field = Map.of("field", name);
     if (type.metadata().containsKey("db.rel.store")) {
       return fail(context, "NAV_STORE_WRITE", field);
     }
     if (value == null) {
       return fail(context, "NAV_NULL", field);
     }
-    boolean via =
-        !type.metadata().containsKey("db.rel.to") && !type.metadata().containsKey("db.rel.from");
-    if (layout.depth == 0 && (!via || writesTargets(path, value, pass.mode))) {
-      throw RequestException.tooDeep(pass.at + path, layout.depth, 1);
+    boolean to = type.metadata().containsKey("db.rel.to");
+    boolean from = type.metadata().containsKey("db.rel.from");
+    Integer depth = null;
+    Map<Integer, Object> written = Map.of();
+    if (pass.depths != null) {
+      written = to || from ? written : writtenEntries(path, value, pass.mode);
+      depth = depth(pass.depths, path, to || from || !written.isEmpty());
+      if (depth != null && depth > layout.depth) {
+        throw RequestException.tooDeep(pass.at + path, layout.depth, depth);
+      }
     }
-    throw RequestException.unsupported(pass.at + path, "Related rows cannot be written yet");
-  }
-
-  /** Whether an entry of an M:N relation is more than a link to a row there is. */
-  private boolean writesTargets(String path, Object value, WriteMode mode) {
-    AtTable.Relation relation = table.relation(path);
-    Map<String, Object> target = relation == null ? null : relation.target().layout();
-    List<?> keys = target == null ? List.of() : (List<?>) target.get("primaryKey");
-    if (value instanceof List<?> entries) {
-      return entries.stream().anyMatch(e -> writes(e, keys, mode != WriteMode.INSERT));
+    if (to) {
+      return null;
     }
-    if (mode != WriteMode.PATCH || !arrayOps(value)) {
-      return false;
+    if (pass.mode == WriteMode.PATCH) {
+      if (arrayOps(value)) {
+        return type.type().kind() == Kind.ARRAY
+            ? itemOps(context, type, Values.object(value), true)
+            : fail(context, "NAV_PATCH_NOT_ARRAY", field);
+      }
+      return fail(
+          context,
+          "NAV_PATCH_PLAIN_VALUE",
+          Map.of("relation", from ? "1:N" : "M:N", "field", name));
     }
-    for (Map.Entry<String, Object> op : Values.object(value).entrySet()) {
-      if (op.getValue() instanceof List<?> entries) {
-        for (Object entry : entries) {
-          boolean writes =
-              switch (op.getKey()) {
-                case "$remove" -> !(entry instanceof Map);
-                case "$update", "$upsert" -> true;
-                case "$replace" -> writes(entry, keys, true);
-                default -> writes(entry, keys, false);
-              };
-          if (writes) {
-            return true;
-          }
+    if (from || type.type().kind() == Kind.ARRAY && !(value instanceof List)) {
+      return null;
+    }
+    // (the others only name a row there is: it is not changed)
+    if (type.type().kind() == Kind.ARRAY && depth != null) {
+      for (Map.Entry<Integer, Object> entry : written.entrySet()) {
+        if (!context.validateAt(
+            entry.getKey().toString(), type.type().of(), entry.getValue())) {
+          return false;
         }
       }
     }
-    return false;
+    return true;
   }
 
-  private static boolean writes(Object entry, List<?> keys, boolean replaces) {
-    if (!(entry instanceof Map<?, ?> row)
-        || keys.isEmpty()
-        || keys.stream().anyMatch(key -> row.get(key) == null)) {
-      return true;
+  /** The table a relation leads to, whatever rows its path goes through. */
+  private AtTable related(String path) {
+    AtTable at = table;
+    AtTable.Relation relation = null;
+    for (String name : path.split("\\.")) {
+      relation = at.relationNamed(name);
+      // (others are places in lists)
+      at = relation == null ? at : at.related(relation);
     }
-    return replaces && row.size() > keys.size();
+    return relation == null ? null : at;
+  }
+
+  /** How many levels of written rows a relation is inside of; null below one that writes none. */
+  private static Integer depth(Map<String, Integer> depths, String path, boolean counts) {
+    Integer around = 0;
+    for (int dot = path.lastIndexOf('.'); dot > 0; dot = path.lastIndexOf('.', dot - 1)) {
+      String outer = path.substring(0, dot);
+      if (depths.containsKey(outer)) {
+        around = depths.get(outer);
+        break;
+      }
+    }
+    Integer depth = counts && around != null ? around + 1 : null;
+    depths.put(path, depth);
+    return depth;
+  }
+
+  /** The entries of an M:N relation that are more than a link to a row there is, by their place. */
+  private Map<Integer, Object> writtenEntries(String path, Object value, WriteMode mode) {
+    AtTable target = related(path);
+    List<String> keys = target == null || target.view() ? List.of() : target.primaryKey();
+    Map<String, Object> lists =
+        value instanceof List
+            ? Map.of(mode == WriteMode.INSERT ? "$insert" : "$replace", value)
+            : mode == WriteMode.PATCH && arrayOps(value) ? Values.object(value) : Map.of();
+    Map<Integer, Object> out = new LinkedHashMap<>();
+    lists.forEach(
+        (op, entries) -> {
+          for (int i = 0; entries instanceof List<?> list && i < list.size(); i++) {
+            if (!(list.get(i) instanceof Map<?, ?> entry)
+                || RelatedEntries.linked(op, entry, keys) != null) {
+              out.put(i, list.get(i));
+            }
+          }
+        });
+    return out;
   }
 
   // ── Patches ───────────────────────────────────────────────────────────────
@@ -318,13 +388,18 @@ final class WriteChecks implements ValidatorPlugin {
     if (op != null) {
       return fieldOp(context, type, op, value);
     }
-    if (type.type().kind() == Kind.ARRAY && table.exists(path)) {
+    if (type.type().kind() == Kind.ARRAY) {
+      Place at = place(path);
+      if (!at.table.exists(at.path)) {
+        return null;
+      }
       // (a JSON column is written whole, with all that is in it)
-      if (type.metadata().containsKey("db.json") || table.columnAround(path) != null) {
+      if (type.metadata().containsKey("db.json") || at.table.columnAround(at.path) != null) {
         return holdsArrayOp(value) ? (Boolean) fail(context, "ARRAY_OP_ON_JSON", Map.of()) : null;
       }
-      if (layout.arrays.contains(path)) {
-        return arrayPatch(context, type, value, layout.merge.contains(path));
+      WriteLayout layout = at.table.writes();
+      if (layout.arrays.contains(at.path)) {
+        return arrayPatch(context, type, value, layout.merge.contains(at.path));
       }
     }
     return null;
@@ -336,7 +411,8 @@ final class WriteChecks implements ValidatorPlugin {
     }
     String path = context.path();
     boolean allowed = !type.metadata().containsKey("db.json");
-    for (int dot = path.lastIndexOf('.'); dot > 0; dot = path.lastIndexOf('.', dot - 1)) {
+    boolean own = table.relation(path) == null;
+    for (int dot = path.lastIndexOf('.'); own && dot > 0; dot = path.lastIndexOf('.', dot - 1)) {
       allowed &= layout.merge.contains(path.substring(0, dot));
     }
     if (!allowed) {
@@ -355,14 +431,23 @@ final class WriteChecks implements ValidatorPlugin {
   }
 
   private boolean keptSecret(String path) {
-    Matcher item = UPDATED_ITEM.matcher(path);
+    Place at = place(path);
+    Matcher item = UPDATED_ITEM.matcher(at.path);
     if (!item.find()) {
-      return TypeShape.writeOnly(table.type()).contains(path);
+      return TypeShape.writeOnly(at.table.type()).contains(at.path);
     }
-    AtColumn array = table.columns().get(item.group(1));
+    AtNode array = type(at.table, item.group(1));
     return array != null
-        && array.type().type().kind() == Kind.ARRAY
-        && TypeShape.writeOnly(array.type().type().of()).contains(item.group(2));
+        && array.type().kind() == Kind.ARRAY
+        && TypeShape.writeOnly(array.type().of()).contains(item.group(2));
+  }
+
+  /** The type of a column or a relation. */
+  private static AtNode type(AtTable table, String path) {
+    AtColumn column = table.columns().get(path);
+    return column != null
+        ? column.type()
+        : table.relationNamed(path) != null ? table.type().prop(path) : null;
   }
 
   /** Whether a value is an object of array operators and nothing else. */
@@ -385,7 +470,11 @@ final class WriteChecks implements ValidatorPlugin {
           Values.object(value).keySet().stream().filter(key -> !ARRAY_OPS.contains(key)).toList();
       return fail(context, "PATCH_UNKNOWN_OPERATOR", Map.of("operators", unknown));
     }
-    Map<String, Object> ops = Values.object(value);
+    return itemOps(context, type, Values.object(value), merge);
+  }
+
+  private static boolean itemOps(
+      Context context, AtNode type, Map<String, Object> ops, boolean merge) {
     for (String op : FULL_ITEMS) {
       if (ops.containsKey(op) && !context.validate(type, ops.get(op))) {
         return false;

@@ -3,7 +3,7 @@
  * DELETE, and what it does to the database. The database is a recorder; or, with `--database`, a
  * real one that each request leaves as it was: then the rows after the request are recorded.
  *
- *   node conformance/writes.ts [--root <dir>] [--out <dir>] [--count <n>] [--database <url>]
+ *   node conformance/writes.ts [--root <dir>] [--out <dir>] [--count <n>] [--nested <n>] [--database <url> [--part <i>/<n>]]
  */
 import { mkdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
@@ -17,6 +17,7 @@ import { Inherit, Moost } from 'moost'
 import { dumpGraph } from '../packages/java/src/graph.ts'
 import type { TTableLayout } from '../packages/java/src/tables.ts'
 import { fill } from './fill.ts'
+import { nestedWritesOf, type TNestedTable } from './nested-requests.ts'
 import { rowsOf } from './requests.ts'
 import { openTables } from './space.ts'
 import { validValues, writesOf } from './write-requests.ts'
@@ -27,7 +28,9 @@ const { values: args } = parseArgs({
     root: { type: 'string', default: path.join(here, 'tables') },
     out: { type: 'string', default: path.join(here, 'golden/tables') },
     count: { type: 'string', default: '12' },
+    nested: { type: 'string', default: '40' },
     database: { type: 'string' },
+    part: { type: 'string', default: '0/1' },
   },
 })
 
@@ -48,8 +51,10 @@ interface TStatement {
   changed?: number
 }
 let statements: TStatement[] = []
-/** The one stored row, or none. */
-let row: Record<string, unknown> | undefined
+type TRow = Record<string, unknown>
+/** The one stored row of each table that has any, by the table's name in SQL. */
+let stored = new Map<string, TRow>()
+const rowOf = (sql: string) => stored.get(/(?:FROM|INTO|^UPDATE) ("\S+")/.exec(sql)?.[1] ?? '')
 let made = 0
 
 function returned(sql: string, params: unknown[]): Array<Record<string, unknown>> {
@@ -75,12 +80,14 @@ const run = async (sql: string, params: unknown[] = []) => {
   const insert = sql.startsWith('INSERT')
   if (!insert && !/^(UPDATE|DELETE)/.test(sql)) return { affectedRows: 0, rows: [] }
   const rows = insert ? returned(sql, params) : []
-  const changed = insert ? rows.length : row ? 1 : 0
+  const changed = insert ? rows.length : rowOf(sql) ? 1 : 0
   statements.push({ sql, params: [...params], ...(insert ? { rows } : { changed }) })
   return { affectedRows: changed, rows }
 }
-const all = async (sql: string) =>
-  sql.startsWith('SELECT COUNT(*)') ? [{ cnt: row ? 1 : 0 }] : sql.includes('pg_') || !row ? [] : [{ ...row }]
+const all = async (sql: string) => {
+  const row = /\bpg_/.test(sql) ? undefined : rowOf(sql)
+  return sql.startsWith('SELECT COUNT(*)') ? [{ cnt: row ? 1 : 0 }] : row ? [{ ...row }] : []
+}
 const connection = {
   run,
   all,
@@ -121,12 +128,84 @@ Date.now = () => NOW
 
 class Undo extends Error {}
 
-/** All rows, but for what the database fills in by itself: that is never the same twice. */
-function dumpOf(layout: TTableLayout): string {
-  const table = `${layout.schema ? `"${layout.schema}".` : ''}"${layout.name}"`
-  const own = layout.columns.filter(c => c.default === 'now' || (c.default === 'uuid' && c.native)).map(c => `'${c.column}'`)
-  const less = own.length > 0 ? ` - ARRAY[${own.join(', ')}]::text[]` : ''
-  return `SELECT (to_jsonb(t)${less})::text AS line FROM ${table} t ORDER BY 1`
+const quoted = (layout: TTableLayout) => `${layout.schema ? `"${layout.schema}".` : ''}"${layout.name}"`
+
+/** All rows of the tables, but for what the database fills in by itself: that is never the same twice. */
+function dumpOf(layouts: TTableLayout[]): string {
+  const parts = layouts.map(layout => {
+    const own = layout.columns.filter(c => c.default === 'now' || (c.default === 'uuid' && c.native)).map(c => `'${c.column}'`)
+    const less = own.length > 0 ? ` - ARRAY[${own.join(', ')}]::text[]` : ''
+    return `SELECT '${layout.name} ' || (to_jsonb(t)${less})::text AS line FROM ${quoted(layout)} t`
+  })
+  return `${parts.join(' UNION ALL ')} ORDER BY 1`
+}
+
+const typeOf = (name: string) => {
+  const [file, type] = name.split('#') as [string, string]
+  return models.get(file)!.get(type)!
+}
+const byNode = new Map(Object.entries(graph.tables).map(([name, layout]) => [layout.node, name]))
+
+/** A table and all that its rows are related to, directly or not. */
+function around(name: string): string[] {
+  const out = [name]
+  for (const at of out) {
+    for (const { target, via } of graph.tables[at]!.relations ?? []) {
+      for (const node of via ? [target, via.target] : [target]) {
+        const next = byNode.get(node)
+        if (next && !out.includes(next)) out.push(next)
+      }
+    }
+  }
+  return out
+}
+
+/** For the recorder: one row of each table, all related to each other. */
+const recorded = new Map<string, TRow>()
+if (!args.database) {
+  for (const [name, layout] of Object.entries(graph.tables)) {
+    const [row] = rowsOf(layout, new Set())
+    for (const at of layout.writes?.arrays ?? []) {
+      const column = layout.columns.find(column => column.path === at)
+      if (column) row![column.column] = validValues(space.get(typeOf(name)).flatMap.get(at), at).at(-1)
+    }
+    for (const { path: at, column, design, sql } of layout.columns) {
+      const type = space.get(typeOf(name)).flatMap.get(at)
+      if (design === 'number' && /^BIGINT/.test(sql)) row![column] = 1
+      if (design === 'string' && !type.validator().validate(row![column], true)) row![column] = validValues(type, at)[0]
+    }
+    recorded.set(name, row!)
+  }
+  const columnOf = (name: string, field: string) => graph.tables[name]!.columns.find(column => column.path === field)?.column
+  const join = (from: string, fields: string[], to: string, others: string[]) =>
+    fields.forEach((field, i) => {
+      const [here, there] = [columnOf(from, field), columnOf(to, others[i]!)]
+      if (here && there) recorded.get(from)![here] = recorded.get(to)![there]
+    })
+  for (const [name, layout] of Object.entries(graph.tables)) {
+    for (const { direction, target, local, remote, via } of layout.relations ?? []) {
+      const [other, between] = [byNode.get(target), via && byNode.get(via.target)]
+      if (!other || other === name) continue
+      if (direction === 'to') join(name, local, other, remote)
+      if (direction === 'from') join(other, remote, name, local)
+      if (between) join(between, via!.local, name, local), join(between, via!.remote, other, remote)
+    }
+  }
+}
+
+/** The rows requests are made about. */
+async function known(name: string): Promise<TRow[]> {
+  const layout = graph.tables[name]!
+  if (layout.view) return []
+  const row = recorded.get(name)
+  if (row) return [Object.fromEntries(layout.columns.filter(c => row[c.column] != null).map(c => [c.path, row[c.column]]))]
+  const $sort = Object.fromEntries((layout.primaryKey.length > 0 ? layout.primaryKey : [layout.columns[0]!.path]).map(at => [at, 1]))
+  return JSON.parse(JSON.stringify(await space.get(typeOf(name)).findMany({ filter: {}, controls: { $sort } })))
+}
+const nestedTables = new Map<number, TNestedTable>()
+for (const [name, layout] of Object.entries(graph.tables)) {
+  if (!mounts.has(name)) continue
+  nestedTables.set(layout.node, { name, layout, type: typeOf(name), rows: await known(name) })
 }
 
 /** The answers and statements, each once: they are the same for many requests. */
@@ -134,22 +213,27 @@ const texts = new Map<string, number>()
 const textAt = (text: string) => texts.get(text) ?? (texts.set(text, texts.size), texts.size - 1)
 const writes: Record<string, unknown> = {}
 let requests = 0
-for (const [name, mount] of mounts) {
+// (a database for each part: they do not wait for each other then)
+const [part, parts] = args.part.split('/').map(Number) as [number, number]
+for (const [name, mount] of [...mounts].filter((_, i) => i % parts === part)) {
   const layout = graph.tables[name]!
-  const [file, type] = name.split('#') as [string, string]
-  const stored = args.database ? undefined : rowsOf(layout, new Set())[0]
-  for (const at of stored ? layout.writes?.arrays ?? [] : []) {
-    const column = layout.columns.find(column => column.path === at)
-    if (column) stored![column.column] = validValues(space.get(models.get(file)!.get(type)!).flatMap.get(at), at).at(-1)
-  }
+  const tables = around(name)
   const answers: unknown[] = []
-  const lines = async () =>
-    (await space.get(models.get(file)!.get(type)!).getAdapter()._exec().all(dumpOf(layout))).map((line: any) => line.line) as string[]
+  const adapter = space.get(typeOf(name)).getAdapter()
+  const dump = dumpOf(tables.map(at => graph.tables[at]!).filter(at => !at.view))
+  const lines = async () => (await adapter._exec().all(dump)).map((line: any) => line.line) as string[]
   const before = args.database ? await lines() : []
-  const counter = layout.columns.find(column => column.default === 'increment')
-  const table = `${layout.schema ? `"${layout.schema}".` : ''}"${layout.name}"`
-  const restart = counter && `ALTER TABLE ${table} ALTER COLUMN "${counter.column}" RESTART WITH 1001`
-  for (const [method, at, body] of writesOf(layout, models.get(file)!.get(type)!, name, Number(args.count), !!args.database)) {
+  const counters = tables.flatMap(at =>
+    graph.tables[at]!.columns
+      .filter(c => c.default === 'increment')
+      .map(c => `setval(pg_get_serial_sequence('${quoted(graph.tables[at]!)}', '${c.column}'), 1001, false)`)
+  )
+  const restart = counters.length > 0 ? `SELECT (${counters.join(' + ')})::text AS line` : undefined
+  const requested = [
+    ...writesOf(layout, typeOf(name), name, Number(args.count), !!args.database),
+    ...nestedWritesOf(nestedTables.get(layout.node)!, node => nestedTables.get(node), Number(args.nested)),
+  ]
+  for (const [method, at, body] of requested) {
     const send = () =>
       http.request(`/${mount}${at.replace(/^\/(?=\?|$)/, '')}`, {
         method,
@@ -160,24 +244,22 @@ for (const [name, mount] of mounts) {
       answers.push([method, at, body ?? null, found, response.status, textAt(await response.text()), statements.map(s => ({ ...s, sql: textAt(s.sql) }))])
     }
     if (!args.database) {
-      // (every fourth request finds no row)
-      row = answers.length % 4 === 3 ? undefined : stored
+      // (some requests find no row at all, some none of another table)
+      const found = [1, 1, 1, 0, 1, 1, 2][answers.length % 7]!
+      stored = new Map((found === 0 ? [] : found === 1 ? tables : [name]).map(at => [quoted(graph.tables[at]!), recorded.get(at)!]))
       statements = []
-      await record(row ? 1 : 0)
+      await record(found)
     } else {
-      const adapter = space.get(models.get(file)!.get(type)!).getAdapter()
       try {
         await adapter.withTransaction(async () => {
-          if (restart) await adapter._exec().exec(restart)
+          if (restart) await adapter._exec().all(restart)
           const response = (await send())!
           const text = await response.text()
+          // (only what changed: rows gone, rows new; a request that fails is taken back by its own transaction)
           let after: unknown = null
-          try {
-            // (only what changed: rows gone, rows new)
+          if (response.status < 400) {
             const now = await lines()
             after = [before.filter(line => !now.includes(line)), now.filter(line => !before.includes(line))]
-          } catch {
-            // (a statement failed: nothing is stored)
           }
           answers.push([method, at, body ?? null, 1, response.status, textAt(text), after])
           throw new Undo()
@@ -189,13 +271,14 @@ for (const [name, mount] of mounts) {
     requests++
   }
   const crud = JSON.parse(await (await http.request(`/${mount}/meta`))!.text()).crud
-  writes[name] = { crud, row: stored, restart, dump: args.database && dumpOf(layout), answers }
+  const rows = args.database ? undefined : Object.fromEntries(tables.map(at => [quoted(graph.tables[at]!), recorded.get(at)]))
+  writes[name] = { crud, table: quoted(layout), rows, restart, dump: args.database && dump, answers }
 }
 
 mkdirSync(args.out, { recursive: true })
 if (args.out !== path.join(here, 'golden/tables')) {
   writeFileSync(path.join(args.out, 'graph.json'), `${JSON.stringify(graph)}\n`)
 }
-writeFileSync(path.join(args.out, 'writes.json'), `${JSON.stringify({ now: NOW, uuid: UUID, texts: [...texts.keys()], tables: writes })}\n`)
-process.stdout.write(`${mounts.size} tables, ${requests} writes\n`)
+writeFileSync(path.join(args.out, parts > 1 ? `writes.${part}.json` : 'writes.json'), `${JSON.stringify({ now: NOW, uuid: UUID, texts: [...texts.keys()], tables: writes })}\n`)
+process.stdout.write(`${Object.keys(writes).length} tables, ${requests} writes, ${Math.round(performance.now() / 1000)} s\n`)
 process.exit(0)

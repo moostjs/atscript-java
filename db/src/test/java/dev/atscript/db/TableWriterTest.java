@@ -7,6 +7,8 @@ import dev.atscript.AtGraph;
 import dev.atscript.AtJson;
 import dev.atscript.ValidationError;
 import dev.atscript.ValidationException;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -23,6 +25,7 @@ import java.util.TreeMap;
 import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -40,9 +43,20 @@ class TableWriterTest {
 
   /** Answers as the database of the recording did and keeps the writes. */
   private static final class Recorder implements Database {
+    private static final Pattern TABLE = Pattern.compile(" FROM (\\S+)");
     final List<Object> writes = new ArrayList<>();
     List<?> recorded = List.of();
-    Map<String, Object> row;
+    /** One row of each table that has any, by the name of the table in SQL. */
+    Map<String, Object> rows = Map.of();
+
+    private Map<String, Object> row(Sql sql) {
+      Matcher table = TABLE.matcher(sql.text());
+      return table.find() ? object(rows.get(table.group(1))) : null;
+    }
+
+    boolean finds(String sql) {
+      return row(new Sql(sql, List.of())) != null;
+    }
 
     private Map<String, Object> next(Sql sql) {
       writes.add(List.of(sql.text(), sql.params()));
@@ -53,7 +67,7 @@ class TableWriterTest {
     public List<Object[]> select(Sql sql, List<AtColumn> columns) {
       List<?> rows =
           sql.text().startsWith("SELECT")
-              ? row == null ? List.of() : List.of(row)
+              ? row(sql) == null ? List.of() : List.of(row(sql))
               : (List<?>) next(sql).getOrDefault("rows", List.of());
       return rows.stream()
           .map(row -> columns.stream().map(c -> object(row).get(c.name())).toArray())
@@ -62,12 +76,16 @@ class TableWriterTest {
 
     @Override
     public long count(Sql sql) {
-      return row == null ? 0 : 1;
+      return row(sql) == null ? 0 : 1;
     }
 
     @Override
     public long update(Sql sql) {
       if (sql.text().contains("SAVEPOINT")) {
+        return 0;
+      }
+      // (removing nothing is no change: nobody asks who tried)
+      if (sql.text().startsWith("DELETE") && row(sql) == null) {
         return 0;
       }
       Map<String, Object> answer = next(sql);
@@ -85,17 +103,45 @@ class TableWriterTest {
     }
   }
 
+  private record Outcome(int requests, List<String> wrong) {}
+
   @Test
   void answersAsTheTypeScriptServer() throws Exception {
     AtGraph graph = AtGraph.parse(Files.readString(DIR.resolve("graph.json")));
-    Map<String, Object> golden = object(AtJson.parse(Files.readString(DIR.resolve("writes.json"))));
+    List<Path> files;
+    try (Stream<Path> all = Files.list(DIR)) {
+      files =
+          all.filter(file -> file.getFileName().toString().matches("writes(\\.\\d+)?\\.json"))
+              .sorted()
+              .toList();
+    }
+    // (each part of a recording has a database of its own)
+    List<Outcome> outcomes = files.parallelStream().map(file -> replay(graph, file)).toList();
+    int requests = outcomes.stream().mapToInt(Outcome::requests).sum();
+    List<String> wrong = outcomes.stream().flatMap(outcome -> outcome.wrong.stream()).toList();
+    assertTrue(requests > 1000);
+    if (System.getProperty("tables.report") != null) {
+      Files.write(Path.of(System.getProperty("tables.report")), wrong);
+    }
+    System.out.println(requests + " writes, " + wrong.size() + " differences");
+    assertEquals("", String.join("\n", wrong.subList(0, Math.min(5, wrong.size()))));
+  }
+
+  private static Outcome replay(AtGraph graph, Path file) {
+    Map<String, Object> golden;
+    try {
+      golden = object(AtJson.parse(Files.readString(file)));
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
+    String part = file.getFileName().toString().replaceAll("\\D", "");
     List<?> texts = (List<?>) golden.get("texts");
     Clock clock =
         Clock.fixed(
             Instant.ofEpochMilli(((Number) golden.get("now")).longValue()), ZoneOffset.UTC);
     List<String> wrong = new ArrayList<>();
     int requests = 0;
-    Database live = TableReaderTest.live();
+    Database live = TableReaderTest.live(part);
     for (Map.Entry<String, Object> entry : object(golden.get("tables")).entrySet()) {
       String[] name = entry.getKey().split("#");
       Map<String, Object> recording = object(entry.getValue());
@@ -114,57 +160,68 @@ class TableWriterTest {
         List<?> answer = (List<?>) raw;
         String method = (String) answer.get(0);
         String at = (String) answer.get(1);
-        String expected;
+        String sent = AtJson.write(answer.get(2));
+        String expected =
+            answer.get(4) + " " + canonical(AtJson.parse(text(texts, answer.get(5))));
         String got;
+        String did;
+        String done;
         if (live == null) {
           recorder.writes.clear();
-          for (Object statement : (List<?>) answer.get(6)) {
-            object(statement).computeIfPresent("sql", (key, text) -> text(texts, text));
-          }
-          recorder.recorded = (List<?>) answer.get(6);
-          recorder.row =
-              ((Number) answer.get(3)).intValue() == 0 ? null : object(recording.get("row"));
-          got = answer(writer, method, at, answer.get(2)) + "\n  " + writes(recorder.writes);
-          List<Object> sent = new ArrayList<>();
-          for (Object statement : recorder.recorded) {
-            sent.add(List.of(object(statement).get("sql"), object(statement).get("params")));
-          }
-          expected = "\n  " + writes(sent);
+          recorder.rows = rows(recording, ((Number) answer.get(3)).intValue());
+          recorder.recorded =
+              ((List<?>) answer.get(6))
+                  .stream()
+                      .map(TableWriterTest::object)
+                      .peek(write -> write.put("sql", text(texts, write.get("sql"))))
+                      .filter(
+                          write ->
+                              !((String) write.get("sql")).startsWith("DELETE")
+                                  || recorder.finds((String) write.get("sql")))
+                      .toList();
+          got = answer(writer, method, at, answer.get(2));
+          did =
+              writes(
+                  recorder.recorded.stream()
+                      .map(TableWriterTest::object)
+                      .map(write -> (Object) List.of(write.get("sql"), write.get("params")))
+                      .toList());
+          done = writes(recorder.writes);
         } else {
-          got = live(live, writer, recording, before, method, at, answer.get(2));
-          expected = "\n  " + AtJson.write(answer.get(6));
+          String[] both = live(live, writer, recording, before, method, at, answer.get(2));
+          got = withoutNewIds(both[0], sent);
+          expected = withoutNewIds(expected, sent);
+          did = changes(answer.get(6), sent);
+          done = changes(both[1] == null ? null : AtJson.parse(both[1]), sent);
         }
-        String body = canonical(AtJson.parse(text(texts, answer.get(5))));
-        expected = answer.get(4) + " " + body + expected;
         requests++;
-        if (live != null) {
-          expected = withoutNewIds(expected, answer.get(2));
-          got = withoutNewIds(got, answer.get(2));
+        // (what a refused request did is taken back; and each side has its own way to find the row
+        // to remove by one key of several)
+        if (got.charAt(0) != '2'
+            || method.equals("DELETE") && live == null && table.rowIds().size() > 1) {
+          did = "";
+          done = "";
         }
-        // (each side has its own way to find the row to remove by one key of several)
-        if (method.equals("DELETE")
-            && live == null
-            && (expected.startsWith("404") || table.rowIds().size() > 1)) {
-          expected = expected.substring(0, expected.indexOf('\n'));
-          got = got.substring(0, got.indexOf('\n'));
-        }
-        if (!expected.equals(got) && !differsOnPurpose(at, AtJson.write(answer.get(2)), expected, got)) {
+        if (!(expected.equals(got) && did.equals(done)) && !differsOnPurpose(expected)) {
           wrong.add(
-              entry.getKey() + " " + method + " " + at + " " + AtJson.write(answer.get(2))
-                  + " [" + answer.get(3) + "]\n  expected " + expected + "\n  got      " + got);
+              entry.getKey() + " " + method + " " + at + " " + sent + " [" + answer.get(3)
+                  + "]\n  expected " + expected + "\n  " + did
+                  + "\n  got      " + got + "\n  " + done);
         }
       }
     }
-    assertTrue(requests > 1000);
-    if (System.getProperty("tables.report") != null) {
-      Files.write(Path.of(System.getProperty("tables.report")), wrong);
-    }
-    System.out.println(requests + " writes, " + wrong.size() + " differences");
-    assertEquals("", String.join("\n", wrong.subList(0, Math.min(5, wrong.size()))));
+    return new Outcome(requests, wrong);
+  }
+
+  /** The rows there are: of no table, of all, or of the one the request is about. */
+  private static Map<String, Object> rows(Map<String, Object> recording, int found) {
+    Map<String, Object> all = object(recording.get("rows"));
+    Object own = recording.get("table");
+    return found == 0 ? Map.of() : found == 1 ? all : Map.of((String) own, all.get(own));
   }
 
   /** The answer, and the rows it took away and the new ones; the database stays as it was. */
-  private static String live(
+  private static String[] live(
       Database database,
       TableWriter writer,
       Map<String, Object> recording,
@@ -172,42 +229,57 @@ class TableWriterTest {
       String method,
       String at,
       Object body) {
-    String[] got = new String[1];
+    String[] got = new String[2];
     try {
       database.transaction(
           () -> {
             if (recording.get("restart") != null) {
-              database.update(new Sql((String) recording.get("restart"), List.of()));
+              database.select(new Sql((String) recording.get("restart"), List.of()), LINE);
             }
             got[0] = answer(writer, method, at, body);
-            String rows = "null";
-            try {
+            if (got[0].charAt(0) == '2') {
               List<Object> now = lines(database, recording);
-              rows =
+              got[1] =
                   AtJson.write(
                       List.of(
                           before.stream().filter(line -> !now.contains(line)).toList(),
                           now.stream().filter(line -> !before.contains(line)).toList()));
-            } catch (DatabaseException e) {
-              // (a statement failed: nothing is stored)
             }
-            got[0] += "\n  " + rows;
             throw new Undo();
           });
     } catch (Undo e) {
       // (as meant)
     }
-    return got[0];
+    return got;
   }
 
-  private static final Pattern NEW_ID = Pattern.compile("\"insertedId\":\"([\\da-f-]{36})\"");
+  private static final Pattern UUIDS =
+      Pattern.compile("[\\da-f]{8}-[\\da-f]{4}-4[\\da-f]{3}-[\\da-f]{4}-[\\da-f]{12}");
 
-  /** The database makes another id each time. */
-  private static String withoutNewIds(String answer, Object body) {
-    Matcher id = NEW_ID.matcher(answer);
-    return id.find() && !AtJson.write(body).contains(id.group(1))
-        ? answer.replace(id.group(1), "new")
-        : answer;
+  /** The database makes other ids each time: those of the samples start with one letter or digits. */
+  private static String withoutNewIds(String text, String sent) {
+    return UUIDS
+        .matcher(text)
+        .replaceAll(
+            id ->
+                id.group().matches("(aaaaaaaa|bbbbbbbb|123e4567).*") || sent.contains(id.group())
+                    ? id.group()
+                    : "new");
+  }
+
+  /** The rows gone and the new ones, in an order that does not depend on ids. */
+  private static String changes(Object lists, String sent) {
+    if (lists == null) {
+      return "";
+    }
+    return ((List<?>) lists)
+        .stream()
+            .map(
+                lines ->
+                    ((List<?>) lines)
+                        .stream().map(line -> withoutNewIds((String) line, sent)).sorted().toList())
+            .toList()
+            .toString();
   }
 
   /** All rows of a table, as text. */
@@ -226,13 +298,10 @@ class TableWriterTest {
               false,
               false));
 
-  /** Related rows cannot be written yet; and counting up a key is a mistake, not a fault. */
-  private static boolean differsOnPurpose(
-      String at, String body, String expected, String got) {
-    return got.contains("Related rows cannot be written yet")
-        // (a related row given by its key alone is not taken as that key yet)
-        || got.contains("\"code\":\"DEPTH_EXCEEDED\"") && at.contains("onConflict=ignore")
-        || expected.startsWith("500 {\"error\":\"Internal Server Error\",\"message\":\"Unsupported filter operator");
+  /** Counting up a key is a mistake, not a fault. */
+  private static boolean differsOnPurpose(String expected) {
+    return expected.startsWith(
+        "500 {\"error\":\"Internal Server Error\",\"message\":\"Unsupported filter operator");
   }
 
   private static String answer(TableWriter writer, String method, String at, Object body) {

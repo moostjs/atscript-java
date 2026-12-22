@@ -291,6 +291,11 @@ final class RowSql {
         "DELETE FROM " + name + " WHERE " + where.text() + " AND " + limitOne(where), params);
   }
 
+  Sql deleteAll(Map<String, Object> filter) {
+    Sql where = FilterSql.where(table, filter);
+    return new Sql("DELETE FROM " + name + " WHERE " + where.text(), where.params());
+  }
+
   Sql count(Map<String, Object> filter) {
     Sql where = FilterSql.where(table, filter);
     return new Sql("SELECT COUNT(*) as cnt FROM " + name + " WHERE " + where.text(), where.params());

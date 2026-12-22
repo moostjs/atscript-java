@@ -188,6 +188,35 @@ try {
   assert.deepEqual(Object.keys(visit.customer).sort(), ['id', 'name'])
   await assert.rejects(customers.query({ filter: {}, controls: { $with: [{ name: 'nope', filter: {}, controls: {} }] } }))
   console.log('related rows loaded and filtered by through Java')
+
+  // ── A customer with its visits, in one request ────────────────────────────
+  const stay = (room, day) => ({ room, hours: 2, from: Date.UTC(2025, 0, day) })
+  const withVisits = { name: 'visits', filter: {}, controls: { $sort: { from: 1 } } }
+  const all = await visits.count()
+  const { insertedId: guestId } = await customers.insert({ ...guest, visits: [stay('quiet', 1), stay('quiet', 2)] })
+  const roomsOf = async () => (await customers.one(guestId, { controls: { $with: [withVisits] } })).visits
+  const [first, second] = await roomsOf()
+  assert.deepEqual([first.customerId, first.room, second.from], [guestId, 'quiet', Date.UTC(2025, 0, 2)])
+  await customers.update({
+    id: guestId,
+    name: 'Zed II',
+    visits: { $update: [{ id: first.id, hours: 5 }], $remove: [{ id: second.id }], $insert: [stay('quiet', 3)] },
+  })
+  const [longer, third, ...none] = await roomsOf()
+  assert.deepEqual([longer.id, longer.hours, third.from, none.length], [first.id, 5, Date.UTC(2025, 0, 3), 0])
+  // (another customer's visit is not taken over, and nothing of the request is stored)
+  const [{ id: strange }] = await visits.query({ filter: { customerId: { $ne: guestId } }, controls: { $limit: 1 } })
+  await assert.rejects(
+    customers.update({ id: guestId, name: 'No', visits: { $update: [{ id: strange, hours: 1 }] } }),
+    { status: 409 }
+  )
+  await assert.rejects(customers.insert({ ...guest, visits: [stay('quiet', 1)] }), { status: 409 })
+  assert.equal((await customers.one(guestId)).name, 'Zed II')
+  assert.equal(await visits.count(), all + 2)
+  await customers.update({ id: guestId, visits: { $replace: [] } })
+  await customers.remove(guestId)
+  assert.equal(await visits.count(), all)
+  console.log('a customer written together with its visits through Java')
 } finally {
   await browser?.close()
   await client.close()
