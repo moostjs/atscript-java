@@ -106,7 +106,7 @@ public abstract class AtTableController<T extends AtModel> extends AtReadOnlyTab
   }
 
   @DeleteMapping("/{id}")
-  public ResponseEntity<byte[]> remove(@PathVariable String id) {
+  public ResponseEntity<byte[]> remove(@PathVariable("id") String id) {
     return answer(writer.remove(id, rules(), writeRules()));
   }
 

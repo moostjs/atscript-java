@@ -150,14 +150,14 @@ public abstract class AtReadOnlyTableController<T extends AtModel> {
 
   /** The type of a form an action asks for. */
   @GetMapping("/meta/form/{name}")
-  public ResponseEntity<byte[]> form(@PathVariable String name) {
+  public ResponseEntity<byte[]> form(@PathVariable("name") String name) {
     Object type = reader.actions().form(name, actionRules(), this::pathOf);
     return served(forms.computeIfAbsent(name, key -> Served.of(json(type))));
   }
 
   /** What a row can have now, asked by its id. */
   @GetMapping("/meta/actions/{id}")
-  public ResponseEntity<byte[]> actions(@PathVariable String id) {
+  public ResponseEntity<byte[]> actions(@PathVariable("id") String id) {
     return available(reader.actions().available(id, rules(), actionRules()));
   }
 
@@ -222,7 +222,7 @@ public abstract class AtReadOnlyTableController<T extends AtModel> {
   }
 
   @GetMapping("/one/{id}")
-  public ResponseEntity<byte[]> one(@PathVariable String id, HttpServletRequest request) {
+  public ResponseEntity<byte[]> one(@PathVariable("id") String id, HttpServletRequest request) {
     return answer(reader.one(id, request.getQueryString(), rules(), actionRules()));
   }
 

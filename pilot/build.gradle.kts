@@ -1,4 +1,4 @@
-// The app the Spring integration is developed in: `dev.atscript.spring` becomes the starter.
+// The app the Spring Boot starter is developed and tried in.
 plugins {
   java
   id("org.springframework.boot")
@@ -26,9 +26,23 @@ sourceSets.main {
 
 dependencies {
   implementation(platform(org.springframework.boot.gradle.plugin.SpringBootPlugin.BOM_COORDINATES))
-  implementation(project(":atscript-runtime"))
-  implementation(project(":atscript-db"))
-  implementation("org.springframework.boot:spring-boot-starter-webmvc")
+  implementation(project(":atscript-spring-boot-starter"))
   implementation("org.springframework.boot:spring-boot-starter-jdbc")
   testImplementation("org.springframework.boot:spring-boot-starter-webmvc-test")
 }
+
+// (apart from the other tests: with Spring Security there, every request needs a user)
+testing.suites.register<JvmTestSuite>("securityTest") {
+  useJUnitJupiter("6.1.0")
+  dependencies {
+    implementation(project())
+    implementation(project(":atscript-spring-boot-starter"))
+    implementation(platform(org.springframework.boot.gradle.plugin.SpringBootPlugin.BOM_COORDINATES))
+    implementation("org.springframework.boot:spring-boot-starter-jdbc")
+    implementation("org.springframework.boot:spring-boot-starter-security")
+    implementation("org.springframework.boot:spring-boot-starter-webmvc-test")
+    implementation("org.springframework.boot:spring-boot-starter-security-test")
+  }
+}
+
+tasks.check { dependsOn("securityTest") }
