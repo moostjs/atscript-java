@@ -43,6 +43,11 @@ final class FastCheck {
     return true;
   }
 
+  /** {@link #passes} without removing anything from the value. */
+  boolean check(AtNode node, Object value) {
+    return check(node, value, true);
+  }
+
   private boolean check(AtNode node, Object value, boolean top) {
     if (node.optional && (value == null || value == Undefined.INSTANCE)) {
       return value != null || !node.checks().required || Validator.acceptsNull(node);

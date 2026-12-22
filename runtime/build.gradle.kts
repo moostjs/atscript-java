@@ -1,6 +1,11 @@
 plugins { `java-library` }
 
-description = "Atscript models at run time: type graph, metadata, validator and serializer. No dependencies."
+dependencies {
+  // (annotations only: generated classes say what may be null)
+  api("org.jspecify:jspecify:1.0.1")
+}
+
+description = "Atscript models at run time: type graph, metadata, validator and serializer."
 
 tasks.test {
   inputs.dir("../conformance/golden")

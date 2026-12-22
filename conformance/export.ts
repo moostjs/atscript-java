@@ -6,11 +6,10 @@
  *   node conformance/export.ts --root <dir> --out <dir> [--each]  any other `.as` files; `--each`
  *                                                                compiles every file on its own
  */
-import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { parseArgs } from 'node:util'
 
-import { AnnotationSpec, type TAtscriptPlugin } from '@atscript/core'
 import {
   serializeAnnotatedType,
   Validator,
@@ -19,6 +18,7 @@ import {
 } from '@atscript/typescript/utils'
 
 import { dumpGraph, loadModels } from '../packages/java/src/graph.ts'
+import { testAnnotations } from './annotations.ts'
 import { NESTED } from './nesting.ts'
 import { payloads } from './payloads.ts'
 
@@ -31,26 +31,6 @@ const { values: args } = parseArgs({
     perType: { type: 'string', default: '40' },
   },
 })
-
-/** Annotations of the kinds plugins add: references, repeated ones, several arguments. */
-const testAnnotations: TAtscriptPlugin = {
-  name: 'conformance-annotations',
-  config: () => ({
-    annotations: {
-      test: {
-        ref: new AnnotationSpec({ argument: { name: 'target', type: 'ref' } }),
-        note: new AnnotationSpec({
-          multiple: true,
-          mergeStrategy: 'append',
-          argument: [
-            { name: 'text', type: 'string' },
-            { name: 'weight', type: 'number', optional: true },
-          ],
-        }),
-      },
-    },
-  }),
-}
 
 const OPTIONS: Array<Partial<TValidatorOptions>> = [
   {},
@@ -104,10 +84,8 @@ async function exportCorpus(name: string, rootDir: string, entries?: string[]) {
   return count
 }
 
-if (existsSync(args.out)) {
-  rmSync(args.out, { recursive: true })
-}
 if (args.each) {
+  rmSync(args.out, { recursive: true, force: true })
   let done = 0
   let count = 0
   const failed: string[] = []

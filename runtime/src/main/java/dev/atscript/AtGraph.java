@@ -1,5 +1,9 @@
 package dev.atscript;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -12,8 +16,16 @@ public final class AtGraph {
 
   private final Map<String, Map<String, AtNode>> files;
 
-  private AtGraph(Map<String, Map<String, AtNode>> files) {
+  private final AtNode[] nodes;
+
+  private AtGraph(Map<String, Map<String, AtNode>> files, AtNode[] nodes) {
     this.files = files;
+    this.nodes = nodes;
+  }
+
+  /** A type by its place in the graph, for generated classes of types without a name. */
+  public AtNode node(int index) {
+    return nodes[index];
   }
 
   /** The exported types of each {@code .as} file. */
@@ -28,6 +40,19 @@ public final class AtGraph {
       throw new IllegalArgumentException("No type \"" + name + "\" in \"" + file + "\"");
     }
     return node;
+  }
+
+  /** Reads the graph generated next to {@code owner}. */
+  public static AtGraph load(Class<?> owner, String resource) {
+    try (InputStream in = owner.getResourceAsStream(resource)) {
+      if (in == null) {
+        throw new IllegalStateException(
+            "Missing resource " + resource + " of " + owner.getName() + ": generate the models");
+      }
+      return parse(new String(in.readAllBytes(), StandardCharsets.UTF_8));
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
   }
 
   public static AtGraph parse(String json) {
@@ -78,7 +103,7 @@ public final class AtGraph {
       object(file.getValue()).forEach((name, at) -> types.put(name, nodes[index(at)]));
       files.put(file.getKey(), Collections.unmodifiableMap(types));
     }
-    return new AtGraph(Collections.unmodifiableMap(files));
+    return new AtGraph(Collections.unmodifiableMap(files), nodes);
   }
 
   private static AtDef def(Map<String, Object> raw) {

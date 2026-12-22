@@ -105,7 +105,9 @@ export async function loadModels(opts: TLoadOptions): Promise<TLoadedModels> {
       const url = pathToFileURL(path.join(dir, `${path.relative(base, file)}.mjs`)).href
       const types = new Map<string, TAtscriptAnnotatedType>()
       for (const [name, value] of Object.entries((await import(url)) as object)) {
-        if (isAnnotatedType(value)) {
+        // (not the helpers modules share, nor a type exported again: that is its declaring file's)
+        const id = pathToFileURL(file).href
+        if (isAnnotatedType(value) && docs.get(id)?.exportedDeclaration(name)?.doc.id === id) {
           types.set(name, value)
         }
       }
