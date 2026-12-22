@@ -156,6 +156,8 @@ export interface TTableLayout {
   /** Not for views. */
   writes?: TWriteLayout
   search?: TSearchIndexLayout[]
+  /** `@db.index.geo`: the first one serves a search that names none. */
+  geo?: Array<{ name: string; path: string }>
   /** `@db.column.searchable`: what a search looks through where there is no index for it. */
   searchable?: Array<{ path: string; prefix?: TPrefix }>
   /** The type as `/meta` serves it. */
@@ -284,6 +286,9 @@ function layoutOf(
   const stored = new Set(columns.map(column => column.path))
   const search = searchIndexes(table, db)
   const searchable = searchableFields(table, columns, db)
+  const geo = [...table.indexes.values()]
+    .filter(index => index.type === 'geo')
+    .map(index => ({ name: index.name, path: columns.find(({ column }) => column === index.fields[0].name)!.path }))
   const inside = paths.filter(at => selfAndParents(at).slice(1).some(parent => stored.has(parent)))
   const known = new Set([
     ...columns.flatMap(({ path, column }) => [path, column]), ...objects.map(({ path }) => path), ...inside, ...table.relations.keys(),
@@ -312,6 +317,7 @@ function layoutOf(
     ...(table.isView ? {} : { writes: writesOf(table, db) }),
     ...(search.length > 0 ? { search } : {}),
     ...(searchable.length > 0 ? { searchable } : {}),
+    ...(geo.length > 0 ? { geo } : {}),
     served: db.serializeMetaType(type),
   }
 }

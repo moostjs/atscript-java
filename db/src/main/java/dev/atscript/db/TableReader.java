@@ -4,6 +4,8 @@ import dev.atscript.AtGraph;
 import dev.atscript.ValidationError;
 import dev.atscript.Validator;
 import dev.atscript.db.FieldGate.At;
+import dev.atscript.db.GeoSearch.Near;
+import dev.atscript.db.GeoSearch.Point;
 import dev.atscript.db.RelationReader.Load;
 import dev.atscript.db.TextSearch.Excerpt;
 import dev.atscript.db.TextSearch.Search;
@@ -14,6 +16,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
+import java.util.function.LongSupplier;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
@@ -30,6 +34,7 @@ public final class TableReader {
   private static final Validator QUERY = controls("QueryControls");
   private static final Validator PAGES = controls("PagesControls");
   private static final Validator ONE = controls("OneControls");
+  private static final Validator GEO = controls("GeoControls");
 
   /** {@code $limit=} and {@code $skip=} without a value: not given. */
   private static final Pattern EMPTY_COUNT =
@@ -181,9 +186,14 @@ public final class TableReader {
             excerpt,
             relations.plan(table, request.with, rules),
             listed(request, rules, actionRules));
+    return page(data, page, limit, skip, () -> found.blank() ? 0 : source.count(where));
+  }
+
+  private static Map<String, Object> page(
+      List<Map<String, Object>> data, double page, long limit, long skip, LongSupplier all) {
     // (a page that is not full is the last one: it tells how many rows there are)
     boolean last = data.size() < limit && (skip == 0 || !data.isEmpty());
-    long count = found.blank() ? 0 : last ? skip + data.size() : source.count(where);
+    long count = last ? skip + data.size() : all.getAsLong();
     Map<String, Object> out = new LinkedHashMap<>();
     out.put("data", data);
     out.put("page", (long) page);
@@ -191,6 +201,43 @@ public final class TableReader {
     out.put("pages", (count + limit - 1) / limit);
     out.put("count", count);
     return out;
+  }
+
+  /**
+   * {@code GET /geo}: the rows around {@code $center}, the nearest first, each with its {@code
+   * $distance} in meters. A List; with {@code $page} or {@code $size} as {@link #pages}.
+   */
+  public Object geo(String query, ReadRules rules, ActionRules actionRules) {
+    Map<String, Object> parsed = parsed(query);
+    Map<String, Object> controls = Values.object(parsed.get("controls"));
+    Point center = GeoSearch.center(controls.get("$center"));
+    Double most = GeoSearch.meters(controls, "$maxDistance");
+    Double least = GeoSearch.meters(controls, "$minDistance");
+    totals.check(controls);
+    Request request = checked(parsed, GEO);
+    check(request, rules);
+    List<AtColumn> columns = source.selection.columns(controls.get("$select"), rules);
+    boolean paged = controls.containsKey("$page") || controls.containsKey("$size");
+    if (!paged && controls.get("$limit") instanceof Number n && n.doubleValue() == 0) {
+      return List.of();
+    }
+    String index = controls.get("$index") instanceof String name && !name.isEmpty() ? name : null;
+    Near near = new Near(table.geo().index(index, rules).column(), center, most, least);
+    GeoSearch.check(center, "$center");
+    double page = Math.max(numberOf(controls.get("$page"), 1), 1);
+    double size = Math.max(numberOf(controls.get("$size"), DEFAULT_PAGE_SIZE), 1);
+    Long asked = row(controls, "$limit");
+    long limit = paged ? safe("$limit", size) : asked == null ? DEFAULT_LIMIT : asked;
+    Long skip = paged ? Long.valueOf(safe("$skip", (page - 1) * size)) : row(controls, "$skip");
+    source.gate.values(request.filter);
+    Sql where = source.where(request.filter, rules);
+    List<Map<String, Object>> data =
+        loaded(
+            columns,
+            relations.plan(table, request.with, rules),
+            listed(request, rules, actionRules),
+            keys -> source.near(columns, keys, where, near, limit, skip));
+    return paged ? page(data, page, limit, skip, () -> source.count(where, near)) : data;
   }
 
   /** {@code GET /one/<id>}: the row a single value addresses. {@code id} is decoded. */
@@ -410,17 +457,33 @@ public final class TableReader {
       Excerpt excerpt,
       List<Load> with,
       RowActions listed) {
+    return loaded(
+        columns,
+        with,
+        listed,
+        keys ->
+            search.blank()
+                ? null
+                : source.find(columns, keys, where, orderBy, limit, skip, excerpt));
+  }
+
+  /** The rows {@code read} gives for the columns it is to read too, and what belongs to them. */
+  private List<Map<String, Object>> loaded(
+      List<AtColumn> columns,
+      List<Load> with,
+      RowActions listed,
+      Function<List<AtColumn>, RowSource.Found> read) {
     List<AtColumn> keys = RelationReader.keys(table, with);
     if (columns.isEmpty() && keys.isEmpty()) {
       throw RequestException.invalidQuery("$select", "it excludes every field");
     }
-    if (search.blank()) {
-      return List.of();
-    }
     if (listed != null) {
       keys = Stream.concat(listed.columns().stream(), keys.stream()).toList();
     }
-    RowSource.Found found = source.find(columns, keys, where, orderBy, limit, skip, excerpt);
+    RowSource.Found found = read.apply(keys);
+    if (found == null) {
+      return List.of();
+    }
     relations.load(found, with);
     if (listed != null) {
       listed.addTo(found);

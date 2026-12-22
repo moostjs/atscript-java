@@ -174,6 +174,12 @@ public abstract class AtReadOnlyTableController<T extends AtModel> {
     return answer(reader.pages(request.getQueryString(), rules(), actionRules()));
   }
 
+  /** The rows around a point. Only for tables with an index of places. */
+  @GetMapping("/geo")
+  public ResponseEntity<byte[]> geo(HttpServletRequest request) {
+    return answer(reader.geo(request.getQueryString(), rules(), actionRules()));
+  }
+
   @GetMapping("/one/{id}")
   public ResponseEntity<byte[]> one(@PathVariable String id, HttpServletRequest request) {
     return answer(reader.one(id, request.getQueryString(), rules(), actionRules()));

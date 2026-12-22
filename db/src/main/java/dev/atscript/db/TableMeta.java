@@ -21,6 +21,10 @@ public final class TableMeta {
       List.of(
           "filter", "page", "size", "sort", "nulls", "select", "search", "index", "fuzzy", "rank",
           "snippet", "with", "actions");
+  static final List<String> GEO_CONTROLS =
+      List.of(
+          "filter", "insights", "center", "maxDistance", "minDistance", "index", "select", "skip",
+          "limit", "page", "size", "with", "actions");
   static final List<String> ONE_CONTROLS = List.of("select", "with", "actions");
   private static final List<String> BUCKET_UNITS =
       List.of("hour", "day", "week", "month", "quarter", "year");
@@ -59,7 +63,7 @@ public final class TableMeta {
     TextSearch search = table.search();
     out.put("searchable", search.available(rules));
     out.put("vectorSearchable", false);
-    out.put("geoSearchable", false);
+    out.put("geoSearchable", table.geo().available(rules));
     out.put("searchIndexes", search.indexes(rules).stream().map(TableMeta::index).toList());
     out.put("primaryKeys", table.primaryKey());
     out.put("preferredId", table.preferredId());
@@ -72,6 +76,9 @@ public final class TableMeta {
     crud.put("query", QUERY_CONTROLS.stream().filter(name -> !without.contains(name)).toList());
     crud.put("pages", PAGES_CONTROLS.stream().filter(name -> !without.contains(name)).toList());
     crud.put("one", ONE_CONTROLS);
+    if (table.geo().any(rules)) {
+      crud.put("geo", GEO_CONTROLS);
+    }
     for (WriteAction action : writes) {
       crud.put(
           action.name().toLowerCase(Locale.ROOT),
@@ -131,6 +138,7 @@ public final class TableMeta {
       }
       flag(field, "indexed", column.indexed());
       flag(field, "encrypted", column.encrypted());
+      flag(field, "geo", table.geo().indexed(column));
       flag(field, "writeOnly", column.writeOnly());
       flag(field, "groupable", gate.groupable(column));
       flag(field, "bucketable", gate.bucketable(column));

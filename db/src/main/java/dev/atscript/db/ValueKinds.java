@@ -46,11 +46,13 @@ final class ValueKinds {
   private boolean timestamp;
   /** A pattern is matched with the digits of the integer. */
   private boolean integerText;
+  private boolean point;
 
   private ValueKinds() {}
 
   static ValueKinds of(AtColumn column) {
     ValueKinds out = new ValueKinds();
+    out.point = column.point() && !column.encrypted();
     if (column.storage() == AtColumn.Storage.JSON || column.encrypted()) {
       out.kinds.add(Kind.ANY);
       return out;
@@ -201,8 +203,14 @@ final class ValueKinds {
           throw error(path, op, "a list is no filter value — use $in to match one of several");
         }
         compare(path, op, operand);
+      } else if (op.equals("$geoWithin")) {
+        if (!point) {
+          String message = "$geoWithin requires a db.geoPoint field; \"" + path + "\" is not one";
+          throw RequestException.badRequest(path, message, "FILTER_TYPE_MISMATCH", null);
+        }
+        GeoSearch.checkCircle(path, operand);
       } else {
-        // (only arrays have a size, only points a distance; no such column is filterable)
+        // (only arrays have a size; no such column is filterable)
         throw error(path, op, "not supported by this server");
       }
     }

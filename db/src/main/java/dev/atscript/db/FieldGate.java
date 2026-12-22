@@ -573,7 +573,8 @@ final class FieldGate {
     }
     return column.storage() != AtColumn.Storage.JSON || onlyExists(value)
         ? null
-        : "adapter cannot filter on this storage type (accepted operators: $exists)";
+        : "adapter cannot filter on this storage type (accepted operators: "
+            + String.join(", ", column.storedOps()) + ")";
   }
 
   private static RequestException badPart(

@@ -130,6 +130,27 @@ export function searchRequests(layout: TTableLayout): string[] {
   return [...new Set(out)]
 }
 
+/** Searches around a point. */
+export function geoRequests(layout: TTableLayout): string[] {
+  const out = ['geo', 'geo?$center=4.9,52.4']
+  if (!layout.geo) return out
+  const paths = layout.columns.map(column => column.path)
+  const [first, last] = [paths[0]!, paths.at(-1)!]
+  for (const center of ['', '4.9', '4.9,52.4,1', 'a,b', '4.9,', ',', '181,0', '0,-91', '-180,90', ' 4.9 , 52.4 ', '0x10,1e1', '4.9;52', '+1.5,-.5', '1.,2', 'Infinity,0', '1_0,2', '12px,1', '0b11,0o17', '-0x1,2', 'true,1', '1e400,2']) {
+    out.push(`geo?$center=${encodeURIComponent(center)}`)
+  }
+  const controls = [
+    '$maxDistance=1000', '$maxDistance=0', '$maxDistance=-1', '$maxDistance=x', '$maxDistance=', '$maxDistance=1e3', '$maxDistance=1.5&$minDistance=0.5', '$minDistance=10', '$minDistance=-0.1', '$minDistance=0x', '$maxDistance=Infinity',
+    ...layout.geo.map(({ name }) => `$index=${name}`), '$index=nope', '$index=', '$index=1', `$index=${layout.geo[0]!.path}`, '$limit=2', '$limit=0', '$limit=0&$index=nope', '$limit=-1', '$limit=x', '$limit=2&$skip=1', '$skip=1', '$skip=0', '$limit=',
+    '$page=1', '$page=2&$size=1', '$size=2', '$page=0', '$page=x', '$size=0', '$size=2&$limit=1&$skip=5', '$size=99999999999999999999', '$page=3&$size=3', '$page=', '$sort=name', '$count', '$search=x', '$rank=false', '$nope=1', '$groupBy=name', '$select=count(*)',
+    `$select=${first}`, `$select=-${last}`, `$select=${last},${first}`, '$select=nope', `$select=${paths.map(path => `-${path}`).join(',')}`, `${first}!=null`, `${first}=x`, 'nope=1', 'nope=1&$index=nope', `!(${first}=1^${first}{2,3})`, '$actions', '$rowOrder=id', '$having=n=1', '$with=nope',
+    ...(layout.relations ?? []).flatMap(({ name }) => [`$with=${name}`, `$with=${name}&$select=${last}&$size=2`, `${name}=$some(${first}=1)`, `${name}=$none(${first}=1^${name}=$some(${first}=2))&$page=1`]),
+  ]
+  for (const more of controls) out.push(`geo?$center=4.9,52.4&${more}`)
+  out.push('geo?$center=200,0&$index=nope', 'geo?$center=200,0&nope=1', 'geo?$center=1,2&$center=3,4', 'geo?$maxDistance=x', `geo?$center=200,0&${first}=x`, 'geo?$center=1,2&$maxDistance=100000&$minDistance=5&$size=2&$page=2', 'query?$center=1,2', 'pages?$center=1,2')
+  return out
+}
+
 /** Requests that reach the related rows of a table: to load them, and to filter by them. */
 export function relationRequests(
   layout: TTableLayout,

@@ -1,5 +1,6 @@
 package dev.atscript.db;
 
+import dev.atscript.db.GeoSearch.Near;
 import dev.atscript.db.TextSearch.Excerpt;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -132,6 +133,33 @@ final class RowSource {
       found.rows.get(i).put("$snippet", Snippet.of(marked, excerpt.size()));
     }
     return found;
+  }
+
+  /** The nearest rows, with their distance in meters as {@code $distance}. */
+  Found near(
+      List<AtColumn> shown, List<AtColumn> keys, Sql where, Near near, long limit, Long skip) {
+    List<AtColumn> columns = with(shown, keys);
+    Sql page = near.select(names(columns) + ", ", rowsOf(where)).then(Near.order() + " LIMIT ?");
+    List<Object> params = new ArrayList<>(page.params());
+    params.add(limit);
+    if (skip != null) {
+      params.add(skip);
+    }
+    String text = "SELECT *" + page.text() + (skip == null ? "" : " OFFSET ?");
+    Found found = found(shown, columns, new Sql(text, params), List.of(Near.COLUMN));
+    for (int i = 0; i < found.rows.size(); i++) {
+      found.rows.get(i).put("$distance", found.cells.get(i)[columns.size()]);
+    }
+    return found;
+  }
+
+  long count(Sql where, Near near) {
+    Sql rows = near.select("", rowsOf(where));
+    return database.count(new Sql("SELECT COUNT(*) AS cnt" + rows.text(), rows.params()));
+  }
+
+  private Sql rowsOf(Sql where) {
+    return new Sql(from + where.text(), where.params());
   }
 
   /** The rows of a statement of its own, which gives {@code columns}. */

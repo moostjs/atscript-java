@@ -21,7 +21,7 @@ import { dumpGraph, loadModels } from '../packages/java/src/graph.ts'
 import type { TTableLayout } from '../packages/java/src/tables.ts'
 import { aggregateRequests } from './aggregate-requests.ts'
 import { fill, liveRequests } from './fill.ts'
-import { relationRequests, requestsOf, rowsOf, searchRequests } from './requests.ts'
+import { geoRequests, relationRequests, requestsOf, rowsOf, searchRequests } from './requests.ts'
 import { openTables } from './space.ts'
 
 const here = import.meta.dirname
@@ -54,8 +54,18 @@ let asked = ''
 /** The rows a statement for totals was answered with; undefined for other requests. */
 let totals: Array<Record<string, unknown>> | undefined
 const all = async (sql: string, params: unknown[] = []) => {
+  // (asked once: whether there is PostGIS, and which columns are of its types)
+  if (sql.includes('pg_extension')) return [{ postgis: true, columns: Object.fromEntries((params[1] as string[]).map(name => [name, 'geography'])) }]
   statements.push({ sql, params: [...params] })
   if (totals) return (totals = totalsOf(sql)).map(row => ({ ...row }))
+  if (sql.includes('__atscript_distance')) {
+    if (sql.startsWith('SELECT COUNT(*)')) return [{ cnt: counted ?? 57 }]
+    const [, limit, offset] = /LIMIT \$(\d+)(?: OFFSET \$(\d+))?$/.exec(sql)!.map(at => params[Number(at) - 1] as number)
+    const page = rows.slice(0, limit)
+    counted = page.length < limit! ? (offset ?? 0) + page.length : undefined
+    const names = /^SELECT \* FROM \(SELECT (.*?), ST_Distance/.exec(sql)![1]!.replaceAll('"t".', '')
+    return cells(page, names).map((row, i) => ({ ...row, __atscript_distance: [0, 1234.5678, 1e6][i] }))
+  }
   // (only what is asked of the table itself has a limit for all its rows)
   if (!/ LIMIT \$\d+/.test(sql) && !sql.startsWith('SELECT COUNT(*)')) return related(sql, params)
   if (sql.startsWith('SELECT COUNT(*)')) return [{ cnt: counted ?? 57 }]
@@ -190,6 +200,7 @@ for (const [name, mount] of paths) {
   const all = [
     ...requestsOf(layout, Number(args.wide)),
     ...searchRequests(layout),
+    ...geoRequests(layout),
     ...relationRequests(layout, graph.tables, Number(args.wide)),
     ...(args.database ? liveRequests[name] ?? [] : []),
   ]

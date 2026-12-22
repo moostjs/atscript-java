@@ -235,6 +235,7 @@ final class FilterSql implements FilterVisitor<FilterSql.Part> {
       case "$exists" ->
           plain(new Sql(name + ((Boolean) value ? " IS NOT NULL" : " IS NULL"), List.of()));
       case "$regex" -> plain(regex(column, name, value));
+      case "$geoWithin" -> plain(GeoSearch.within(name, value));
       default -> throw new IllegalArgumentException("Unsupported filter operator: " + op);
     };
   }

@@ -11,6 +11,9 @@ final class Numbers {
 
   private static final Pattern DECIMAL =
       Pattern.compile("[+-]?(?:\\d+(?:\\.\\d*)?|\\.\\d+)(?:[eE][+-]?\\d+)?");
+  private static final Pattern OTHER_RADIX = Pattern.compile("0[xXoObB][0-9a-fA-F]+");
+  private static final Pattern DECIMAL_LITERAL =
+      Pattern.compile("[+-]?(?:\\d+\\.?\\d*|\\.\\d+)(?:[eE][+-]?\\d+)?");
   private static final Pattern INTEGER = Pattern.compile("[+-]?\\d+");
   private static final BigInteger LONG_MIN = BigInteger.valueOf(Long.MIN_VALUE);
   private static final BigInteger LONG_MAX = BigInteger.valueOf(Long.MAX_VALUE);
@@ -86,5 +89,28 @@ final class Numbers {
   /** A number as decimal text without an exponent. */
   static String decimalText(Number n) {
     return new BigDecimal(JsValues.number(n.doubleValue())).toPlainString();
+  }
+
+  /** What {@code Number(value)} is in JavaScript; NaN for what is no number there. */
+  static double ofJs(Object value) {
+    if (value instanceof Number n) {
+      return n.doubleValue();
+    }
+    if (!(value instanceof String given)) {
+      return value == null || value.equals(false) ? 0 : value.equals(true) ? 1 : Double.NaN;
+    }
+    String text = trim(given);
+    if (text.isEmpty()) {
+      return 0;
+    }
+    if (OTHER_RADIX.matcher(text).matches()) {
+      int radix = switch (text.charAt(1) | 0x20) { case 'x' -> 16; case 'o' -> 8; default -> 2; };
+      try {
+        return new BigInteger(text.substring(2), radix).doubleValue();
+      } catch (NumberFormatException e) {
+        return Double.NaN;
+      }
+    }
+    return DECIMAL_LITERAL.matcher(text).matches() ? Double.parseDouble(text) : Double.NaN;
   }
 }

@@ -65,12 +65,12 @@ public final class AtColumn {
             && open
             && storage == Storage.JSON
             && (!manualFilters || type.metadata().containsKey("db.column.filterable"));
+    point = raw.containsKey("point");
     kinds = ValueKinds.of(this);
     String sql = sqlType.trim().toLowerCase(Locale.ROOT);
     json = sql.equals("json") || sql.equals("jsonb");
     numeric = sql.startsWith("numeric") || sql.startsWith("decimal");
     vector = type.meta("db.search.vector") != null;
-    point = raw.containsKey("point");
     narrow = NARROW_INTEGERS.contains(sqlType.trim().toUpperCase(Locale.ROOT));
   }
 
@@ -268,6 +268,11 @@ public final class AtColumn {
 
   /** The only operators accepted on a field that is not filterable; empty for none. */
   public List<String> filterOps() {
-    return existsOnly ? List.of("$exists") : List.of();
+    return existsOnly ? storedOps() : List.of();
+  }
+
+  /** The operators the database has for a JSON column. */
+  List<String> storedOps() {
+    return point() ? List.of("$exists", "$geoWithin") : List.of("$exists");
   }
 }

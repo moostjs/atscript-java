@@ -39,6 +39,9 @@ class TableReaderTest {
   private static final Pattern COLUMNS =
       Pattern.compile("^((?:SELECT \\* FROM \\()?SELECT )(\"[^\"]+\"(?:, \"[^\"]+\")*)");
   private static final Pattern MARK = Pattern.compile("\\$(\\d+)");
+  private static final Pattern NEAR =
+      Pattern.compile(
+          " AND ST_DWithin\\(\"\\w+\", ST_SetSRID\\(ST_MakePoint\\(\\?, \\?\\), 4326\\)::geography, \\?\\)(?=\\) AS \"_g\")");
   private static final Pattern ANY =
       Pattern.compile("= ANY\\((?:\\?|(CAST)\\(\\? AS BIGINT\\[\\]\\))\\)");
 
@@ -74,6 +77,9 @@ class TableReaderTest {
     @Override
     public List<Object[]> select(Sql sql, List<AtColumn> columns) {
       statements.add(asRecorded(sql));
+      if (sql.text().contains("__atscript_distance")) {
+        return near(sql, columns);
+      }
       if (!sql.text().contains(" LIMIT ?")) {
         return related(sql).stream()
             .map(row -> columns.stream().map(c -> object(row).get(c.name())).toArray())
@@ -84,6 +90,17 @@ class TableReaderTest {
           .limit(limit)
           .map(row -> columns.stream().map(c -> object(row).get(c.name())).toArray())
           .toList();
+    }
+
+    private List<Object[]> near(Sql sql, List<AtColumn> columns) {
+      int last = sql.params().size() - (offset(sql) ? 2 : 1);
+      List<Object[]> out = new ArrayList<>();
+      for (Object row : rows.subList(0, (int) Math.min(rows.size(), ((Number) sql.params().get(last)).longValue()))) {
+        Object[] cells = columns.stream().map(c -> object(row).get(c.name())).toArray();
+        cells[cells.length - 1] = List.of(0L, 1234.5678, 1000000L).get(out.size());
+        out.add(cells);
+      }
+      return out;
     }
 
     /** As the recorder answers: every row twice, a page of those of each group. */
@@ -120,8 +137,16 @@ class TableReaderTest {
     /** One array of keys is a list of them there. */
     private static Object asRecorded(Sql sql) {
       String text = sql.text();
+      List<Object> given = new ArrayList<>(sql.params());
+      // (only here, for the index: near enough rows are found by the distance too)
+      Matcher near = text.contains("__atscript_distance") ? NEAR.matcher(text) : null;
+      if (near != null && near.find()) {
+        int before = (int) text.substring(0, near.start()).chars().filter(c -> c == '?').count();
+        given.subList(before, before + 3).clear();
+        text = near.replaceFirst("");
+      }
       List<Object> params = new ArrayList<>();
-      for (Object param : sql.params()) {
+      for (Object param : given) {
         if (param instanceof Sql.Array array) {
           params.addAll(array.values());
           boolean cast = ANY.matcher(text).results().findFirst().orElseThrow().group(1) != null;
@@ -276,6 +301,8 @@ class TableReaderTest {
               .map(Object.class::cast)
               .toList();
       String text = MARK.matcher((String) parts.get(0)).replaceAll("?");
+      // (the name of the table does as well as another one for it)
+      text = text.contains("__atscript_distance") ? byTable(text) : text;
       if (sent == statements.size() - 1
           && text.startsWith("SELECT COUNT(*)") != request.contains("$count")) {
         continue;
@@ -298,6 +325,14 @@ class TableReaderTest {
       out.add(List.of(text, params));
     }
     return AtJson.write(inOrder(out));
+  }
+
+  private static String byTable(String text) {
+    Matcher alias = Pattern.compile("FROM (\\S+) AS \"t\"").matcher(text);
+    assertTrue(alias.find());
+    return text.replace("= \"t\".", "= " + alias.group(1) + ".")
+        .replace("\"t\".", "")
+        .replace(" AS \"t\"", "");
   }
 
   /**
@@ -337,14 +372,11 @@ class TableReaderTest {
   }
 
   /**
-   * Where this server answers otherwise and should: it names no distances to filter by, as it has none
-   * yet, and cannot read encrypted related rows. The other one looks for a search index only when it
-   * needs it, and then fails.
+   * Where this server answers otherwise and should: it cannot read encrypted related rows yet. The
+   * other one looks for a search index only when it needs it, and then fails.
    */
   private static boolean differsOnPurpose(String expected, String got) {
-    return expected.replace(", $geoWithin)", ")").equals(got)
-            && expected.contains("$geoWithin")
-        || got.contains(" fields cannot be read yet")
+    return got.contains(" fields cannot be read yet")
         || got.contains("\"path\":\"$index\"") && !expected.contains("\"path\":\"$index\"");
   }
 
@@ -400,6 +432,7 @@ class TableReaderTest {
             case "query" -> reader.query(query, ReadRules.ALL);
             case "pages" -> reader.pages(query, ReadRules.ALL);
             case "one" -> reader.one(query, ReadRules.ALL);
+            case "geo" -> reader.geo(query, ReadRules.ALL, ActionRules.ALL);
             default ->
                 reader.one(
                     URLDecoder.decode(

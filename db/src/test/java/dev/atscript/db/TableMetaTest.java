@@ -21,7 +21,7 @@ class TableMetaTest {
 
   /** What the TypeScript server does and this one does not, so does not claim either. */
   private static final Set<String> LATER_FIELD_FLAGS =
-      Set.of("geo", "derived", "computed", "readOnly");
+      Set.of("derived", "computed", "readOnly");
 
   @Test
   void answersAsTheTypeScriptServer() throws Exception {
@@ -45,7 +45,7 @@ class TableMetaTest {
               paths::get);
       reduce(expected);
       for (String key : List.of("primaryKeys", "preferredId", "relations", "fields", "type", "crud",
-          "versionColumn", "nullsPlacement", "actions", "searchable", "searchIndexes", "bucketUnits",
+          "versionColumn", "nullsPlacement", "actions", "searchable", "geoSearchable", "searchIndexes", "bucketUnits",
           "aggregateFns", "aggregateExpressions", "conditionalAggregates", "distinctFieldLists",
           "nestedAggregates")) {
         String want = Values.canonical(expected.get(key));
@@ -69,13 +69,10 @@ class TableMetaTest {
     for (Object raw : fields.values()) {
       Map<String, Object> field = object(raw);
       field.keySet().removeAll(LATER_FIELD_FLAGS);
-      if (field.containsKey("filterOps")) {
-        list(field.get("filterOps")).remove("$geoWithin");
-      }
     }
     list(meta.get("searchIndexes")).removeIf(index -> "vector".equals(object(index).get("type")));
     Map<String, Object> crud = object(meta.get("crud"));
-    crud.keySet().retainAll(Set.of("query", "pages", "one"));
+    crud.keySet().retainAll(Set.of("query", "pages", "one", "geo"));
     list(crud.get("query")).retainAll(TableMeta.QUERY_CONTROLS);
     list(crud.get("pages")).retainAll(TableMeta.PAGES_CONTROLS);
     list(crud.get("one")).retainAll(TableMeta.ONE_CONTROLS);

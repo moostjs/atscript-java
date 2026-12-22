@@ -297,6 +297,12 @@ public final class JdbcDatabase implements Database {
     if (busy != null) {
       return RequestException.busy(busy, message);
     }
+    if (("42883".equals(e.getSQLState()) || "42704".equals(e.getSQLState()))
+        && sql.text().contains(GeoSearch.Point.SQL)) {
+      return RequestException.noPlaces(
+          (sql.text().contains("ST_Distance(") ? "Geo search" : "$geoWithin")
+              + " requires the PostGIS extension");
+    }
     Matcher zone = UNKNOWN_ZONE.matcher(message);
     if ("22023".equals(e.getSQLState()) && zone.find()) {
       return RequestException.unavailable(

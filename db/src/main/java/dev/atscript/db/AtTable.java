@@ -65,6 +65,7 @@ public final class AtTable {
   private final Set<String> inside;
   private final WriteLayout writes;
   private final TextSearch search;
+  private final GeoSearch geo;
   private final Map<String, List<AtColumn>> below = new HashMap<>();
 
   /** This table and those its relations lead to, made when they are asked for. */
@@ -129,6 +130,7 @@ public final class AtTable {
     this.writes = writes == null ? WriteLayout.none() : new WriteLayout(object(writes));
     this.inside = Set.copyOf(strings(layout.getOrDefault("inside", List.of())));
     this.search = new TextSearch(this, list("search"), list("searchable"));
+    this.geo = new GeoSearch(this, list("geo"));
   }
 
   /**
@@ -214,6 +216,11 @@ public final class AtTable {
 
   public List<Relation> relations() {
     return relations;
+  }
+
+  /** What finds rows by their distance. */
+  GeoSearch geo() {
+    return geo;
   }
 
   /** Known paths without a column of their own: those inside JSON columns. */

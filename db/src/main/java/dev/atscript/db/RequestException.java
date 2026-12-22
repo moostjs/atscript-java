@@ -105,6 +105,17 @@ public final class RequestException extends RuntimeException {
         503, "Service Unavailable", message, code, List.of(entry("", message, null, null)));
   }
 
+  /** There is no such place to look things up in. */
+  static RequestException badIndex(String path, String message) {
+    return of(
+        400, "Bad Request", message, "GEO_INDEX_MISSING", List.of(entry(path, message, null, null)));
+  }
+
+  /** The database lacks what finds places. */
+  static RequestException noPlaces(String message) {
+    return of(400, "Bad Request", message, "GEO_NOT_SUPPORTED", List.of(entry("", message, null, null)));
+  }
+
   /** The database cannot do what was rightly asked. */
   static RequestException unavailable(String path, String message, String code) {
     return of(

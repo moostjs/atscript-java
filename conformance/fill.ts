@@ -108,6 +108,10 @@ const MAKE: Record<string, (i: number) => Record<string, unknown>> = {
     serial: pick([1, 3, 10]) * 1000 + i, title: words(3), intro: maybe(words(12)), body: pick([null, undefined, words(40), words(90), '']), refNo: pick([12, 39, 0, 123456, 7]),
     code: maybe(pick([12345, 39999, 10000, 12000])), about: { note: maybe(words(30)), summary: words(8) }, level: pick(['draft', 'final']), writerId: maybe(1 + (i % 9)),
   }),
+  Place: i => ({
+    name: pick(TEXTS), at: [4.9 + i / 1e5 + pick([0, 0.01, -0.02, 1, 170]), 52.4 + pick([0, 0.01, -0.5, -140, 37])], partOf: i === 0 ? undefined : maybe(1 + (i % Math.min(i, 6))),
+    area: maybe({ center: maybe([5 + i / 100, 52]), size: maybe(pick(NUMBERS)) }), exit: maybe([4.9, 52.4]), gate: maybe([-179.99 + (i % 3) * 179.99, i]),
+  }),
   Sale: i => ({
     region: pick(['n', 'N', 's', 'é']), channel: maybe(pick(['web', 'shop'])), currency: pick(['EUR', 'USD']),
     // (around the ends of days, weeks, years and summer time)
@@ -280,7 +284,7 @@ export const liveWrites: Record<string, Array<[string, string, unknown?]>> = {
 export async function fill(driver: PgDriver, space: any, models: TLoadedModels): Promise<void> {
   const all = new Map([...models.values()].flatMap(types => [...types]))
   const types = Object.keys(MAKE).map(name => [name, all.get(name)!] as const)
-  await driver.exec('DROP TABLE IF EXISTS customers, coupons, tasks, teams, authors, tags, book_tags, shelves, copies, marks, clients, people, projects, memberships, stages, checks, remarks, reviews, articles, writers, badges, sales, __atscript_control, __atscript_counters CASCADE')
+  await driver.exec('DROP TABLE IF EXISTS customers, coupons, tasks, teams, authors, tags, book_tags, shelves, copies, marks, clients, people, projects, memberships, stages, checks, remarks, reviews, articles, writers, badges, sales, places, __atscript_control, __atscript_counters CASCADE')
   await driver.exec('DROP SCHEMA IF EXISTS warehouse CASCADE; CREATE SCHEMA warehouse')
   await driver.exec('DROP SCHEMA IF EXISTS library CASCADE; CREATE SCHEMA library')
   await syncSchema(space, types.map(([, type]) => type))
