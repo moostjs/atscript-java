@@ -68,7 +68,7 @@ final class Checks {
     return metadata.isEmpty() ? NONE : new Checks(metadata);
   }
 
-  private static boolean truthy(Object value) {
+  static boolean truthy(Object value) {
     return value != null
         && !Boolean.FALSE.equals(value)
         && !"".equals(value)

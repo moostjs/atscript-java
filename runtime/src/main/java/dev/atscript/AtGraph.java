@@ -103,6 +103,9 @@ public final class AtGraph {
       for (Object column : list(layout.get("columns"))) {
         object(column).computeIfPresent("node", (key, at) -> nodes[index(at)]);
       }
+      for (Object relation : list(layout.getOrDefault("relations", List.of()))) {
+        object(relation).computeIfPresent("target", (key, at) -> nodes[index(at)]);
+      }
       nodes[index(layout.get("node"))].layout = Collections.unmodifiableMap(layout);
     }
     Map<String, Map<String, AtNode>> files = new LinkedHashMap<>();

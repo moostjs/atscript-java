@@ -16,6 +16,9 @@ public final class AtNode {
   Map<String, Object> layout;
   private Checks checks;
 
+  /** What {@link Normalizer} found here, 0 before it looked. (Racy on purpose, as checks.) */
+  int normalizers;
+
   AtNode(AtDef def, Map<String, Object> metadata, String id, boolean optional) {
     this.def = def;
     this.metadata = metadata;

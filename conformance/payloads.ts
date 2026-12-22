@@ -2,7 +2,7 @@
 import type { TAtscriptAnnotatedType } from '@atscript/typescript/utils'
 
 /** mulberry32 over a hash of `seed`. */
-function random(seed: string): () => number {
+export function random(seed: string): () => number {
   let h = 2166136261
   for (let i = 0; i < seed.length; i++) {
     h = Math.imul(h ^ seed.charCodeAt(i), 16777619)
