@@ -1,4 +1,4 @@
-/** Actions of every kind on three tables, the rows these have, and the requests that try them out. */
+/** Actions of every kind on some tables, the rows these have, and the requests that try them out. */
 import { buildUrl } from '@uniqu/url/builder'
 
 type TRow = Record<string, unknown>
@@ -34,6 +34,8 @@ export interface TSample {
   selects: string[]
   /** A condition some rows meet. */
   filter: TRow
+  /** Searches as query targets. */
+  searches?: string[]
   actions: TActionSpec[]
 }
 
@@ -76,6 +78,13 @@ const coupon = (n: number, right: number): TRow => ({
   id: uuid(n), code: `C${n}`, left: `l${n}`, right, value__percent: n, value__amount: null, value__currency: null, mixed: n,
 })
 
+const article = (id: number, title: string, body: string | null, code: number | null, level: string): TRow => ({
+  id, serial: id * 11, headline: title, intro: null, body, refNo: 100 + id, code, about__note: body, about__summary: title, level, writerId: null,
+})
+const writer = (id: number, name: string, number: number, badge: number | null, level: string): TRow => ({
+  id, name, nick_name: null, number, badge, home__city: badge && 'Bath', level, secret: 'dry',
+})
+
 export const SAMPLES: Record<string, TSample> = {
   'shop.as#Customer': {
     rows: [
@@ -87,6 +96,7 @@ export const SAMPLES: Record<string, TSample> = {
     ],
     ids: [1, 2, 3, 4, 5, 9].map(id => ({ id })),
     other: { email: 'c1@example.com' },
+    searches: ['$search=gold', '$index=nope', '$search='],
     selects: ['name', 'level', 'address', 'address.city', 'settings', '-level', '-address', 'id,active', 'secret'],
     filter: { level: 'gold' },
     actions: actionsOf(
@@ -114,6 +124,30 @@ export const SAMPLES: Record<string, TSample> = {
     filter: { right: 10 },
     actions: actionsOf(['right', 'left'], { path: 'right', in: [20, 30], reason: 'Used' }, { path: 'left', in: ['l3'] }, { right: 10 }),
   },
+  'search.as#Article': {
+    rows: [
+      article(1, 'dry cough', null, 12345, 'final'), article(2, 'wet', 'a dry night', 12399, 'draft'), article(3, 'fever', null, null, 'final'),
+      article(4, 'dry', 'dry', 20001, 'final'), article(5, 'cold', '103', 12000, 'draft'),
+    ],
+    ids: [1, 2, 3, 4, 5, 9].map(id => ({ id })),
+    selects: ['title', '-level'],
+    filter: { level: 'final' },
+    searches: [
+      'dry', '103', '123', ' ', '', 'nothing', 'dry&$index=notes', '33&$index=numbers', 'dry&$index=numbers', 'dry&$index=nope', 'dry&level=final', 'dry&nope=1', 'dry&$rank=false',
+      'dry&$search=wet', 'dry&$snippet=body', '1234',
+    ].map(term => `$search=${term}`),
+    actions: actionsOf(['level', 'title'], { path: 'level', in: ['draft'], reason: 'Not ready' }, { path: 'code', in: [12345] }, { level: 'final' }),
+  },
+  'search.as#Writer': {
+    rows: [
+      writer(1, 'Ann', 2946, 123, 'junior'), writer(2, 'Bo (Dry)', 12, 1200, 'senior'), writer(3, 'dry.', 7, null, 'junior'), writer(4, 'Cy', 29461277, 12, 'senior'), writer(5, 'annie', 0, 9, 'junior'),
+    ],
+    ids: [1, 2, 3, 4, 5, 9].map(id => ({ id })),
+    selects: ['name', '-home'],
+    filter: { level: 'junior' },
+    searches: ['ann', '12', '2946', '(', 'y.', ' ', '', 'senior', 'ann&$index=nope', 'ann&level=junior', 'dry', '0', 'x'].map(term => `$search=${term}`),
+    actions: actionsOf(['level', 'name'], { path: 'level', in: ['senior'], reason: 'Senior' }, { path: 'name', in: ['Ann'] }, { level: 'junior' }),
+  },
 }
 
 const pairs = (id: TRow) => Object.entries(id).map(([field, value]) => `${field}=${encodeURIComponent(String(value))}`).join('&')
@@ -139,7 +173,7 @@ export function readsOf({ ids, other, selects, filter }: TSample): string[] {
 }
 
 /** `[action, body, the row that changes meanwhile]` */
-export function bodiesOf({ ids, other, rows, filter, actions }: TSample): Array<[string, unknown, number?]> {
+export function bodiesOf({ ids, other, rows, filter, actions, searches = [] }: TSample): Array<[string, unknown, number?]> {
   const out: Array<[string, unknown, number?]> = []
   const [first, second, third, , , absent] = ids as [TRow, TRow, TRow, TRow, TRow, TRow]
   const wrong = Object.fromEntries(Object.keys(first).map(field => [field, { $ne: null }]))
@@ -155,6 +189,7 @@ export function bodiesOf({ ids, other, rows, filter, actions }: TSample): Array<
     { q: `${buildUrl({ filter: absent, controls: {} } as never)}`, dryRun: true }, { q: `${q}&$limit=1` }, { q: '$sort=nope' }, { q: 'nope=1' }, { q: '((' },
     { q: 1 }, {}, null, 'x', [], { q, more: 1 }, { q, expectCount: -1 }, { q, expectCount: '1' }, { q, maxRows: 0 }, { q, dryRun: 'yes' },
     { q, exclude: [] }, { q, exclude: other ? [other, second] : [second] },
+    ...searches.flatMap(q => [{ q }, { q, exclude: [first], expectCount: 1 }]),
   ]
   for (const { name, level, handler, form, queryTarget } of actions) {
     if (!handler) continue

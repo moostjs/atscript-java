@@ -11,6 +11,7 @@ dependencies {
 
 tasks.test {
   inputs.dir("../conformance/golden/tables")
+  inputs.file("../conformance/golden/search.json")
   // Another export of conformance/db.ts: -Ptables.dir=/path
   providers.gradleProperty("tables.dir").orNull?.let {
     inputs.dir(it)

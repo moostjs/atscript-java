@@ -87,6 +87,49 @@ export function requestsOf(layout: TTableLayout, wide = 40): string[] {
   return [...new Set(out)]
 }
 
+/** Searches: by the indexes of a table, or through its searchable fields. */
+export function searchRequests(layout: TTableLayout): string[] {
+  if (!layout.search && !layout.searchable) return ['query?$search=x', 'pages?$search=x&$index=nope', 'query?$search=x&$snippet=nope']
+  const out: string[] = []
+  const paths = layout.columns.map(column => column.path)
+  const [first, last] = [paths[0]!, paths.at(-1)!]
+  const names = [undefined, ...(layout.search ?? []).flatMap(({ name, key }) => [name, key]), 'nope', '']
+  const terms = [
+    'dry', 'dry cough', '"dry cough" fever', '"open', '""', 'dry|wet', 'dry | wet cough', 'a|b c|d "e f"|g h', '|', '| dry', 'dry |', 'a||b', '"a|b" c', '-dry cough', '--', '-a -b',
+    'or', 'dry or wet', '12', ' 12 ', '012', '-5', '0', '-0', '1.5', '1e3', '123456', '39', '3', '32767', '9007199254740993', '12 dry', ' ', '\t\u00a0\ufeff', "it's", 'a.b*c/d\\e(f)[g]{h}^$?+', "&!:*'", '%_', 'É',
+  ]
+  const ask = (at: string, term: string, index?: string, more = '') =>
+    out.push(`${at}?$search=${encodeURIComponent(term)}${index === undefined ? '' : `&$index=${index}`}${more}`)
+  for (const index of names) {
+    for (const term of terms) ask('query', term, index)
+    for (const term of ['dry', '12', ' ']) {
+      for (const more of ['&$count', '&$rank=false', '&$rank=1', `&$sort=-${last}`, `&${first}!=null`, `&$limit=2&$skip=1&$select=${last}`, '&$limit=0', `&$select=nope`]) ask('query', term, index, more)
+      for (const more of ['', '&$size=2&$page=2', '&$rank=0', `&$sort=${last}&$size=1`]) ask('pages', term, index, more)
+    }
+    for (const field of [...paths, ...(layout.objects ?? []).map(({ path }) => path), 'nope']) {
+      ask('query', 'dry', index, `&$snippet=${field}`)
+      ask('pages', '12 dry', index, `&$snippet=${field}:5&$select=${last}&$size=2`)
+    }
+  }
+  const index = layout.search?.find(one => one.default)
+  const text = index?.text.at(-1)?.path ?? first
+  for (const size of ['', ':', ':0', ':1', ':2', ':3', ':7', ':64', ':65', ':x', ':1.5', ':007', ':-1']) ask('query', 'dry', undefined, `&$snippet=${text}${size}`)
+  for (const more of ['$snippet=', '$snippet=:5', '$snippet', `$snippet=${text}&$count`, `$snippet=${text}&$limit=0`, `$snippet=${text}&$select=-${text}`, `$snippet=${text}&$sort=${last}`, `$snippet=${text}&$select=${text}`, `$snippet=${text}&$rank=false`, `$snippet=${text}&$actions=true`, `$snippet=${text}&${first}=json`, `$snippet=${text}&$select=${paths.map(p => `-${p}`).join(',')}`]) {
+    for (const term of ['dry', ' ']) ask('query', term, undefined, `&${more}`)
+  }
+  for (const { name } of layout.relations ?? []) {
+    ask('query', 'dry', undefined, `&$with=${name}`)
+    ask('pages', 'dry', undefined, `&$with=${name}&$snippet=${text}&$select=${text}`)
+    ask('query', 'dry', undefined, `&${name}=$some(id=1)`)
+  }
+  out.push(
+    'query?$search=', 'query?$search', 'pages?$search=&$index=nope', 'query?$search=12', 'query?$search=true', 'query?$search=null', 'query?$search=a&$search=b', `query?$snippet=${text}`, `query?$search=&$snippet=${text}`,
+    `pages?$snippet=${text}`, 'query?$index=nope', 'query?$rank=false', 'query?$rank=x', 'query?$search=x&$rank=no', 'query?$search=x&$fuzzy=1', 'query?$search=x&$index=1', 'one/1?$search=x', `one/1?$snippet=${text}`,
+    `query?$search=dry&$index=nope&nope=1`, `query?$search=dry&$snippet=nope&$select=nope2`, `query?$search=dry&$index=nope&$snippet=${text}&$count`, 'query?$search=x&$limit=x'
+  )
+  return [...new Set(out)]
+}
+
 /** Requests that reach the related rows of a table: to load them, and to filter by them. */
 export function relationRequests(
   layout: TTableLayout,
@@ -210,21 +253,29 @@ function sample({ design, sql }: TColumnLayout, i: number): unknown {
   }
 }
 
+/** What the database makes of a text for `$snippet`: all of it, with marks around the words found. */
+const EXCERPTS = [
+  `${'Lorem ipsum, dolor. '.repeat(12)}a \ufdd0dry\ufdd1, \ufdd0cough\ufdd1. Then nothing; ${'more words! '.repeat(9)}\ufdd0Dry\ufdd1 again: (\ufdd0dry\ufdd1) end.\n`,
+  null,
+  ' \ufdd0Dry\ufdd1\u00a0\ufdd0cough\ufdd1  at night. ',
+]
+
 /** Rows as the driver returns them: one full, one with a null wherever there may be one, one mixed. */
 export function rowsOf(layout: TTableLayout, vectors: Set<string>): Array<Record<string, unknown>> {
   const nullable = (column: TColumnLayout) =>
     column.optional || column.partial || (column.storage === 'flat' && !column.key)
   return [0, 1, 2].map(i =>
-    Object.fromEntries(
-      layout.columns.map((column, at) => [
+    Object.fromEntries([
+      ...(layout.search ? [['$snippet', EXCERPTS[i]]] : []),
+      ...layout.columns.map((column, at) => [
         column.column,
         nullable(column) && (i === 1 || (i === 2 && at % 2 === 0)) 
           ? null
           : vectors.has(column.path)
             ? ['[1,2.5]', [1, 2], '[]'][i]
             : stored(column, i),
-      ])
-    )
+      ]),
+    ])
   )
 }
 

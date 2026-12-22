@@ -16,9 +16,9 @@ import java.util.function.UnaryOperator;
  * TableReader} of the table.
  */
 public final class TableActions {
-  /** Checks the query that names the rows of an action, and gives its filter. */
+  /** Checks the query that names the rows of an action. */
   interface Query {
-    Map<String, Object> filter(String action, String query, ReadRules rules);
+    TextSearch.Search search(String action, String query, ReadRules rules);
   }
 
   final AtTable table;

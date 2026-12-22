@@ -63,8 +63,12 @@ const all = async (sql: string, params: unknown[] = []) => {
 type TMeets = (row: TRow) => boolean | null
 /** The conditions these requests lead to, read as the database reads them: nothing is equal to NULL. */
 function conditionOf(sql: string, params: unknown[]): TMeets {
-  const plain = sql.replace(/CAST\((\$\d+) AS \w+\)/g, '$1')
-  const tokens = plain.match(/"[^"]+"|\$\d+|1=1|[A-Z]+|[=(),]/g)!
+  const plain = sql
+    .replace(/CAST\((\$\d+) AS \w+\)/g, '$1')
+    .replace(/CAST\(CAST\(("[^"]+") AS BIGINT\) AS TEXT\)/g, '$1')
+    .replaceAll('~*', 'LIKE')
+    .replace(/to_tsvector\('\w+', (.*?'')\)\) @@ \w+\('\w+', (\$\d+)\)/g, (_, fields, term) => `HAS (${fields.match(/"[^"]+"/g).join(' ')} ${term})`)
+  const tokens = plain.match(/"[^"]+"|\$\d+|[10]=1|[A-Z]+|[<>]?=|[(),]/g)!
   const take = (token: string) => tokens[0] === token && !!tokens.shift()
   const expect = (token: string) => {
     if (!take(token)) throw new Error(`Expected ${token} at ${tokens.join(' ')} of ${sql}`)
@@ -82,6 +86,15 @@ function conditionOf(sql: string, params: unknown[]): TMeets {
   const value = () => String(params[Number(tokens.shift()!.slice(1)) - 1])
   const one = (): TMeets => {
     if (take('1=1')) return () => true
+    if (take('0=1')) return () => false
+    if (take('HAS')) {
+      expect('(')
+      const names: string[] = []
+      while (tokens[0]!.startsWith('"')) names.push(tokens.shift()!.slice(1, -1))
+      const word = value()
+      expect(')')
+      return row => names.some(name => String(row[name] ?? '').includes(word))
+    }
     if (take('NOT')) {
       const meets = one()
       return row => (meets(row) === null ? null : !meets(row))
@@ -95,6 +108,15 @@ function conditionOf(sql: string, params: unknown[]): TMeets {
     if (take('IS')) {
       expect('NULL')
       return row => row[name] == null
+    }
+    if (take('LIKE')) {
+      const pattern = new RegExp(value(), 'i')
+      return row => (row[name] == null ? null : pattern.test(String(row[name])))
+    }
+    for (const [word, least] of [['>=', true], ['<=', false], ['BETWEEN', true]] as const) {
+      if (!take(word)) continue
+      const [from, to] = [least ? Number(value()) : -Infinity, word === 'BETWEEN' && take('AND') || !least ? Number(value()) : Infinity]
+      return row => (row[name] == null ? null : Number(row[name]) >= from && Number(row[name]) <= to)
     }
     const values: string[] = []
     if (take('=')) values.push(value())

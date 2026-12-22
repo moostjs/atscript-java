@@ -88,12 +88,22 @@ class TableActionsTest {
 
   /** The conditions these requests lead to, read as the database reads them; null is unknown. */
   private static final class Condition {
-    private static final Pattern TOKEN = Pattern.compile("\"[^\"]+\"|\\?|1=1|[A-Z]+|[=(),]");
+    private static final Pattern TOKEN = Pattern.compile("\"[^\"]+\"|\\?|1=1|0=1|[A-Z]+|[<>]?=|[(),]");
+    private static final Pattern WORDS =
+        Pattern.compile("to_tsvector\\('\\w+', (.*?'')\\)\\) @@ \\w+\\('\\w+', \\?\\)");
     private final List<String> tokens = new ArrayList<>();
     private final List<Object> params;
 
     Condition(String text, Sql sql) {
-      Matcher token = TOKEN.matcher(text.replaceAll("CAST\\(\\? AS \\w+\\)", "?"));
+      String plain =
+          text.replaceAll("CAST\\(\\? AS \\w+\\)", "?")
+              .replaceAll("CAST\\(CAST\\((\"[^\"]+\") AS BIGINT\\) AS TEXT\\)", "$1")
+              .replace("~*", "LIKE");
+      Matcher token =
+          TOKEN.matcher(
+              WORDS
+                  .matcher(plain)
+                  .replaceAll(m -> "HAS (" + m.group(1).replaceAll("[^\" ]*(\"[^\"]+\")[^\"]*", "$1 ") + "?)"));
       while (token.find()) {
         tokens.add(token.group());
       }
@@ -133,9 +143,30 @@ class TableActionsTest {
       };
     }
 
+    private static Function<Map<String, Object>, Boolean> within(String name, long from, long to) {
+      return row ->
+          row.get(name) instanceof Number n
+              ? (Boolean) (n.longValue() >= from && n.longValue() <= to)
+              : null;
+    }
+
     private Function<Map<String, Object>, Boolean> one() {
       if (take("1=1")) {
         return row -> true;
+      }
+      if (take("0=1")) {
+        return row -> false;
+      }
+      if (take("HAS")) {
+        assertTrue(take("("));
+        List<String> names = new ArrayList<>();
+        while (!take("?")) {
+          names.add(tokens.remove(0).replace("\"", ""));
+        }
+        assertTrue(take(")"));
+        String word = (String) params.remove(0);
+        return row ->
+            names.stream().anyMatch(at -> row.get(at) != null && row.get(at).toString().contains(word));
       }
       if (take("NOT")) {
         Function<Map<String, Object>, Boolean> not = one();
@@ -150,6 +181,30 @@ class TableActionsTest {
       if (take("IS")) {
         assertTrue(take("NULL"));
         return row -> row.get(name) == null;
+      }
+      if (take("LIKE")) {
+        assertTrue(take("?"));
+        Pattern pattern =
+            Pattern.compile((String) params.remove(0), Pattern.CASE_INSENSITIVE);
+        return row ->
+            row.get(name) == null
+                ? null
+                : (Boolean) pattern.matcher(Values.keyText(row.get(name))).find();
+      }
+      boolean between = take("BETWEEN");
+      if (between || take(">=")) {
+        assertTrue(take("?"));
+        long from = ((Number) params.remove(0)).longValue();
+        long to = Long.MAX_VALUE;
+        if (between) {
+          assertTrue(take("AND") && take("?"));
+          to = ((Number) params.remove(0)).longValue();
+        }
+        return within(name, from, to);
+      }
+      if (take("<=")) {
+        assertTrue(take("?"));
+        return within(name, Long.MIN_VALUE, ((Number) params.remove(0)).longValue());
       }
       List<String> values = new ArrayList<>();
       if (take("=")) {
@@ -226,6 +281,11 @@ class TableActionsTest {
           assertTrue(got.contains("\"path\":\"street\""), got);
           continue;
         }
+        // (the other server looks for the index only when it needs it, and then fails)
+        if (got.contains("\"path\":\"$index\"")) {
+          assertTrue(expected.startsWith("500"), expected);
+          continue;
+        }
         // (every column there is)
         if (asked.contains("[*]")) {
           did = asked;
@@ -248,9 +308,12 @@ class TableActionsTest {
 
   private static final Pattern SELECT = Pattern.compile("^SELECT (.*?) FROM (.*)$");
 
+  private static final Pattern BEST = Pattern.compile(" ORDER BY (?:CASE .*?)?ts_rank\\(.*?(?= LIMIT)");
+
   /**
    * The statements, whatever the order of their columns and with no needless parentheses; without the
-   * counts: a last page tells the number of rows without one.
+   * counts: a last page tells the number of rows without one. Rows read by their ids need no order,
+   * so the best ones of a search are not put first here.
    */
   private static String asked(List<?> statements) {
     List<Object> out = new ArrayList<>();
@@ -260,8 +323,15 @@ class TableActionsTest {
       if (!select.group(1).startsWith("COUNT")) {
         out.add(new java.util.TreeSet<>(List.of(select.group(1).split(", "))));
         String text = select.group(2).replaceAll("\\$\\d+", "?").replace(" AND 1=1", "");
+        List<Object> params = new ArrayList<>((List<?>) ((List<?>) statement).get(1));
+        Matcher best = BEST.matcher(text);
+        if (best.find()) {
+          int marks = (int) best.group().chars().filter(c -> c == '?').count();
+          params.subList(params.size() - 1 - marks, params.size() - 1).clear();
+          text = best.replaceFirst("");
+        }
         out.add(text.replaceAll("(?<!IN |CAST)\\((?=[(\"])", "").replaceAll("(?<=\\?|\\))\\)", ""));
-        out.add(((List<?>) statement).get(1));
+        out.add(params);
       }
     }
     return out.toString();

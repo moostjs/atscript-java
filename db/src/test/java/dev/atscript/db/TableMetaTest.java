@@ -46,7 +46,7 @@ class TableMetaTest {
               paths::get);
       reduce(expected);
       for (String key : List.of("primaryKeys", "preferredId", "relations", "fields", "type", "crud",
-          "versionColumn", "nullsPlacement", "actions")) {
+          "versionColumn", "nullsPlacement", "actions", "searchable", "searchIndexes")) {
         String want = Values.canonical(expected.get(key));
         String have = Values.canonical(got.get(key));
         if (!want.equals(have)) {
@@ -73,6 +73,7 @@ class TableMetaTest {
         list(field.get("filterOps")).remove("$geoWithin");
       }
     }
+    list(meta.get("searchIndexes")).removeIf(index -> "vector".equals(object(index).get("type")));
     Map<String, Object> crud = object(meta.get("crud"));
     crud.keySet().retainAll(Set.of("query", "pages", "one"));
     list(crud.get("query")).retainAll(TableMeta.QUERY_CONTROLS);

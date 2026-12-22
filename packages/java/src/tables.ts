@@ -105,6 +105,26 @@ export interface TRelationLayout {
   via?: { target: number; local: string[]; remote: string[]; filter?: object }
 }
 
+/** Whole numbers a search term may be the first digits of: from, to. */
+type TPrefix = [min: number, max: number]
+
+/** A full-text index: a search matches the words of its text fields, or one of its numbers. */
+export interface TSearchIndexLayout {
+  name: string
+  /** The name older clients may call it by. */
+  key: string
+  /** As `/meta` tells it. */
+  description: string
+  /** The text search configuration of the database. */
+  config: string
+  /** Whether a row must hold all words of a term or any; by default all, with no syntax in the term. */
+  match?: 'all' | 'any'
+  /** Serves a search that names no index. */
+  default?: 1
+  text: Array<{ path: string; weight?: number }>
+  integers: Array<{ path: string; prefix?: TPrefix }>
+}
+
 export interface TTableLayout {
   node: number
   name: string
@@ -129,6 +149,9 @@ export interface TTableLayout {
   host?: string[]
   /** Not for views. */
   writes?: TWriteLayout
+  search?: TSearchIndexLayout[]
+  /** `@db.column.searchable`: what a search looks through where there is no index for it. */
+  searchable?: Array<{ path: string; prefix?: TPrefix }>
   /** The type as `/meta` serves it. */
   served: unknown
 }
@@ -249,6 +272,8 @@ function layoutOf(
     relationOf(table, name, relation, rel, space, nodeOf)
   )
   const stored = new Set(columns.map(column => column.path))
+  const search = searchIndexes(table, db)
+  const searchable = searchableFields(table, columns, db)
   const inside = paths.filter(at => selfAndParents(at).slice(1).some(parent => stored.has(parent)))
   return {
     node: nodeOf(type),
@@ -268,8 +293,54 @@ function layoutOf(
     ...(table.hostComputedFields.size > 0 ? { host: [...table.hostComputedFields.keys()] } : {}),
     ...(relations.length > 0 ? { relations } : {}),
     ...(table.isView ? {} : { writes: writesOf(table, db) }),
+    ...(search.length > 0 ? { search } : {}),
+    ...(searchable.length > 0 ? { searchable } : {}),
     served: db.serializeMetaType(type),
   }
+}
+
+function searchIndexes(table: any, db: any): TSearchIndexLayout[] {
+  const adapter = table.dbAdapter
+  const known = new Map<string, any>([...table.indexes.values()].map(index => [index.key, index]))
+  const prefix = ({ min, max }: { min: number; max: number }): TPrefix => [min, max]
+  return adapter
+    .getSearchIndexes()
+    .filter((info: any) => info.type !== 'vector')
+    .map((info: any) => {
+      const index = known.get(info.aliases[0])
+      const fields = index.fields.map((field: any, i: number) => ({ ...field, path: info.fields[i] }))
+      const { text, integer } = db.splitFulltextFields({ fields })
+      return {
+        name: info.name,
+        key: index.key,
+        description: info.description,
+        config: adapter._textSearchConfig(index),
+        ...(index.match ? { match: index.match } : {}),
+        ...(info.isDefault ? { default: 1 } : {}),
+        text: text.map((f: any) => ({ path: f.path, ...(f.weight === undefined ? {} : { weight: f.weight }) })),
+        integers: integer.map((f: any) => ({ path: f.path, ...(f.prefix ? { prefix: prefix(f.prefix) } : {}) })),
+      }
+    })
+}
+
+/** (as the controller picks them: only fields the database can compare, whatever clients may filter by) */
+function searchableFields(table: any, columns: TColumnLayout[], db: any): TTableLayout['searchable'] & object {
+  const out: Array<{ path: string; prefix?: TPrefix }> = []
+  for (const fd of table.fieldDescriptors) {
+    const column = columns.find(({ path }) => path === fd.path)
+    if (
+      !column || column.encrypted || column.writeOnly || !fd.type.metadata.has('db.column.searchable') ||
+      typeof db.searchMemberKind(fd.type) === 'object' || !table.canFilterField(fd)
+    ) {
+      continue
+    }
+    const prefix = db.searchPrefixBounds(table.flatMap.get(fd.path))
+    const ops: string[] | undefined = table.filterOps(fd)
+    if (!ops || (prefix ? ['$gte', '$lte'] : ['$regex']).every(op => ops.includes(op))) {
+      out.push({ path: fd.path, ...(prefix ? { prefix: [prefix.min, prefix.max] as TPrefix } : {}) })
+    }
+  }
+  return out
 }
 
 /** A relation with the keys `@atscript/db` joins its rows by. */

@@ -14,9 +14,13 @@ import java.util.function.UnaryOperator;
  */
 public final class TableMeta {
   static final List<String> QUERY_CONTROLS =
-      List.of("filter", "insights", "skip", "limit", "count", "sort", "nulls", "select", "with", "actions");
+      List.of(
+          "filter", "insights", "skip", "limit", "count", "sort", "nulls", "select", "search",
+          "index", "fuzzy", "rank", "snippet", "with", "actions");
   static final List<String> PAGES_CONTROLS =
-      List.of("filter", "page", "size", "sort", "nulls", "select", "with", "actions");
+      List.of(
+          "filter", "page", "size", "sort", "nulls", "select", "search", "index", "fuzzy", "rank",
+          "snippet", "with", "actions");
   static final List<String> ONE_CONTROLS = List.of("select", "with", "actions");
 
   private TableMeta() {}
@@ -50,10 +54,11 @@ public final class TableMeta {
       List<Map<String, Object>> actions,
       UnaryOperator<String> paths) {
     Map<String, Object> out = new LinkedHashMap<>();
-    out.put("searchable", false);
+    TextSearch search = table.search();
+    out.put("searchable", search.available(rules));
     out.put("vectorSearchable", false);
     out.put("geoSearchable", false);
-    out.put("searchIndexes", List.of());
+    out.put("searchIndexes", search.indexes(rules).stream().map(TableMeta::index).toList());
     out.put("primaryKeys", table.primaryKey());
     out.put("preferredId", table.preferredId());
     out.put("relations", relations(table, rules));
@@ -61,8 +66,9 @@ public final class TableMeta {
     out.put("type", type(table, httpPath, rules, paths));
     out.put("actions", actions);
     Map<String, Object> crud = new LinkedHashMap<>();
-    crud.put("query", QUERY_CONTROLS);
-    crud.put("pages", PAGES_CONTROLS);
+    Set<String> without = search.without(rules);
+    crud.put("query", QUERY_CONTROLS.stream().filter(name -> !without.contains(name)).toList());
+    crud.put("pages", PAGES_CONTROLS.stream().filter(name -> !without.contains(name)).toList());
     crud.put("one", ONE_CONTROLS);
     for (WriteAction action : writes) {
       crud.put(
@@ -79,6 +85,16 @@ public final class TableMeta {
     out.put("distinctFieldLists", false);
     out.put("nestedAggregates", false);
     out.put("nullsPlacement", true);
+    return out;
+  }
+
+  private static Map<String, Object> index(SearchIndex index) {
+    Map<String, Object> out = new LinkedHashMap<>();
+    out.put("name", index.name);
+    out.put("aliases", List.of(index.key));
+    out.put("description", index.description);
+    out.put("type", "text");
+    out.put("isDefault", index.byDefault);
     return out;
   }
 

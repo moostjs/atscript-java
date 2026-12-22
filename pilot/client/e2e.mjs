@@ -117,6 +117,20 @@ try {
   await shot('7-filtered')
   assert.deepEqual(asked.filter(a => a.status !== 200), [])
   assert.deepEqual(problems.filter(p => !/400/.test(p)), [])
+  await after(() => page.reload())
+  await rows.first().waitFor()
+  const search = page.getByRole('searchbox', { name: 'Search' })
+  console.log(await after(() => search.fill('cork émile')))
+  assert.equal(await rows.count(), 25)
+  assert((await rows.allTextContents()).every(row => /émile/i.test(row) && /cork/i.test(row)), 'the search')
+  // (a number finds the customer with it before those with it in their names)
+  const [wanted] = await column(2)
+  console.log(await after(() => search.fill(wanted)))
+  assert.equal((await column(2))[0], wanted)
+  await shot('7-searched')
+  await after(() => search.fill(''))
+  assert.equal(await rows.count(), 25)
+  assert.deepEqual(asked.filter(a => a.status !== 200), [])
   console.log('table served by Java')
 
   // ── Actions, by hand ──────────────────────────────────────────────────────
@@ -197,6 +211,10 @@ try {
     return true
   })
   await assert.rejects(customers.action('promote', { id: 1e9 }), { status: 404 })
+  const found = { filter: { stays: { $lt: 3 } }, controls: { $search: 'porto' } }
+  const inPorto = await customers.query({ ...found, controls: { ...found.controls, $snippet: 'address.city', $limit: 5 } })
+  assert(inPorto.length > 0 && inPorto.every(({ $snippet }) => $snippet.length === 1 && $snippet[0].hit && $snippet[0].text === 'Porto'))
+  assert.equal((await customers.countActionTarget('unsubscribe', { filter: found.filter, search: 'porto' })).matched, (await customers.pages(found, 1, 1)).count)
   console.log('actions run through Java')
 
   // ── Writes, with the client the UI uses ───────────────────────────────────

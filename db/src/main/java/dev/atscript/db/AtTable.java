@@ -64,6 +64,7 @@ public final class AtTable {
   private final List<Relation> relations;
   private final Set<String> inside;
   private final WriteLayout writes;
+  private final TextSearch search;
   private final Map<String, List<AtColumn>> below = new HashMap<>();
 
   /** This table and those its relations lead to, made when they are asked for. */
@@ -127,6 +128,7 @@ public final class AtTable {
     Object writes = layout.get("writes");
     this.writes = writes == null ? WriteLayout.none() : new WriteLayout(object(writes));
     this.inside = Set.copyOf(strings(layout.getOrDefault("inside", List.of())));
+    this.search = new TextSearch(this, list("search"), list("searchable"));
   }
 
   /**
@@ -308,6 +310,10 @@ public final class AtTable {
   /** The columns of an object kept as columns. */
   List<AtColumn> below(String path) {
     return below.getOrDefault(path, List.of());
+  }
+
+  TextSearch search() {
+    return search;
   }
 
   WriteLayout writes() {

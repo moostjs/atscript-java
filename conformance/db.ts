@@ -20,7 +20,7 @@ import { Inherit, Moost } from 'moost'
 import { dumpGraph, loadModels } from '../packages/java/src/graph.ts'
 import type { TTableLayout } from '../packages/java/src/tables.ts'
 import { fill, liveRequests } from './fill.ts'
-import { relationRequests, requestsOf, rowsOf } from './requests.ts'
+import { relationRequests, requestsOf, rowsOf, searchRequests } from './requests.ts'
 import { openTables } from './space.ts'
 
 const here = import.meta.dirname
@@ -58,11 +58,13 @@ const all = async (sql: string, params: unknown[] = []) => {
   )
   const page = rows.slice(0, limit)
   counted = page.length < limit! ? (offset ?? 0) + page.length : undefined
-  return cells(page, /^SELECT (.*?) FROM /.exec(sql)![1]!)
+  // (an excerpt of a field comes with a page of rows, by a query around that of the page)
+  const [, names, excerpt] = /^SELECT (.*?)(, ts_headline\(.*? AS "\$snippet")? FROM /.exec(sql)!
+  return cells(page, names!.replaceAll('p.', ''), !!excerpt)
 }
-const cells = (from: typeof rows, names: string) => {
-  if (names === '*') return from.map(row => ({ ...row }))
-  const wanted = names.slice(1, -1).split('", "')
+const cells = (from: typeof rows, names: string, excerpt = false) => {
+  if (names === '*') return from.map(({ $snippet, ...row }) => (excerpt ? { ...row, $snippet } : row))
+  const wanted = [...names.slice(1, -1).split('", "'), ...(excerpt ? ['$snippet'] : [])]
   return from.map(row => Object.fromEntries(wanted.map(name => [name, row[name]])))
 }
 /**
@@ -147,6 +149,7 @@ for (const [name, mount] of paths) {
   asked = name.split('#')[0]!
   const all = [
     ...requestsOf(layout, Number(args.wide)),
+    ...searchRequests(layout),
     ...relationRequests(layout, graph.tables, Number(args.wide)),
     ...(args.database ? liveRequests[name] ?? [] : []),
   ]

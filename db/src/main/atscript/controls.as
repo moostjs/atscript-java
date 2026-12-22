@@ -9,6 +9,11 @@ export interface QueryControls {
     $sort?: SortControl
     $nulls?: NullsControl
     $select?: SelectControl | string[]
+    $search?: string
+    $index?: string
+    $fuzzy?: string
+    $rank?: boolean
+    $snippet?: string
     $with?: Relation[]
     $actions?: boolean
 }
@@ -21,6 +26,11 @@ export interface PagesControls {
     $sort?: SortControl
     $nulls?: NullsControl
     $select?: SelectControl | string[]
+    $search?: string
+    $index?: string
+    $fuzzy?: string
+    $rank?: boolean
+    $snippet?: string
     $with?: Relation[]
     $actions?: boolean
 }

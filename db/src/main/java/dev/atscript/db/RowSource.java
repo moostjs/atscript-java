@@ -1,5 +1,6 @@
 package dev.atscript.db;
 
+import dev.atscript.db.TextSearch.Excerpt;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -100,8 +101,44 @@ final class RowSource {
   Found find(
       List<AtColumn> shown, List<AtColumn> keys, Sql where, String orderBy, Long limit, Long skip) {
     List<AtColumn> columns = with(shown, keys);
-    StringBuilder text = select(columns).append(from).append(where.text()).append(orderBy);
+    return found(
+        shown,
+        columns,
+        page(columns, where, new Sql(orderBy, List.of()), limit, skip));
+  }
+
+  /** As {@link #find}, with an excerpt of a field in each row as {@code $snippet}. */
+  Found find(
+      List<AtColumn> shown, List<AtColumn> keys, Sql where, Sql orderBy, Long limit, Long skip,
+      Excerpt excerpt) {
+    List<AtColumn> columns = with(shown, keys);
+    if (excerpt == null) {
+      return found(shown, columns, page(columns, where, orderBy, limit, skip));
+    }
+    Sql page = page(with(columns, List.of(excerpt.column())), where, orderBy, limit, skip);
+    // (around the page, so that only the rows of the page are gone through; they keep their order)
+    StringBuilder text = new StringBuilder("SELECT ");
+    columns.forEach(column -> text.append("p.").append(Sql.quote(column.name())).append(", "));
+    text.append("ts_headline('").append(excerpt.config()).append("', p.");
+    text.append(Sql.quote(excerpt.column().name())).append(", ").append(excerpt.query().text());
+    text.append(", ?) AS \"$snippet\" FROM (").append(page.text()).append(") AS p");
+    List<Object> params = new ArrayList<>(excerpt.query().params());
+    params.add(Snippet.OPTIONS);
+    params.addAll(page.params());
+    Found found =
+        found(shown, columns, new Sql(text.toString(), params), List.of(excerpt.as()));
+    for (int i = 0; i < found.rows.size(); i++) {
+      Object marked = found.cells.get(i)[columns.size()];
+      found.rows.get(i).put("$snippet", Snippet.of(marked, excerpt.size()));
+    }
+    return found;
+  }
+
+  private Sql page(List<AtColumn> columns, Sql where, Sql orderBy, Long limit, Long skip) {
+    StringBuilder text =
+        select(columns).append(from).append(where.text()).append(orderBy.text());
     List<Object> params = new ArrayList<>(where.params());
+    params.addAll(orderBy.params());
     if (limit != null) {
       text.append(" LIMIT ?");
       params.add(limit);
@@ -110,7 +147,7 @@ final class RowSource {
       text.append(" OFFSET ?");
       params.add(skip);
     }
-    return found(shown, columns, new Sql(text.toString(), params));
+    return new Sql(text.toString(), params);
   }
 
   /** As {@link #find}, with the limits for each group of rows that share the values of {@code by}. */
@@ -133,7 +170,12 @@ final class RowSource {
   }
 
   private Found found(List<AtColumn> shown, List<AtColumn> columns, Sql sql) {
-    List<Object[]> cells = database.select(sql, columns);
+    return found(shown, columns, sql, List.of());
+  }
+
+  /** {@code more}: what the statement gives after the columns, for the caller. */
+  private Found found(List<AtColumn> shown, List<AtColumn> columns, Sql sql, List<AtColumn> more) {
+    List<Object[]> cells = database.select(sql, with(columns, more));
     return new Found(
         table,
         columns,

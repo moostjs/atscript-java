@@ -50,29 +50,32 @@ final class QueryRows {
             ? (long) Math.min(action.maxRows(), own.doubleValue())
             : action.maxRows();
     String text = (String) query.get("q");
-    Map<String, Object> filter =
-        run.on.query.filter(
+    TextSearch.Search search =
+        run.on.query.search(
             action.name, text.startsWith("?") ? text.substring(1) : text, run.reads());
     List<Map<String, Object>> excluded =
         query.get("exclude") == null
             ? List.of()
             : run.on.ids.many(query.get("exclude"), action.maxIds, run.reads());
-    run.on.source.gate.values(filter);
+    run.on.source.gate.values(search.filter());
     Map<String, Object> others = run.on.ids.none(excluded);
     if (others != null) {
       run.on.source.gate.values(others);
     }
     Sql condition =
-        FilterSql.where(table, filter, run.reads(), null)
-            .and(run.overlay())
-            .and(FilterSql.where(table, others));
+        search.within(
+            FilterSql.where(table, search.filter(), run.reads(), null)
+                .and(run.overlay())
+                .and(FilterSql.where(table, others)));
     List<String> key = table.preferredId().isEmpty() ? table.primaryKey() : table.preferredId();
     List<AtColumn> columns = table.columns(key);
     Map<String, Object> sort = new LinkedHashMap<>();
     key.forEach(field -> sort.put(field, 1));
     String order = run.on.source.sorting.orderBy(Map.of("$sort", sort));
     List<Map<String, Object>> rows =
-        run.on.source.find(columns, List.of(), condition, order, most + 1, null).rows();
+        search.blank()
+            ? List.of()
+            : run.on.source.find(columns, List.of(), condition, order, most + 1, null).rows();
     if (rows.size() > most) {
       throw RequestException.badTarget(
           action.name,

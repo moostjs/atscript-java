@@ -483,6 +483,22 @@ final class FieldGate {
     return secrets.contains(path);
   }
 
+  /** Refuses an excerpt of what is never read back. */
+  void excerpt(String path) {
+    if (writeOnly(path)) {
+      throw RequestException.badRequest(
+          path,
+          "Field \"" + path + "\" is @db.writeOnly and cannot be snippeted",
+          "FIELD_WRITE_ONLY",
+          Map.of("field", path, "op", "snippet"));
+    }
+  }
+
+  /** Whether a field inside the one at {@code path} is never read back. */
+  boolean holdsSecret(String path) {
+    return secrets.stream().anyMatch(secret -> secret.startsWith(path + "."));
+  }
+
   /** Refuses to filter or sort related rows by what is never read back: the answer would tell it. */
   void sealed(Map<?, ?> filter, Map<String, Object> controls, At at) {
     eachField(filter, (path, value) -> sealed(path, Place.FILTER, at));

@@ -11,6 +11,9 @@ public record Sql(String text, List<Object> params) {
   static final Sql ALWAYS = new Sql("1=1", List.of());
   static final Sql NEVER = new Sql("0=1", List.of());
 
+  /** No text at all. */
+  static final Sql NOTHING = new Sql("", List.of());
+
   static Sql join(List<Sql> parts, String separator, String before, String after) {
     StringBuilder text = new StringBuilder(before);
     List<Object> params = new ArrayList<>();

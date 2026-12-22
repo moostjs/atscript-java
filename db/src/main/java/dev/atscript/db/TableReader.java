@@ -5,6 +5,8 @@ import dev.atscript.ValidationError;
 import dev.atscript.Validator;
 import dev.atscript.db.FieldGate.At;
 import dev.atscript.db.RelationReader.Load;
+import dev.atscript.db.TextSearch.Excerpt;
+import dev.atscript.db.TextSearch.Search;
 import dev.atscript.internal.JsValues;
 import dev.atscript.query.Filters;
 import dev.atscript.query.QuerySyntaxException;
@@ -33,6 +35,9 @@ public final class TableReader {
   /** {@code $limit=} and {@code $skip=} without a value: not given. */
   private static final Pattern EMPTY_COUNT =
       Pattern.compile("(^|[&(])(?:\\$|%24)(?:limit|skip)=(?=[&)]|$)");
+
+  private static final Map<String, Boolean> RANK =
+      Map.of("true", true, "1", true, "false", false, "0", false);
 
   private final AtTable table;
   private final RowSource source;
@@ -70,7 +75,7 @@ public final class TableReader {
     this.keys = new RowKeys(table);
     this.relations = new RelationReader(database);
     this.source = relations.source(table);
-    this.actions = new TableActions(source, keys, this::filterOf, actions);
+    this.actions = new TableActions(source, keys, this::searchOf, actions);
   }
 
   private static Validator controls(String name) {
@@ -97,12 +102,15 @@ public final class TableReader {
     Request request = parse(query, QUERY, "Aggregate queries are not supported");
     check(request, rules);
     Map<String, Object> controls = request.controls;
+    TextSearch search = table.search();
+    search.checkExcerpt(controls);
+    Search found = search.of(request.filter, controls, rules);
     if (Boolean.TRUE.equals(controls.get("$count"))) {
       source.selection.columns(controls.get("$select"), rules);
       row(controls, "$limit");
       row(controls, "$skip");
       source.gate.values(request.filter);
-      return source.count(source.where(request.filter, rules));
+      return found.blank() ? 0L : source.count(where(found, rules));
     }
     List<AtColumn> columns = source.selection.columns(controls.get("$select"), rules);
     Long limit = controls.get("$limit") == null ? Long.valueOf(DEFAULT_LIMIT) : row(controls, "$limit");
@@ -110,13 +118,16 @@ public final class TableReader {
       return List.of();
     }
     Long skip = row(controls, "$skip");
+    Excerpt excerpt = search.excerpt(found, controls);
     source.gate.values(request.filter);
     return rows(
         columns,
-        source.where(request.filter, rules),
-        source.sorting.orderBy(controls),
+        found,
+        where(found, rules),
+        orderBy(found, controls, source.sorting.orderBy(controls)),
         limit,
         skip,
+        excerpt,
         relations.plan(table, request.with, rules),
         listed(request, rules, actionRules));
   }
@@ -134,25 +145,31 @@ public final class TableReader {
     Request request = parse(query, PAGES, "Aggregate queries are only valid on /query");
     check(request, rules);
     Map<String, Object> controls = request.controls;
+    TextSearch search = table.search();
+    search.checkExcerpt(controls);
+    Search found = search.of(request.filter, controls, rules);
     List<AtColumn> columns = source.selection.columns(controls.get("$select"), rules);
     double page = Math.max(numberOf(controls.get("$page"), 1), 1);
     double size = Math.max(numberOf(controls.get("$size"), DEFAULT_PAGE_SIZE), 1);
     long limit = safe("$limit", size);
     long skip = safe("$skip", (page - 1) * size);
+    Excerpt excerpt = search.excerpt(found, controls);
     source.gate.values(request.filter);
-    Sql where = source.where(request.filter, rules);
+    Sql where = where(found, rules);
     List<Map<String, Object>> data =
         rows(
             columns,
+            found,
             where,
-            source.sorting.pageOrder(controls),
+            orderBy(found, controls, source.sorting.pageOrder(controls)),
             limit,
             skip,
+            excerpt,
             relations.plan(table, request.with, rules),
             listed(request, rules, actionRules));
     // (a page that is not full is the last one: it tells how many rows there are)
     boolean last = data.size() < limit && (skip == 0 || !data.isEmpty());
-    long count = last ? skip + data.size() : source.count(where);
+    long count = found.blank() ? 0 : last ? skip + data.size() : source.count(where);
     Map<String, Object> out = new LinkedHashMap<>();
     out.put("data", data);
     out.put("page", (long) page);
@@ -197,10 +214,11 @@ public final class TableReader {
     List<AtColumn> columns = source.selection.columns(request.controls.get("$select"), rules);
     List<Load> with = relations.plan(table, request.with, rules);
     RowActions listed = listed(request, rules, actionRules);
+    Search none = table.search().of(Map.of(), Map.of(), rules);
     for (Map<String, Object> key : keys) {
       source.gate.values(key);
       List<Map<String, Object>> found =
-          rows(columns, source.where(key, rules), "", 1L, null, with, listed);
+          rows(columns, none, source.where(key, rules), Sql.NOTHING, 1L, null, null, with, listed);
       if (!found.isEmpty()) {
         return found.get(0);
       }
@@ -232,6 +250,9 @@ public final class TableReader {
     if (controls.get("$actions") instanceof String text) {
       controls.put("$actions", text.isEmpty() || text.equals("true") || text.equals("1"));
     }
+    if (controls.get("$rank") instanceof String text && RANK.containsKey(text)) {
+      controls.put("$rank", RANK.get(text));
+    }
     boolean computed =
         controls.get("$select") instanceof List<?> select
             && !select.stream().allMatch(String.class::isInstance);
@@ -252,26 +273,44 @@ public final class TableReader {
         (Map<String, Set<String>>) parsed.get("insights"));
   }
 
-  /** The checked filter of a query string that names the rows of an action, and has nothing else. */
+  /**
+   * The checked search of a query string that names the rows of an action: a filter and a term, and
+   * nothing else.
+   */
   @SuppressWarnings("unchecked")
-  private Map<String, Object> filterOf(String action, String query, ReadRules rules) {
+  private Search searchOf(String action, String query, ReadRules rules) {
     Map<String, Object> parsed = parse(query);
-    for (String control : ((Map<String, Object>) parsed.get("controls")).keySet()) {
-      throw RequestException.badTarget(
-          action,
-          "TARGET_INVALID",
-          control.equals("$search") || control.equals("$index")
-              ? "$search is not available here"
-              : "A query target takes a filter, $search and $index only — \"" + control
-                  + "\" is not accepted",
-          Map.of());
+    Map<String, Object> controls = (Map<String, Object>) parsed.get("controls");
+    for (Map.Entry<String, Object> control : controls.entrySet()) {
+      if (!control.getKey().equals("$search") && !control.getKey().equals("$index")) {
+        throw badTarget(
+            action,
+            "A query target takes a filter, $search and $index only — \"" + control.getKey()
+                + "\" is not accepted");
+      }
+      if (!(control.getValue() instanceof String)) {
+        throw badTarget(
+            action,
+            control.getKey().equals("$search")
+                ? "$search must be a search term"
+                : "$index must be an index name");
+      }
     }
     Map<String, Object> filter = (Map<String, Object>) parsed.get("filter");
     check(
         new Request(
-            filter, Map.of(), List.of(), (Map<String, Set<String>>) parsed.get("insights")),
+            filter, controls, List.of(), (Map<String, Set<String>>) parsed.get("insights")),
         rules);
-    return filter;
+    Search search = table.search().of(filter, controls, rules);
+    // (without it the action would be for every row)
+    if (search.ignored()) {
+      throw badTarget(action, "$search is not available here");
+    }
+    return search;
+  }
+
+  private static RequestException badTarget(String action, String message) {
+    return RequestException.badTarget(action, "TARGET_INVALID", message, Map.of());
   }
 
   private void check(Request request, ReadRules rules) {
@@ -307,6 +346,7 @@ public final class TableReader {
     } else if (select instanceof Map<?, ?> flags) {
       flags.keySet().forEach(path -> gate.select((String) path, rules));
     }
+    table.search().check(request.controls, rules);
   }
 
   /** Refuses fields of related rows that do not exist or that the rules hide. */
@@ -356,22 +396,39 @@ public final class TableReader {
         : null;
   }
 
+  private Sql where(Search search, ReadRules rules) {
+    return search.within(source.where(search.filter(), rules));
+  }
+
+  /** {@code otherwise} is for rows that are not the best ones of a search first. */
+  private static Sql orderBy(Search search, Map<String, Object> controls, String otherwise) {
+    return search.match() == null
+            || controls.get("$sort") instanceof Map<?, ?> sort && !sort.isEmpty()
+        ? new Sql(otherwise, List.of())
+        : search.match().order();
+  }
+
   private List<Map<String, Object>> rows(
       List<AtColumn> columns,
+      Search search,
       Sql where,
-      String orderBy,
+      Sql orderBy,
       Long limit,
       Long skip,
+      Excerpt excerpt,
       List<Load> with,
       RowActions listed) {
     List<AtColumn> keys = RelationReader.keys(table, with);
     if (columns.isEmpty() && keys.isEmpty()) {
       throw RequestException.invalidQuery("$select", "it excludes every field");
     }
+    if (search.blank()) {
+      return List.of();
+    }
     if (listed != null) {
       keys = Stream.concat(listed.columns().stream(), keys.stream()).toList();
     }
-    RowSource.Found found = source.find(columns, keys, where, orderBy, limit, skip);
+    RowSource.Found found = source.find(columns, keys, where, orderBy, limit, skip, excerpt);
     relations.load(found, with);
     if (listed != null) {
       listed.addTo(found);

@@ -38,6 +38,7 @@ class TableReaderTest {
       Pattern.compile("PARTITION BY (\"[^\"]+\"(?:, \"[^\"]+\")*)");
   private static final Pattern COLUMNS =
       Pattern.compile("^((?:SELECT \\* FROM \\()?SELECT )(\"[^\"]+\"(?:, \"[^\"]+\")*)");
+  private static final Pattern MARK = Pattern.compile("\\$(\\d+)");
   private static final Pattern ANY =
       Pattern.compile("= ANY\\((?:\\?|(CAST)\\(\\? AS BIGINT\\[\\]\\))\\)");
 
@@ -137,7 +138,7 @@ class TableReaderTest {
     }
 
     private static boolean offset(Sql sql) {
-      return sql.text().endsWith(" OFFSET ?");
+      return sql.text().contains(" OFFSET ?");
     }
 
     @Override
@@ -222,11 +223,12 @@ class TableReaderTest {
           intended++;
           continue;
         }
-        // (rows nobody asked an order for come in any)
+        // (rows nobody asked an order for come in any; what an index finds is in order)
         boolean anyOrder =
             live != null
                 && (request.startsWith("query") || request.contains("$with"))
-                && !request.contains("$sort");
+                && !request.contains("$sort")
+                && (!request.contains("$search=") || table.search().indexes(ReadRules.ALL).isEmpty());
         String expected =
             sorted(answer.get(2) + " " + body, anyOrder)
                 + "\n  "
@@ -235,6 +237,7 @@ class TableReaderTest {
                     : sql(
                         tables,
                         name[0],
+                        request,
                         (List<?>) answer.get(5),
                         database.statements.size()));
         requests++;
@@ -258,15 +261,23 @@ class TableReaderTest {
   /**
    * The statements of the TypeScript server, with the marks of JDBC and all columns by name. It
    * counts the rows of every page, also of one that is not full and so tells their number, or that
-   * is refused.
+   * is refused; and it reads a row beside counting what a search finds.
    */
   private static String sql(
-      Map<String, AtTable> tables, String file, List<?> statements, int sent) {
+      Map<String, AtTable> tables, String file, String request, List<?> statements, int sent) {
     List<Object> out = new ArrayList<>();
     for (Object statement : statements) {
       List<?> parts = (List<?>) statement;
-      String text = ((String) parts.get(0)).replaceAll("\\$\\d+", "?");
-      if (sent == statements.size() - 1 && text.startsWith("SELECT COUNT(*)")) {
+      // (a parameter for each mark, in the order of the marks)
+      List<Object> params =
+          MARK.matcher((String) parts.get(0))
+              .results()
+              .map(m -> ((List<?>) parts.get(1)).get(Integer.parseInt(m.group(1)) - 1))
+              .map(Object.class::cast)
+              .toList();
+      String text = MARK.matcher((String) parts.get(0)).replaceAll("?");
+      if (sent == statements.size() - 1
+          && text.startsWith("SELECT COUNT(*)") != request.contains("$count")) {
         continue;
       }
       if (text.contains("SELECT * FROM \"") || text.contains("SELECT *, ")) {
@@ -279,11 +290,12 @@ class TableReaderTest {
                 (table == null ? tables.get(from.group(1)) : table).columns().values().stream()
                     .map(c -> Sql.quote(c.name()))
                     .toList());
+        text = text.replace("SELECT p.*, ", "SELECT p." + all.replace(", ", ", p.") + ", ");
         text =
             text.replace("SELECT * FROM \"", "SELECT " + all + " FROM \"")
                 .replace("SELECT *, ", "SELECT " + all + ", ");
       }
-      out.add(List.of(text, parts.get(1)));
+      out.add(List.of(text, params));
     }
     return AtJson.write(inOrder(out));
   }
@@ -326,12 +338,14 @@ class TableReaderTest {
 
   /**
    * Where this server answers otherwise and should: it names no distances to filter by, as it has none
-   * yet, and cannot read encrypted related rows.
+   * yet, and cannot read encrypted related rows. The other one looks for a search index only when it
+   * needs it, and then fails.
    */
   private static boolean differsOnPurpose(String expected, String got) {
     return expected.replace(", $geoWithin)", ")").equals(got)
             && expected.contains("$geoWithin")
-        || got.contains(" fields cannot be read yet");
+        || got.contains(" fields cannot be read yet")
+        || got.contains("\"path\":\"$index\"") && !expected.contains("\"path\":\"$index\"");
   }
 
   /** An answer with the keys of its objects in order: the order means nothing to a client. */

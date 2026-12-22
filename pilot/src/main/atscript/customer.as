@@ -1,13 +1,16 @@
 @meta.label 'Customers'
 @db.table 'customers'
 @db.depth.limit 1
+@db.index.fulltext.language 'none'
 export interface Customer {
     @meta.id
+    @db.index.fulltext 'people'
     @db.default.increment
     @meta.label 'No.'
     id: number.int
 
     @meta.label 'Name'
+    @db.index.fulltext 'people', 3
     name: string.required
 
     @meta.label 'Email'
@@ -23,6 +26,7 @@ export interface Customer {
 
     address: {
         @meta.label 'City'
+        @db.index.fulltext 'people'
         city: string
         @meta.label 'Country'
         country: string
