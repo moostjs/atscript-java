@@ -24,6 +24,7 @@ import java.util.Map;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.function.Supplier;
+import java.util.regex.MatchResult;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
@@ -117,7 +118,11 @@ class TableReaderTest {
       List<Object[]> out = new ArrayList<>();
       for (Object row : rows.subList(0, (int) Math.min(rows.size(), ((Number) sql.params().get(last)).longValue()))) {
         Object[] cells = columns.stream().map(c -> object(row).get(c.name())).toArray();
-        cells[cells.length - 1] = List.of(0L, 1234.5678, 1000000L).get(out.size());
+        cells[cells.length - 1] =
+            (sql.text().contains("::vector")
+                    ? List.of(0L, 0.1234567890123456, 1.7)
+                    : List.of(0L, 1234.5678, 1000000L))
+                .get(out.size());
         out.add(cells);
       }
       return out;
@@ -253,7 +258,12 @@ class TableReaderTest {
       database.file = name[0];
       AtTable table = AtTable.of(graph.type(name[0], name[1]));
       tables.put(name[0] + table.quoted(), table);
-      TableReader reader = new TableReader(table, live == null ? database : live);
+      TableReader reader =
+          new TableReader(
+              table,
+              live == null ? database : live,
+              List.of(),
+              () -> (text, at, index) -> new double[] {text.length(), text.charAt(0) / 10.0, -0.5});
       for (Object raw : (List<?>) object(entry.getValue()).get("answers")) {
         List<?> answer = (List<?>) raw;
         String request = (String) answer.get(0);
@@ -323,6 +333,7 @@ class TableReaderTest {
       String text = MARK.matcher((String) parts.get(0)).replaceAll("?");
       // (the name of the table does as well as another one for it)
       text = text.contains("__atscript_distance") ? byTable(text) : text;
+      text = VECTOR.matcher(text).replaceAll(m -> Matcher.quoteReplacement(vector(tables, file, m)));
       if (sent == statements.size() - 1
           && text.startsWith("SELECT COUNT(*)") != request.contains("$count")) {
         continue;
@@ -347,7 +358,34 @@ class TableReaderTest {
     return AtJson.write(inOrder(out));
   }
 
+  private static final Pattern VECTOR =
+      Pattern.compile("\\(\"([^\"]+)\" (<\\S>) \\?::vector\\)(.*? FROM )(\\S+)");
+
+  /** (the other server takes the name of the field for the name of its column) */
+  private static String vector(Map<String, AtTable> tables, String file, MatchResult found) {
+    AtColumn column = tables.get(file + found.group(4)).columns().get(found.group(1));
+    return "(" + Sql.quote(column.name()) + " " + found.group(2) + " ?::vector)" + found.group(3)
+        + found.group(4);
+  }
+
+  private static final Pattern MEANING =
+      Pattern.compile(
+          "^SELECT (.*?) FROM \\(SELECT \\* FROM \\(SELECT (?:\"t\"\\.\\*, )?(.*)\\) AS \"_d\" WHERE"
+              + " \"__atscript_distance\" IS NOT NULL\\) AS \"_v\"( WHERE .*? <= \\?)?(.*)$");
+
   private static String byTable(String text) {
+    Matcher meaning = MEANING.matcher(text);
+    if (meaning.find()) {
+      // (one query around the rows does as well as two)
+      String names = meaning.group(1);
+      boolean count = names.startsWith("COUNT");
+      String shown = names.equals("*") ? "\"t\".*, " : count ? "" : names.replace("\"_v\".\"__atscript_distance\"", "");
+      text =
+          "SELECT " + (count ? names : "*") + " FROM (SELECT " + shown.replace("\"_v\".", "")
+              + meaning.group(2) + ") AS \"_v\" WHERE \"__atscript_distance\" IS NOT NULL"
+              + (meaning.group(3) == null ? "" : " AND " + meaning.group(3).substring(7))
+              + meaning.group(4);
+    }
     Matcher alias = Pattern.compile("FROM (\\S+) AS \"t\"").matcher(text);
     assertTrue(alias.find());
     return text.replace("= \"t\".", "= " + alias.group(1) + ".")
@@ -392,11 +430,15 @@ class TableReaderTest {
   }
 
   /**
-   * Where this server answers otherwise and should: it cannot read encrypted related rows yet. The
-   * other one looks for a search index only when it needs it, and then fails.
+   * Where this server answers otherwise and should: it cannot read rows with fields the host computes
+   * yet. The other one looks for an index only when it needs it: not for a term of no words, and not
+   * before it has found something else to refuse. And
+   * it fails when a table has no vectors to search, or has them in a column named otherwise.
    */
   private static boolean differsOnPurpose(String expected, String got) {
     return got.contains(" fields cannot be read yet")
+        || got.contains("\"path\":\"$vector\"") && expected.matches("(?s)200 (\\[\\]|0)|[45]00.*")
+        || expected.startsWith("500") && expected.contains("column \\\"about\\\" does not exist")
         || got.contains("\"path\":\"$index\"") && !expected.contains("\"path\":\"$index\"");
   }
 

@@ -281,11 +281,6 @@ class TableActionsTest {
           assertTrue(got.contains("\"path\":\"street\""), got);
           continue;
         }
-        // (the other server looks for the index only when it needs it, and then fails)
-        if (got.contains("\"path\":\"$index\"")) {
-          assertTrue(expected.startsWith("500"), expected);
-          continue;
-        }
         // (every column there is)
         if (asked.contains("[*]")) {
           did = asked;

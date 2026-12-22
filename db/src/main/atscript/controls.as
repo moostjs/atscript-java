@@ -12,6 +12,8 @@ export interface QueryControls {
     $search?: string
     $index?: string
     $fuzzy?: string
+    $vector?: string
+    $threshold?: string
     $rank?: boolean
     $snippet?: string
     $with?: Relation[]
@@ -29,6 +31,8 @@ export interface PagesControls {
     $search?: string
     $index?: string
     $fuzzy?: string
+    $vector?: string
+    $threshold?: string
     $rank?: boolean
     $snippet?: string
     $with?: Relation[]

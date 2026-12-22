@@ -24,15 +24,9 @@ final class GeoSearch {
    * @param most null for any distance
    * @param least null for none
    */
-  record Near(AtColumn column, Point point, Double most, Double least) {
-    private static final String DISTANCE = Sql.quote("__atscript_distance");
-
-    /** The distance as a column of the answer. */
-    static final AtColumn COLUMN =
-        AtColumn.computed("__atscript_distance", "number", ValueKinds.computed("number"));
-
-    /** {@code columns} of the rows of {@code from} that are near enough, with their distance. */
-    Sql select(String columns, Sql from) {
+  record Near(AtColumn column, Point point, Double most, Double least) implements Ranking {
+    @Override
+    public Sql select(String columns, Sql from) {
       String name = Sql.quote(column.name());
       Sql rows =
           new Sql("ST_Distance(" + name + ", " + Point.SQL + ") AS " + DISTANCE, point.params());
@@ -54,8 +48,9 @@ final class GeoSearch {
       return new Sql(text, params);
     }
 
-    static String order() {
-      return " ORDER BY " + DISTANCE + " ASC";
+    @Override
+    public void tell(Map<String, Object> row, Object distance) {
+      row.put("$distance", distance);
     }
   }
 

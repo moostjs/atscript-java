@@ -84,6 +84,11 @@ final class TextSearch {
     return indexes.stream().filter(index -> index.visible(table, rules)).toList();
   }
 
+  /** Whether any search finds something for these rules. */
+  boolean usable(ReadRules rules) {
+    return available(rules) || !indexes(rules).isEmpty();
+  }
+
   /** The controls of a search no request can use. */
   Set<String> without(ReadRules rules) {
     Set<String> out = new HashSet<>();
@@ -114,6 +119,11 @@ final class TextSearch {
         .orElse(null);
   }
 
+  /** The term to look for, or null: also when it is one to find the meaning of. */
+  private static String term(Map<String, Object> controls) {
+    return controls.containsKey("$vector") ? null : text(controls, "$search");
+  }
+
   private static String text(Map<String, Object> controls, String name) {
     return controls.get(name) instanceof String text && !text.isEmpty() ? text : null;
   }
@@ -128,7 +138,7 @@ final class TextSearch {
       table.gate().select(field, rules);
       table.gate().excerpt(field);
     }
-    if (text(controls, "$search") == null || indexes.isEmpty()) {
+    if (term(controls) == null || indexes.isEmpty()) {
       return;
     }
     String name = text(controls, "$index");
@@ -142,7 +152,7 @@ final class TextSearch {
 
   /** The search of checked controls. */
   Search of(Map<String, Object> filter, Map<String, Object> controls, ReadRules rules) {
-    String term = text(controls, "$search");
+    String term = term(controls);
     if (term == null) {
       return new Search(filter, null, null, false, false);
     }
@@ -204,7 +214,7 @@ final class TextSearch {
     if (table.gate().holdsSecret(Snippet.parse(raw).field())) {
       throw RequestException.unknownField(Snippet.parse(raw).field());
     }
-    if (text(controls, "$search") != null && indexes.isEmpty()) {
+    if (term(controls) != null && indexes.isEmpty()) {
       throw RequestException.unsupported(
           "$snippet",
           "$snippet needs the database's text search — this $search is not served by a search index");

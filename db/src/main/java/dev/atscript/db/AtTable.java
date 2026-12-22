@@ -66,6 +66,7 @@ public final class AtTable {
   private final WriteLayout writes;
   private final TextSearch search;
   private final GeoSearch geo;
+  private final VectorSearch vectors;
   private final boolean sealed;
   private final Map<String, List<AtColumn>> below = new HashMap<>();
 
@@ -132,6 +133,7 @@ public final class AtTable {
     this.inside = Set.copyOf(strings(layout.getOrDefault("inside", List.of())));
     this.search = new TextSearch(this, list("search"), list("searchable"));
     this.geo = new GeoSearch(this, list("geo"));
+    this.vectors = new VectorSearch(this, list("vectors"));
     this.sealed = columns.values().stream().anyMatch(AtColumn::encrypted);
   }
 
@@ -223,6 +225,11 @@ public final class AtTable {
   /** What finds rows by their distance. */
   GeoSearch geo() {
     return geo;
+  }
+
+  /** What finds rows by their meaning. */
+  VectorSearch vectors() {
+    return vectors;
   }
 
   /** Whether it has {@code @db.encrypted} fields. */

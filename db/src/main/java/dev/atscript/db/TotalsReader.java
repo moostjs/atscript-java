@@ -145,6 +145,10 @@ final class TotalsReader {
       throw RequestException.invalidQuery(
           "$with", "Cannot combine $with and $groupBy in the same query");
     }
+    if (controls.containsKey("$vector")) {
+      throw RequestException.invalidQuery(
+          "$vector", "Cannot combine $vector and $groupBy in the same query");
+    }
     Map<String, Object> resolved = resolve(controls);
     for (String control : controls.keySet()) {
       if (!CONTROLS.contains(control)) {

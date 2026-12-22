@@ -6,7 +6,7 @@
   "license": "MIT",
   "type": "module",
   "dependencies": {
-    "@atscript/core": "0.2.48",
-    "@atscript/typescript": "0.2.48"
+    "@atscript/core": "0.2.49",
+    "@atscript/typescript": "0.2.49"
   }
 }

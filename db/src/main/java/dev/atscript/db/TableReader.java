@@ -18,6 +18,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.function.LongSupplier;
+import java.util.function.Supplier;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
@@ -49,6 +50,7 @@ public final class TableReader {
   private final RelationReader relations;
   private final TotalsReader totals;
   private final TableActions actions;
+  private final Supplier<Embedding> embedding;
 
   /**
    * @throws IllegalArgumentException for a table with fields this version cannot read
@@ -64,6 +66,16 @@ public final class TableReader {
    *     that do not fit it or each other
    */
   public TableReader(AtTable table, Database database, List<TableAction> actions) {
+    this(table, database, actions, () -> null);
+  }
+
+  /** {@code embedding} gives what searches by meaning need, or null for none. */
+  public TableReader(
+      AtTable table,
+      Database database,
+      List<TableAction> actions,
+      Supplier<Embedding> embedding) {
+    this.embedding = embedding;
     String problem = RowSource.problem(table, database);
     if (problem != null) {
       throw new IllegalArgumentException(problem);
@@ -122,7 +134,11 @@ public final class TableReader {
     TextSearch search = table.search();
     search.checkExcerpt(controls);
     Search found = search.of(request.filter, controls, rules);
-    if (Boolean.TRUE.equals(controls.get("$count"))) {
+    boolean count = Boolean.TRUE.equals(controls.get("$count"));
+    if (VectorSearch.asked(controls)) {
+      return nearest(request, found, rules, actionRules, count);
+    }
+    if (count) {
       source.selection.columns(controls.get("$select"), rules);
       row(controls, "$limit");
       row(controls, "$skip");
@@ -149,6 +165,34 @@ public final class TableReader {
         listed(request, rules, actionRules));
   }
 
+  /** The rows nearest in meaning, or their number. */
+  private Object nearest(
+      Request request, Search none, ReadRules rules, ActionRules actionRules, boolean count) {
+    Map<String, Object> controls = request.controls;
+    List<AtColumn> columns = source.selection.columns(controls.get("$select"), rules);
+    Long limit = controls.get("$limit") == null ? Long.valueOf(DEFAULT_LIMIT) : row(controls, "$limit");
+    if (limit == 0) {
+      return count ? (Object) 0L : List.of();
+    }
+    Long skip = row(controls, "$skip");
+    table.search().excerpt(none, controls);
+    source.gate.values(request.filter);
+    Ranking near = table.vectors().of(controls, embedding.get());
+    Sql where = source.where(request.filter, rules);
+    return count
+        ? (Object) source.count(where, near)
+        : loaded(
+            columns,
+            relations.plan(table, request.with, rules),
+            listed(request, rules, actionRules),
+            keys -> source.near(columns, keys, where, near, limit, started(skip)));
+  }
+
+  /** (nothing left out is not worth telling the database) */
+  private static Long started(Long skip) {
+    return skip == null || skip == 0 ? null : skip;
+  }
+
   /**
    * {@code GET /pages}: {@code {data, page, itemsPerPage, pages, count}}. Without a {@code $sort} the
    * rows come in the order of the primary key.
@@ -173,6 +217,18 @@ public final class TableReader {
     long limit = safe("$limit", size);
     long skip = safe("$skip", (page - 1) * size);
     Excerpt excerpt = search.excerpt(found, controls);
+    if (VectorSearch.asked(controls)) {
+      source.gate.values(request.filter);
+      Ranking near = table.vectors().of(controls, embedding.get());
+      Sql around = source.where(request.filter, rules);
+      List<Map<String, Object>> data =
+          loaded(
+              columns,
+              relations.plan(table, request.with, rules),
+              listed(request, rules, actionRules),
+              keys -> source.near(columns, keys, around, near, limit, started(skip)));
+      return page(data, page, limit, skip, () -> source.count(around, near));
+    }
     source.gate.values(request.filter);
     Sql where = where(found, rules);
     List<Map<String, Object>> data =
@@ -407,6 +463,7 @@ public final class TableReader {
       flags.keySet().forEach(path -> gate.select((String) path, rules));
     }
     table.search().check(request.controls, rules);
+    table.vectors().check(request.controls, rules);
   }
 
   /** A count of rows a control gives, or null. */

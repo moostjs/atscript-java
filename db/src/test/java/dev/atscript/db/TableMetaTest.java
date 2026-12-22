@@ -42,10 +42,11 @@ class TableMetaTest {
               ReadRules.ALL,
               Set.of(),
               List.of(),
-              paths::get);
+              paths::get,
+              true);
       reduce(expected);
       for (String key : List.of("primaryKeys", "preferredId", "relations", "fields", "type", "crud",
-          "versionColumn", "nullsPlacement", "actions", "searchable", "geoSearchable", "searchIndexes", "bucketUnits",
+          "versionColumn", "nullsPlacement", "actions", "searchable", "vectorSearchable", "geoSearchable", "searchIndexes", "bucketUnits",
           "aggregateFns", "aggregateExpressions", "conditionalAggregates", "distinctFieldLists",
           "nestedAggregates")) {
         String want = Values.canonical(expected.get(key));
@@ -70,7 +71,6 @@ class TableMetaTest {
       Map<String, Object> field = object(raw);
       field.keySet().removeAll(LATER_FIELD_FLAGS);
     }
-    list(meta.get("searchIndexes")).removeIf(index -> "vector".equals(object(index).get("type")));
     Map<String, Object> crud = object(meta.get("crud"));
     crud.keySet().retainAll(Set.of("query", "pages", "one", "geo"));
     list(crud.get("query")).retainAll(TableMeta.QUERY_CONTROLS);

@@ -156,6 +156,8 @@ export interface TTableLayout {
   /** Not for views. */
   writes?: TWriteLayout
   search?: TSearchIndexLayout[]
+  /** `@db.search.vector`: the first one serves a search that names none. */
+  vectors?: Array<{ name: string; path: string; description: string; similarity?: string; threshold?: number }>
   /** `@db.index.geo`: the first one serves a search that names none. */
   geo?: Array<{ name: string; path: string }>
   /** `@db.column.searchable`: what a search looks through where there is no index for it. */
@@ -286,6 +288,15 @@ function layoutOf(
   const stored = new Set(columns.map(column => column.path))
   const search = searchIndexes(table, db)
   const searchable = searchableFields(table, columns, db)
+  const vectors = table.dbAdapter
+    .getSearchIndexes()
+    .filter((info: any) => info.type === 'vector')
+    .map(({ name, description, fields: [path] }: any) => {
+      const { metadata } = table.flatMap.get(path)
+      const { similarity } = metadata.get('db.search.vector')
+      const threshold = metadata.get('db.search.vector.threshold')
+      return { name, path, description, ...(similarity ? { similarity } : {}), ...(threshold === undefined ? {} : { threshold }) }
+    })
   const geo = [...table.indexes.values()]
     .filter(index => index.type === 'geo')
     .map(index => ({ name: index.name, path: columns.find(({ column }) => column === index.fields[0].name)!.path }))
@@ -318,6 +329,7 @@ function layoutOf(
     ...(search.length > 0 ? { search } : {}),
     ...(searchable.length > 0 ? { searchable } : {}),
     ...(geo.length > 0 ? { geo } : {}),
+    ...(vectors.length > 0 ? { vectors } : {}),
     served: db.serializeMetaType(type),
   }
 }

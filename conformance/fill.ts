@@ -116,6 +116,9 @@ const MAKE: Record<string, (i: number) => Record<string, unknown>> = {
     name: pick(TEXTS), pin: maybe(`pin ${pick(TEXTS)}`), limit: pick(NUMBERS), sum: maybe(pick(['0', '12.50'])), count: maybe(pick(['5', '9223372036854775807'])), open: maybe(next() < 0.5), mail: maybe(' Ann@Example.com '),
     card: maybe({ number: pick(TEXTS), until: maybe('2030'), limits: [1.5, i] }), codes: TEXTS.slice(0, i % 4), contact: { phone: maybe('+31 20'), city: maybe(pick(TEXTS)) }, notes: maybe({ text: 'x' }), secret: maybe('hidden'), partOf: i === 0 ? undefined : maybe(1 + (i % Math.min(i, 6))),
   }),
+  Memo: i => ({
+    text: words(5), meaning: [pick([0, 1, -1, 0.5]), i / 60, 1], mood: maybe([i / 10, pick([1, 2]), -0.5]), topic: maybe([1, 0, i / 7]), about: maybe([i / 9, 1, 1]), stars: maybe(i % 5), replyTo: i === 0 ? undefined : maybe(1 + (i % Math.min(i, 6))),
+  }),
   Sale: i => ({
     region: pick(['n', 'N', 's', 'é']), channel: maybe(pick(['web', 'shop'])), currency: pick(['EUR', 'USD']),
     // (around the ends of days, weeks, years and summer time)
@@ -288,7 +291,7 @@ export const liveWrites: Record<string, Array<[string, string, unknown?]>> = {
 export async function fill(driver: PgDriver, space: any, models: TLoadedModels): Promise<void> {
   const all = new Map([...models.values()].flatMap(types => [...types]))
   const types = Object.keys(MAKE).map(name => [name, all.get(name)!] as const)
-  await driver.exec('DROP TABLE IF EXISTS customers, coupons, tasks, teams, authors, tags, book_tags, shelves, copies, marks, clients, people, projects, memberships, stages, checks, remarks, reviews, articles, writers, badges, sales, places, vaults, __atscript_control, __atscript_counters CASCADE')
+  await driver.exec('DROP TABLE IF EXISTS customers, coupons, tasks, teams, authors, tags, book_tags, shelves, copies, marks, clients, people, projects, memberships, stages, checks, remarks, reviews, articles, writers, badges, sales, places, vaults, memos, __atscript_control, __atscript_counters CASCADE')
   await driver.exec('DROP SCHEMA IF EXISTS warehouse CASCADE; CREATE SCHEMA warehouse')
   await driver.exec('DROP SCHEMA IF EXISTS library CASCADE; CREATE SCHEMA library')
   await syncSchema(space, types.map(([, type]) => type))

@@ -16,11 +16,11 @@ public final class TableMeta {
   static final List<String> QUERY_CONTROLS =
       List.of(
           "filter", "insights", "skip", "limit", "count", "sort", "nulls", "select", "search",
-          "index", "fuzzy", "rank", "snippet", "with", "actions", "groupBy", "rowOrder", "from");
+          "index", "fuzzy", "vector", "threshold", "rank", "snippet", "with", "actions", "groupBy", "rowOrder", "from");
   static final List<String> PAGES_CONTROLS =
       List.of(
-          "filter", "page", "size", "sort", "nulls", "select", "search", "index", "fuzzy", "rank",
-          "snippet", "with", "actions");
+          "filter", "page", "size", "sort", "nulls", "select", "search", "index", "fuzzy",
+          "vector", "threshold", "rank", "snippet", "with", "actions");
   static final List<String> GEO_CONTROLS =
       List.of(
           "filter", "insights", "center", "maxDistance", "minDistance", "index", "select", "skip",
@@ -59,12 +59,29 @@ public final class TableMeta {
       Set<WriteAction> writes,
       List<Map<String, Object>> actions,
       UnaryOperator<String> paths) {
+    return of(table, httpPath, rules, writes, actions, paths, false);
+  }
+
+  /** {@code vectors}: whether there is an {@link Embedding} for searches by meaning. */
+  public static Map<String, Object> of(
+      AtTable table,
+      String httpPath,
+      ReadRules rules,
+      Set<WriteAction> writes,
+      List<Map<String, Object>> actions,
+      UnaryOperator<String> paths,
+      boolean vectors) {
     Map<String, Object> out = new LinkedHashMap<>();
     TextSearch search = table.search();
     out.put("searchable", search.available(rules));
-    out.put("vectorSearchable", false);
+    out.put("vectorSearchable", vectors && table.vectors().available(rules));
     out.put("geoSearchable", table.geo().available(rules));
-    out.put("searchIndexes", search.indexes(rules).stream().map(TableMeta::index).toList());
+    List<Map<String, Object>> indexes = new ArrayList<>();
+    search.indexes(rules).forEach(index -> indexes.add(index(index)));
+    if (vectors) {
+      indexes.addAll(table.vectors().meta(rules));
+    }
+    out.put("searchIndexes", indexes);
     out.put("primaryKeys", table.primaryKey());
     out.put("preferredId", table.preferredId());
     out.put("relations", relations(table, rules));
@@ -73,6 +90,14 @@ public final class TableMeta {
     out.put("actions", actions);
     Map<String, Object> crud = new LinkedHashMap<>();
     Set<String> without = search.without(rules);
+    if (vectors && table.vectors().any(rules)) {
+      without.remove("search");
+    } else if (!vectors || table.vectors().exists()) {
+      without.addAll(Set.of("vector", "threshold"));
+      if (vectors && !search.usable(rules)) {
+        without.add("search");
+      }
+    }
     crud.put("query", QUERY_CONTROLS.stream().filter(name -> !without.contains(name)).toList());
     crud.put("pages", PAGES_CONTROLS.stream().filter(name -> !without.contains(name)).toList());
     crud.put("one", ONE_CONTROLS);

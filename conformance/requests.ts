@@ -131,6 +131,30 @@ export function searchRequests(layout: TTableLayout): string[] {
   return [...new Set(out)]
 }
 
+/** What an embedding model makes of a text, here and in Java. */
+export const vectorOf = (text: string): number[] => [text.length, text.charCodeAt(0) / 10, -0.5]
+
+/** Searches for the meaning of a term. */
+export function vectorRequests(layout: TTableLayout): string[] {
+  const names = ['', 'nope', ...(layout.vectors ?? []).map(({ name }) => name)]
+  const out = names.flatMap(name => [`query?$search=dry&$vector=${name}`, `pages?$search=dry&$vector=${name}`])
+  if (!layout.vectors) return out
+  const paths = layout.columns.map(column => column.path)
+  const [first, last] = [paths[0]!, paths.at(-1)!]
+  const controls = [
+    '$threshold=0.5', '$threshold=0', '$threshold=', '$threshold=x', '$threshold=-1', '$threshold=1e400', '$threshold=2', '$threshold= 0x1 ', '$rank=false', '$rank=true', '$rank=x', '$fuzzy=1', '$index=words', '$index=nope', `$snippet=text`, '$snippet=nope', `$sort=${last}`, `$sort=nope`,
+    `$select=${first}`, `$select=-${last}`, '$select=nope', `$select=${paths.map(path => `-${path}`).join(',')}`, `$select=meaning,${first}`, `${first}!=null`, `${first}=x`, 'nope=1', 'nope=1&$rank=false', '$actions', '$with=first', 'first=$some(id=1)', 'first=$none(id=1^stars>3)', '$groupBy=text', '$select=count(*)', '$groupBy=text&$vector=nope',
+  ]
+  for (const name of names) {
+    for (const more of controls) out.push(`query?$search=dry&$vector=${name}&${more}`, `pages?$search=dry&$vector=${name}&${more}`)
+    for (const more of ['$limit=2', '$limit=0', '$limit=x', '$limit=2&$skip=1', '$skip=0', '$skip=3', '$count', '$count&$limit=0', '$count&$limit=2', '$count&$threshold=0.9', '$count&$threshold=x', '$count&$select=nope']) out.push(`query?$search=dry&$vector=${name}&${more}`)
+    for (const more of ['$page=2&$size=1', '$size=2', '$size=3', '$page=0', '$page=x', '$size=99999999999999999999']) out.push(`pages?$search=dry&$vector=${name}&${more}`)
+    out.push(`query?$vector=${name}`, `query?$vector=${name}&$search=`, `query?$vector=${name}&$search=%20`, `query?$vector=${name}&$search=12`, `query?$vector=${name}&$threshold=x`, `query?$vector=${name}&$search=&$snippet=text`, `one/1?$vector=${name}`)
+  }
+  out.push('query?$vector&$search=x', 'query?$search=x&$threshold=x', 'query?$search=x&$vector=1', 'query?$search=x&$vector=a&$vector=b', 'pages?$vector&$count')
+  return [...new Set(out)]
+}
+
 /** Searches around a point. */
 export function geoRequests(layout: TTableLayout): string[] {
   const out = ['geo', 'geo?$center=4.9,52.4']

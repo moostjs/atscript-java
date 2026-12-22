@@ -21,7 +21,7 @@ import { dumpGraph, loadModels } from '../packages/java/src/graph.ts'
 import type { TTableLayout } from '../packages/java/src/tables.ts'
 import { aggregateRequests } from './aggregate-requests.ts'
 import { fill, liveRequests } from './fill.ts'
-import { geoRequests, relationRequests, requestsOf, rowsOf, searchRequests } from './requests.ts'
+import { geoRequests, relationRequests, requestsOf, rowsOf, searchRequests, vectorOf, vectorRequests } from './requests.ts'
 import { openTables } from './space.ts'
 
 const here = import.meta.dirname
@@ -48,6 +48,7 @@ let statements: Array<{ sql: string; params: unknown[] }> = []
 let rows: Array<Record<string, unknown>> = []
 /** What a page that is not full says of the number of rows. */
 let counted: number | undefined
+let counting = false
 /** The prepared rows of each table, by its name in SQL, also after its file: test files share names. */
 const prepared = new Map<string, Array<Record<string, unknown>>>()
 let asked = ''
@@ -59,12 +60,16 @@ const all = async (sql: string, params: unknown[] = []) => {
   statements.push({ sql, params: [...params] })
   if (totals) return (totals = totalsOf(sql)).map(row => ({ ...row }))
   if (sql.includes('__atscript_distance')) {
-    if (sql.startsWith('SELECT COUNT(*)')) return [{ cnt: counted ?? 57 }]
+    // (this server reads rows with every count, the other one only for a page)
+    if (sql.startsWith('SELECT COUNT(*)')) return [{ cnt: counting ? 57 : (counted ?? 57) }]
     const [, limit, offset] = /LIMIT \$(\d+)(?: OFFSET \$(\d+))?$/.exec(sql)!.map(at => params[Number(at) - 1] as number)
     const page = rows.slice(0, limit)
     counted = page.length < limit! ? (offset ?? 0) + page.length : undefined
-    const names = /^SELECT \* FROM \(SELECT (.*?), ST_Distance/.exec(sql)![1]!.replaceAll('"t".', '')
-    return cells(page, names).map((row, i) => ({ ...row, __atscript_distance: [0, 1234.5678, 1e6][i] }))
+    const meaning = sql.includes('::vector')
+    const names = meaning
+      ? /^SELECT (.*?) FROM /.exec(sql)![1]!.replace(', "_v"."__atscript_distance"', '').replaceAll('"_v".', '')
+      : /^SELECT \* FROM \(SELECT (.*?), ST_Distance/.exec(sql)![1]!.replaceAll('"t".', '')
+    return cells(page, names).map((row, i) => ({ ...row, __atscript_distance: (meaning ? [0, 0.1234567890123456, 1.7] : [0, 1234.5678, 1e6])[i] }))
   }
   // (only what is asked of the table itself has a limit for all its rows)
   if (!/ LIMIT \$\d+/.test(sql) && !sql.startsWith('SELECT COUNT(*)')) return related(sql, params)
@@ -102,7 +107,7 @@ const totalsOf = (sql: string) => {
     Object.fromEntries(
       names.map(text => {
         const [, call, name] = /^(?:(.*) AS )?"([^"]+)"$/s.exec(text)!
-        if (call?.startsWith('BOOL_')) return [name!, [true, false, null][i]]
+        if (call?.startsWith('BOOL_') || (!call && new RegExp(`BOOL_(AND|OR)\\([^()]*\\) AS "${name}"`).test(sql))) return [name!, [true, false, null][i]]
         const column = /^(?:MIN|MAX)\("([^"]+)"\)/.exec(call ?? '')?.[1]
         if (!call || column) return [name!, row[column ?? name!] === undefined ? [5, '6.5', null][i] : row[column ?? name!]]
         if (/^(CASE|to_char)/.test(call)) return [name!, [`2024-01-0${i + 1}`, null, '2023-12-31'][i]]
@@ -140,7 +145,7 @@ const related = (sql: string, params: unknown[]) => {
   })
   return cells(kept, names!)
 }
-const recorder = { all, get: async (sql: string, params?: unknown[]) => (await all(sql, params))[0] ?? null }
+const recorder = { all, get: async (sql: string, params?: unknown[]) => (await all(sql, params))[0] ?? null, exec: async () => {} }
 const driver = args.database ? new PgDriver(args.database) : recorder
 const { models, space, runtime, refused } = await openTables(args.root, driver)
 // (before any controller is there: they write their paths into the models)
@@ -154,6 +159,9 @@ for (const [file, types] of models) {
     const Controller = class extends AsDbReadableController<any> {
       // (required by views with fields the host computes; `/meta` never calls it)
       computeHost() {}
+      override async computeEmbedding(text: string) {
+        return vectorOf(text)
+      }
     }
     Inherit()(Controller)
     ReadableController(space.get(type), mount)(Controller as never)
@@ -201,12 +209,14 @@ for (const [name, mount] of paths) {
     ...requestsOf(layout, Number(args.wide)),
     ...searchRequests(layout),
     ...geoRequests(layout),
+    ...vectorRequests(layout),
     ...relationRequests(layout, graph.tables, Number(args.wide)),
     ...(args.database ? liveRequests[name] ?? [] : []),
   ]
   for (const request of all) {
     statements = []
     counted = undefined
+    counting = request.includes('$count')
     // (every third request finds nothing)
     rows = !args.database && request.length % 3 === 0 && request.startsWith('one') ? [] : own
     const response = await http.request(`/${mount}/${request}`)

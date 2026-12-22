@@ -7,6 +7,7 @@ import dev.atscript.db.ActionRules;
 import dev.atscript.db.ActionRun;
 import dev.atscript.db.AtTable;
 import dev.atscript.db.Database;
+import dev.atscript.db.Embedding;
 import dev.atscript.db.ReadRules;
 import dev.atscript.db.TableMeta;
 import dev.atscript.db.TableReader;
@@ -48,6 +49,7 @@ public abstract class AtReadOnlyTableController<T extends AtModel> {
 
   private final Map<String, Served> forms = new ConcurrentHashMap<>();
   private TablePaths paths;
+  private Embedding embedding;
 
   /** Marks the method that describes a table. */
   @Target(ElementType.METHOD)
@@ -58,7 +60,8 @@ public abstract class AtReadOnlyTableController<T extends AtModel> {
   @SuppressWarnings("this-escape")
   protected AtReadOnlyTableController(AtType<T> type, Database database) {
     this.reader =
-        new TableReader(AtTable.of(type.node()), database, ControllerActions.of(this));
+        new TableReader(
+            AtTable.of(type.node()), database, ControllerActions.of(this), this::embedding);
   }
 
   /** What the current request may see. Override it to decide from the signed-in user. */
@@ -69,6 +72,19 @@ public abstract class AtReadOnlyTableController<T extends AtModel> {
   /** Which actions the current request may run. Override it to decide from the signed-in user. */
   protected ActionRules actionRules() {
     return ActionRules.ALL;
+  }
+
+  /**
+   * What makes a vector of a search term, by default the bean there is; null for none. Override it for
+   * a table with another model.
+   */
+  protected Embedding embedding() {
+    return embedding;
+  }
+
+  @Autowired(required = false)
+  void embed(Embedding embedding) {
+    this.embedding = embedding;
   }
 
   @Autowired(required = false)
@@ -158,7 +174,8 @@ public abstract class AtReadOnlyTableController<T extends AtModel> {
                 rules,
                 writable(),
                 reader.actions().meta(path, actionRules),
-                this::pathOf)));
+                this::pathOf,
+                embedding() != null)));
   }
 
   @GetMapping("/query")
