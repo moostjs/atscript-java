@@ -1,3 +1,6 @@
+// (one version of the Spring Boot plugin for every module)
+plugins { id("org.springframework.boot") version "4.2.1" apply false }
+
 // Shared settings of every Java module: Java 17 bytecode, JUnit, UTF-8.
 subprojects {
   group = "dev.atscript"

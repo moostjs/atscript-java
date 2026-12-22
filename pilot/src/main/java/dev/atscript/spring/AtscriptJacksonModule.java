@@ -5,6 +5,8 @@ import dev.atscript.AtNode;
 import dev.atscript.AtSerializer;
 import dev.atscript.AtType;
 import dev.atscript.SerializeOptions;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import tools.jackson.core.JsonGenerator;
 import tools.jackson.core.JsonParser;
 import tools.jackson.databind.BeanDescription;
@@ -43,13 +45,18 @@ public final class AtscriptJacksonModule extends SimpleModule {
   }
 
   private static final class TypeSerializer extends StdSerializer<AtNode> {
+    /** Types never change, and there are as many as the models have. */
+    private final transient Map<AtNode, String> written = new ConcurrentHashMap<>();
+
     TypeSerializer() {
       super(AtNode.class);
     }
 
     @Override
     public void serialize(AtNode value, JsonGenerator out, SerializationContext context) {
-      out.writeRawValue(AtSerializer.toJson(value, SerializeOptions.DEFAULT.refDepth(0.5)));
+      out.writeRawValue(
+          written.computeIfAbsent(
+              value, type -> AtSerializer.toJson(type, SerializeOptions.DEFAULT.refDepth(0.5))));
     }
   }
 

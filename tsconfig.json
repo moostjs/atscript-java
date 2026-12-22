@@ -10,5 +10,5 @@
     "allowImportingTsExtensions": true,
     "types": ["node"]
   },
-  "include": ["packages/*/src/**/*.ts", "conformance/*.ts"]
+  "include": ["packages/*/src/**/*.ts", "conformance/*.ts", "benchmarks/*.ts"]
 }

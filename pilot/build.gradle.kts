@@ -1,7 +1,7 @@
 // The app the Spring integration is developed in: `dev.atscript.spring` becomes the starter.
 plugins {
   java
-  id("org.springframework.boot") version "4.2.1"
+  id("org.springframework.boot")
 }
 
 val generated = layout.buildDirectory.dir("generated/atscript")
