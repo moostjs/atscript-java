@@ -109,6 +109,8 @@ const MAKE: Record<string, (i: number) => Record<string, unknown>> = {
 /** Requests that find some of the rows, for each table. */
 export const liveRequests: Record<string, string[]> = {
   'library.as#Author': [
+    'query?id=-1&$with=mentor($select=-id)', 'query?id=1&$with=mentor($select=-id)', 'query?id=1&$with=mentor.books($sort=author)', 'pages?id=-1&$with=books(stock=x)',
+    'query?$with=books(stock{1,5}&$sort=id)&$sort=id', 'query?$with=books(stock!{1,5}&$sort=id)&$sort=id', 'query?books=$some(stock{1,99999999999})&$sort=id', 'query?books=$none(stock>=-99999999999)&$sort=id',
     'query?$with=books($sort=title,id)&$sort=id', 'query?$with=books($sort=-price:last&$limit=2)&$sort=id', 'query?$with=books($sort=id&$skip=2&$limit=2)&$sort=id',
     'query?$with=edited($sort=id),mentor,students($sort=-id)&$sort=id', 'query?$with=books($with=tags($sort=code),copies($sort=-id&$limit=1)&$sort=id)&$sort=id',
     'query?$with=mentor.mentor.mentor&$sort=-id&$limit=9', 'pages?$with=students($sort=id&$limit=1)&$size=7&$page=2', 'one/3?$with=books($sort=id),mentor',

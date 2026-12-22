@@ -285,8 +285,8 @@ class TableReaderTest {
 
   /**
    * Relations are loaded at the same time there, so their statements come in any order. The keys they
-   * are joined by may be read first or last. And a number past those of an integer column is an error
-   * there in a condition on related rows, not here.
+   * are joined by may be read first or last. In a condition on related rows only large numbers are
+   * cast there, whatever the column; here all are, where the column is a small one.
    */
   private static List<Object> inOrder(List<Object> statements) {
     List<Object> out = new ArrayList<>();
@@ -312,7 +312,7 @@ class TableReaderTest {
     return out;
   }
 
-  /** The other server finds what is wrong with a relation when it loads it, this one before it reads. */
+  /** The other server refuses what is wrong with a relation after its first read, this one before. */
   private static boolean refusedEarlier(List<?> answer, String got, Recorder database) {
     return ((String) answer.get(0)).contains("$with")
         && got.startsWith("400")
@@ -321,15 +321,11 @@ class TableReaderTest {
 
   /**
    * Where this server answers otherwise and should: it names no distances to filter by, as it has none
-   * yet, takes a list of values in a filter on related rows, and numbers past those of an integer
-   * column in a condition on them, and cannot read encrypted ones.
+   * yet, and cannot read encrypted related rows.
    */
   private static boolean differsOnPurpose(String expected, String got) {
     return expected.replace(", $geoWithin)", ")").equals(got)
             && expected.contains("$geoWithin")
-        || expected.contains("Value does not match any of the allowed types: [string(0)], [number(1)]")
-            && !got.contains("Value does not match any")
-        || expected.contains("Numeric value out of range") && got.startsWith("200 ")
         || got.contains(" fields cannot be read yet");
   }
 
