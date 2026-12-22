@@ -16,6 +16,7 @@ public final class AtNode {
   AtNode refTarget;
   String refField;
   Map<String, Object> layout;
+  String served;
   private Checks checks;
 
   /** What {@link Normalizer} found here, 0 before it looked. (Racy on purpose, as checks.) */
@@ -65,6 +66,14 @@ public final class AtNode {
   /** How a database stores the type, as generated; null for a type that is no table. */
   public Map<String, Object> layout() {
     return layout;
+  }
+
+  /**
+   * The type as clients get it to build a form from, as JSON; null for a table, or when the classes
+   * were generated without a database.
+   */
+  public String served() {
+    return served;
   }
 
   /** The type of property {@code name}, or null. */

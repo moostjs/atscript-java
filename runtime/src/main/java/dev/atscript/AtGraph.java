@@ -118,6 +118,13 @@ public final class AtGraph {
       object(file.getValue()).forEach((name, at) -> types.put(name, nodes[index(at)]));
       files.put(file.getKey(), Collections.unmodifiableMap(types));
     }
+    object(graph.getOrDefault("served", Map.of()))
+        .forEach(
+            (name, type) -> {
+              int mark = name.lastIndexOf('#');
+              files.get(name.substring(0, mark)).get(name.substring(mark + 1)).served =
+                  (String) type;
+            });
     return new AtGraph(Collections.unmodifiableMap(files), nodes);
   }
 

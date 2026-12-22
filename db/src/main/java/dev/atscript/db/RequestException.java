@@ -4,10 +4,15 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.stream.Collectors;
 
 /** A request that is refused, with the status and the JSON body its client gets. */
 public final class RequestException extends RuntimeException {
   private static final long serialVersionUID = 1;
+
+  /** How many reasons a message about several rows names. */
+  private static final int MAX_REASONS = 3;
 
   private final int status;
   private final transient Map<String, Object> body;
@@ -234,6 +239,95 @@ public final class RequestException extends RuntimeException {
     body.put("message", message);
     body.put("error", "Bad Request");
     return new RequestException(400, message, body);
+  }
+
+  /** Ids of rows that are none; {@code errors} are entries without a code. */
+  static RequestException badIds(List<Map<String, Object>> errors) {
+    Map<String, Object> first = errors.get(0);
+    String message =
+        "".equals(first.get("path"))
+            ? (String) first.get("message")
+            : first.get("path") + ": " + first.get("message");
+    Map<String, Object> body = new LinkedHashMap<>();
+    body.put("message", message);
+    body.put("statusCode", 400);
+    body.put("errors", errors);
+    body.put("error", "Bad Request");
+    return new RequestException(400, message, body);
+  }
+
+  static RequestException forbiddenAction(String action) {
+    String message = "Action \"" + action + "\" is not allowed";
+    Map<String, Object> body = new LinkedHashMap<>();
+    body.put("message", message);
+    body.put("statusCode", 403);
+    body.put("code", "ACTION_FORBIDDEN");
+    body.put("params", Map.of("action", action));
+    body.put("error", "Forbidden");
+    return new RequestException(403, message, body);
+  }
+
+  /** The row an action was asked for cannot have it now. */
+  static RequestException refusedRow(String action, Map<String, Object> id, String reason) {
+    return refusal(
+        action,
+        reason.isEmpty() ? "Action \"" + action + "\" is disabled for this row" : reason,
+        "id",
+        id,
+        reason,
+        null);
+  }
+
+  /** Some of the rows cannot; {@code reasons} has a text for each, null or empty for none. */
+  static RequestException refusedRows(
+      String action, List<Map<String, Object>> ids, List<String> reasons) {
+    List<String> told = new ArrayList<>();
+    reasons.forEach(reason -> told.add(reason == null || reason.isEmpty() ? null : reason));
+    List<String> distinct = told.stream().filter(Objects::nonNull).distinct().toList();
+    String shared = distinct.size() == 1 && !told.contains(null) ? distinct.get(0) : null;
+    String message = shared;
+    if (shared == null) {
+      int more = distinct.size() - MAX_REASONS;
+      message =
+          "Action \"" + action + "\" is disabled for " + ids.size() + " of the selected rows"
+              + (distinct.isEmpty() ? "" : ": ")
+              + distinct.stream().limit(MAX_REASONS).collect(Collectors.joining("; "))
+              + (more > 0 ? " (+" + more + " more)" : "");
+    }
+    return refusal(action, message, "ids", ids, shared, distinct.isEmpty() ? null : told);
+  }
+
+  private static RequestException refusal(
+      String action, String message, String key, Object ids, String shared, List<String> reasons) {
+    Map<String, Object> body = new LinkedHashMap<>();
+    body.put("name", "ActionDisabledError");
+    body.put("message", message);
+    body.put("statusCode", 409);
+    body.put("action", action);
+    body.put(key, ids);
+    if (shared != null && !shared.isEmpty()) {
+      body.put("reason", shared);
+    }
+    if (reasons != null) {
+      body.put("reasons", reasons);
+    }
+    body.put("error", "Conflict");
+    return new RequestException(409, message, body);
+  }
+
+  /** A query for the rows of an action that cannot be used; {@code extra} is a number it tells. */
+  static RequestException badTarget(
+      String action, String code, String message, Map<String, Object> extra) {
+    boolean changed = code.equals("TARGET_CHANGED");
+    Map<String, Object> body = new LinkedHashMap<>();
+    body.put("name", "ActionTargetError");
+    body.put("message", message);
+    body.put("statusCode", changed ? 409 : 400);
+    body.put("code", code);
+    body.put("action", action);
+    body.putAll(extra);
+    body.put("error", changed ? "Conflict" : "Bad Request");
+    return new RequestException(changed ? 409 : 400, message, body);
   }
 
   /** The row does not exist, or is not the caller's to see: the two answer alike. */

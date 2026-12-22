@@ -182,6 +182,19 @@ export function tableLayouts(
   return out
 }
 
+/** Types that are no tables, as clients get them to build a form from. */
+export function servedTypes(models: TLoadedModels, { db }: TDbRuntime): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const [file, types] of models) {
+    for (const [name, type] of types) {
+      if (type.type.kind === 'object' && !db.isDbEntityType(type)) {
+        out[`${file}#${name}`] = JSON.stringify(db.serializeMetaType(type))
+      }
+    }
+  }
+  return out
+}
+
 function layoutOf(
   table: any,
   type: TAtscriptAnnotatedType,

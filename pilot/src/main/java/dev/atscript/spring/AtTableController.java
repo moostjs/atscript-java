@@ -84,7 +84,7 @@ public abstract class AtTableController<T extends AtModel> extends AtReadOnlyTab
     return answer(writer.removeByKey(request.getQueryString(), rules(), writeRules()));
   }
 
-  private static Object parse(byte[] body) {
+  static Object parse(byte[] body) {
     try {
       return AtJson.parse(new String(body, StandardCharsets.UTF_8));
     } catch (IllegalArgumentException e) {

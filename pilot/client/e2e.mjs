@@ -32,6 +32,7 @@ try {
     ...(existsSync(chromium.executablePath()) ? {} : { executablePath: process.env.CHROMIUM }),
   })
   const page = await browser.newPage({ viewport: { width: 760, height: 1300 } })
+  page.setDefaultTimeout(5000)
   const problems = []
   page.on('pageerror', error => problems.push(error.message))
   page.on('console', message => message.type() === 'error' && problems.push(message.text()))
@@ -74,7 +75,7 @@ try {
   console.log('form served, validated and saved by Java')
 
   // ── Table ─────────────────────────────────────────────────────────────────
-  await page.setViewportSize({ width: 1300, height: 900 })
+  await page.setViewportSize({ width: 1700, height: 900 })
   const asked = []
   page.on('response', async r => {
     const url = new URL(r.url())
@@ -105,21 +106,100 @@ try {
   await page.getByRole('columnheader', { name: 'Stays' }).getByRole('button').click()
   await shot('6-menu')
   console.log(await after(() => page.getByRole('menuitem', { name: /desc/i }).click()))
-  assert.deepEqual(new Set(await column(8)), new Set(['40']))
+  assert.deepEqual(new Set(await column(9)), new Set(['40']))
   console.log(
     await after(async () => {
       await page.getByRole('textbox', { name: 'Name' }).fill('émile')
       await page.getByRole('textbox', { name: 'Name' }).press('Enter')
     })
   )
-  assert((await column(2)).every(name => /émile/i.test(name)), 'the name filter')
+  assert((await column(3)).every(name => /émile/i.test(name)), 'the name filter')
   await shot('7-filtered')
   assert.deepEqual(asked.filter(a => a.status !== 200), [])
   assert.deepEqual(problems.filter(p => !/400/.test(p)), [])
   console.log('table served by Java')
 
+  // ── Actions, by hand ──────────────────────────────────────────────────────
+  const customers = new Client('/api/customers', { baseUrl: process.env.SERVER_URL })
+  const ran = []
+  page.on('response', r => r.request().method() === 'POST' && ran.push([new URL(r.url()).pathname, r.status()]))
+  const shownIds = async () => (await column(2)).map(Number)
+  const rowOf = async id => rows.nth((await shownIds()).indexOf(id))
+  const menuOf = async id => (await rowOf(id)).getByRole('button').last().click()
+  const [gold, plain] = await Promise.all(
+    [['gold'], ['basic', 'silver']].map(async levels =>
+      (await customers.query({ filter: { id: { $in: await shownIds() }, level: { $in: levels } }, controls: { $limit: 1 } }))[0]
+    )
+  )
+  await menuOf(gold.id)
+  const refused = page.getByRole('menuitem', { name: /Make gold/ })
+  await refused.waitFor()
+  await shot('8-refused')
+  assert.match(await refused.textContent(), /Is gold already/)
+  assert.equal(await refused.getAttribute('aria-disabled'), 'true')
+  await page.keyboard.press('Escape')
+
+  await menuOf(plain.id)
+  await page.getByRole('menuitem', { name: /Make gold/ }).click()
+  await page.getByText(`Make customer ${plain.id} gold?`).waitFor()
+  await shot('9-prompt')
+  await page.getByRole('dialog').or(page.getByRole('alertdialog')).getByRole('button').last().click()
+  await (await rowOf(plain.id)).getByText('gold').waitFor()
+  assert.deepEqual(ran, [['/api/customers/actions/promote', 200]])
+
+  await menuOf(plain.id)
+  await page.getByRole('menuitem', { name: /Add a note/ }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel('Note').fill('x')
+  await dialog.getByRole('button', { name: 'Proceed' }).click()
+  await dialog.getByText('Say a little more').waitFor()
+  await shot('10-form')
+  assert.equal(ran.length, 1)
+  await dialog.getByLabel('Note').fill('Likes tea')
+  await dialog.getByRole('button', { name: 'Proceed' }).click()
+  await dialog.waitFor({ state: 'hidden' })
+  assert.deepEqual(ran.at(-1), ['/api/customers/actions/note', 200])
+  await customers.update({ id: plain.id, level: plain.level, note: '' })
+
+  await after(() => page.reload())
+  await rows.first().waitFor()
+  const some3 = (await shownIds()).slice(0, 3)
+  await customers.update(some3.map((id, i) => ({ id, newsletter: i > 0 })))
+  await after(() => page.reload())
+  await rows.first().waitFor()
+  for (const i of [0, 1, 2]) await rows.nth(i).getByRole('checkbox').click()
+  const toolbar = page.locator('.as-table-actions')
+  await toolbar.getByRole('button', { name: 'Unsubscribe' }).click()
+  await page.getByText('Stop the newsletter of 3 customers?').waitFor()
+  await shot('11-several')
+  await page.getByRole('dialog').or(page.getByRole('alertdialog')).getByRole('button').last().click()
+  for (let i = 0; ran.length < 3 && i < 50; i++) await page.waitForTimeout(50)
+  assert.deepEqual(ran.at(-1), ['/api/customers/actions/unsubscribe', 200])
+  assert.equal(await customers.count({ filter: { id: { $in: some3 }, newsletter: true } }), 0)
+  assert.deepEqual(problems.filter(p => !/400/.test(p)), [])
+
+  // ── And with the client: "all rows that match" ────────────────────────────
+  const target = { filter: { 'address.country': 'IE', stays: { $lt: 10 } } }
+  const before = await customers.query({ filter: target.filter, controls: { $select: ['id', 'newsletter'] } })
+  const { matched } = await customers.countActionTarget('unsubscribe', target)
+  assert.equal(matched, before.length)
+  await assert.rejects(customers.actionOnQuery('unsubscribe', { ...target, expectCount: matched + 1 }), { status: 409 })
+  const summary = await customers.actionOnQuery('unsubscribe', { ...target, expectCount: matched })
+  const had = before.filter(customer => customer.newsletter)
+  assert(matched > 100 && had.length > 0)
+  assert.deepEqual([summary.matched, summary.processed, summary.skipped.length], [matched, had.length, matched - had.length])
+  assert.equal(summary.skipped[0].reason, 'Gets no newsletter')
+  assert.equal(await customers.count({ filter: { ...target.filter, newsletter: true } }), 0)
+  await customers.update(had.map(({ id }) => ({ id, newsletter: true })))
+  assert.deepEqual((await customers.availableActions(gold.id)).disabledReasons.promote, 'Is gold already')
+  await assert.rejects(customers.action('promote', { id: gold.id }), error => {
+    assert.deepEqual([error.name, error.status, error.reason], ['ActionDisabledError', 409, 'Is gold already'])
+    return true
+  })
+  await assert.rejects(customers.action('promote', { id: 1e9 }), { status: 404 })
+  console.log('actions run through Java')
+
   // ── Writes, with the client the UI uses ───────────────────────────────────
-  const customers = new Client(`${process.env.SERVER_URL}/api/customers`)
   const guest = {
     name: 'Zed', email: 'Zed@Example.com', level: 'gold', newsletter: true, address: { city: 'Bath', country: 'GB' },
     stays: 1, spent: '10.50', note: 'late arrival',

@@ -69,3 +69,10 @@ export interface Visit {
     @expect.min 1
     hours: number.int
 }
+
+@meta.label 'A note about the customer'
+export interface CustomerNote {
+    @meta.label 'Note'
+    @expect.minLength 3, 'Say a little more'
+    text: string
+}

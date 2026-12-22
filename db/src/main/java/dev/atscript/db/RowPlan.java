@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.IntStream;
 
 /** Builds the rows clients get from the cells of the selected columns. */
 final class RowPlan {
@@ -27,9 +28,14 @@ final class RowPlan {
 
   /** Rows of the first {@code shown} columns; the cells of the others are left out. */
   RowPlan(AtTable table, List<AtColumn> columns, int shown) {
+    this(table, columns, IntStream.range(0, shown).toArray());
+  }
+
+  /** Rows of the columns at some places among the cells. */
+  RowPlan(AtTable table, List<AtColumn> columns, int[] shown) {
     view = table.view();
     Field root = new Field("");
-    for (int i = 0; i < shown; i++) {
+    for (int i : shown) {
       AtColumn column = columns.get(i);
       Field at = root;
       String path = column.path();

@@ -3,6 +3,8 @@ package dev.atscript.spring;
 import dev.atscript.AtJson;
 import dev.atscript.AtModel;
 import dev.atscript.AtType;
+import dev.atscript.db.ActionRules;
+import dev.atscript.db.ActionRun;
 import dev.atscript.db.AtTable;
 import dev.atscript.db.Database;
 import dev.atscript.db.ReadRules;
@@ -23,18 +25,26 @@ import org.springframework.web.bind.annotation.PathVariable;
 
 /**
  * Lets Atscript clients read a table or a view: {@code /meta} describes it, {@code /query}, {@code
- * /pages} and {@code /one} answer with rows. {@link AtTableController} lets them write too.
+ * /pages} and {@code /one} answer with rows. {@link AtTableController} lets them write too, and
+ * methods annotated with {@link AtAction} are what else they may do.
  */
 public abstract class AtReadOnlyTableController<T extends AtModel> {
-  private record Meta(byte[] json, String etag) {}
+  private record Meta(byte[] json, String etag) {
+    static Meta of(byte[] json) {
+      return new Meta(json, "W/\"" + DigestUtils.md5DigestAsHex(json) + "\"");
+    }
+  }
 
   private final TableReader reader;
 
   /** The unrestricted answers, by the path the table is served at. */
   private final Map<String, Meta> metas = new ConcurrentHashMap<>();
 
+  // (of this only the class is looked at)
+  @SuppressWarnings("this-escape")
   protected AtReadOnlyTableController(AtType<T> type, Database database) {
-    this.reader = new TableReader(AtTable.of(type.node()), database);
+    this.reader =
+        new TableReader(AtTable.of(type.node()), database, ControllerActions.of(this));
   }
 
   /** What the current request may see. Override it to decide from the signed-in user. */
@@ -42,15 +52,54 @@ public abstract class AtReadOnlyTableController<T extends AtModel> {
     return ReadRules.ALL;
   }
 
+  /** Which actions the current request may run. Override it to decide from the signed-in user. */
+  protected ActionRules actionRules() {
+    return ActionRules.ALL;
+  }
+
+  ActionRun start(String action, Object body) {
+    return reader.actions().start(action, body, rules(), actionRules());
+  }
+
   @GetMapping("/meta")
   public ResponseEntity<byte[]> meta(HttpServletRequest request) {
     String uri = request.getRequestURI();
     String path = uri.substring(0, uri.length() - "/meta".length());
     ReadRules rules = rules();
-    Meta meta =
-        rules == ReadRules.ALL
-            ? metas.computeIfAbsent(path, at -> describe(at, rules))
-            : describe(path, rules);
+    ActionRules actionRules = actionRules();
+    return served(
+        rules == ReadRules.ALL && actionRules == ActionRules.ALL
+            ? metas.computeIfAbsent(path, at -> describe(at, rules, actionRules))
+            : describe(path, rules, actionRules));
+  }
+
+  /** The type of a form an action asks for. */
+  @GetMapping("/meta/form/{name}")
+  public ResponseEntity<byte[]> form(@PathVariable String name) {
+    return served(
+        Meta.of(reader.actions().form(name, actionRules()).getBytes(StandardCharsets.UTF_8)));
+  }
+
+  /** What a row can have now, asked by its id. */
+  @GetMapping("/meta/actions/{id}")
+  public ResponseEntity<byte[]> actions(@PathVariable String id) {
+    return available(reader.actions().available(id, rules(), actionRules()));
+  }
+
+  @GetMapping("/meta/actions")
+  public ResponseEntity<byte[]> actions(HttpServletRequest request) {
+    return available(
+        reader.actions().availableByKey(request.getQueryString(), rules(), actionRules()));
+  }
+
+  private static ResponseEntity<byte[]> available(Object body) {
+    return ResponseEntity.ok()
+        .contentType(MediaType.APPLICATION_JSON)
+        .cacheControl(CacheControl.noStore().cachePrivate())
+        .body(json(body));
+  }
+
+  private static ResponseEntity<byte[]> served(Meta meta) {
     // (a client asks again each time, and is told when nothing changed)
     return ResponseEntity.ok()
         .contentType(MediaType.APPLICATION_JSON)
@@ -65,14 +114,16 @@ public abstract class AtReadOnlyTableController<T extends AtModel> {
     return Set.of();
   }
 
-  private Meta describe(String path, ReadRules rules) {
-    byte[] json = json(TableMeta.of(reader.table(), path, rules, writable()));
-    return new Meta(json, "W/\"" + DigestUtils.md5DigestAsHex(json) + "\"");
+  private Meta describe(String path, ReadRules rules, ActionRules actionRules) {
+    return Meta.of(
+        json(
+            TableMeta.of(
+                reader.table(), path, rules, writable(), reader.actions().meta(path, actionRules))));
   }
 
   @GetMapping("/query")
   public ResponseEntity<byte[]> query(HttpServletRequest request) {
-    Object answer = reader.query(request.getQueryString(), rules());
+    Object answer = reader.query(request.getQueryString(), rules(), actionRules());
     return answer instanceof Long count
         ? ResponseEntity.ok().contentType(MediaType.TEXT_PLAIN).body(json(count))
         : answer(answer);
@@ -80,17 +131,17 @@ public abstract class AtReadOnlyTableController<T extends AtModel> {
 
   @GetMapping("/pages")
   public ResponseEntity<byte[]> pages(HttpServletRequest request) {
-    return answer(reader.pages(request.getQueryString(), rules()));
+    return answer(reader.pages(request.getQueryString(), rules(), actionRules()));
   }
 
   @GetMapping("/one/{id}")
   public ResponseEntity<byte[]> one(@PathVariable String id, HttpServletRequest request) {
-    return answer(reader.one(id, request.getQueryString(), rules()));
+    return answer(reader.one(id, request.getQueryString(), rules(), actionRules()));
   }
 
   @GetMapping("/one")
   public ResponseEntity<byte[]> one(HttpServletRequest request) {
-    return answer(reader.one(request.getQueryString(), rules()));
+    return answer(reader.one(request.getQueryString(), rules(), actionRules()));
   }
 
   static ResponseEntity<byte[]> answer(Object body) {

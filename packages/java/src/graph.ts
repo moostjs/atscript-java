@@ -15,7 +15,7 @@ import { build, type AtscriptDoc, type TAtscriptPlugin } from '@atscript/core'
 import { tsPlugin } from '@atscript/typescript'
 import { isAnnotatedType, type TAtscriptAnnotatedType } from '@atscript/typescript/utils'
 
-import { tableLayouts, type TDbRuntime, type TTableLayout } from './tables.ts'
+import { servedTypes, tableLayouts, type TDbRuntime, type TTableLayout } from './tables.ts'
 
 export const GRAPH_VERSION = 1
 
@@ -56,6 +56,8 @@ export interface TGraph {
   defs: TGraphDef[]
   /** By `file.as#Type`; only with a database. */
   tables?: Record<string, TTableLayout>
+  /** The other object types as clients get them, each as JSON; only with a database. */
+  served?: Record<string, string>
 }
 
 export interface TLoadOptions {
@@ -255,7 +257,7 @@ export function dumpGraph(models: TLoadedModels, runtime?: TDbRuntime): TGraph {
       defs[index].cut = cut
     }
   }
-  return { $graph: GRAPH_VERSION, files, nodes, defs, ...(tables ? { tables } : {}) }
+  return { $graph: GRAPH_VERSION, files, nodes, defs, ...(tables ? { tables, served: servedTypes(models, runtime!) } : {}) }
 }
 
 /** The type an annotation value refers to: the type itself, or the getter generated for one. */

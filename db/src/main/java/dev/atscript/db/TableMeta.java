@@ -33,6 +33,16 @@ public final class TableMeta {
   /** {@code writes} are the things clients may do to the rows beside reading them. */
   public static Map<String, Object> of(
       AtTable table, String httpPath, ReadRules rules, Set<WriteAction> writes) {
+    return of(table, httpPath, rules, writes, List.of());
+  }
+
+  /** {@code actions} are those {@link TableActions#meta} tells. */
+  public static Map<String, Object> of(
+      AtTable table,
+      String httpPath,
+      ReadRules rules,
+      Set<WriteAction> writes,
+      List<Map<String, Object>> actions) {
     Map<String, Object> out = new LinkedHashMap<>();
     out.put("searchable", false);
     out.put("vectorSearchable", false);
@@ -43,7 +53,7 @@ public final class TableMeta {
     out.put("relations", relations(table, rules));
     out.put("fields", fields(table, rules));
     out.put("type", type(table, httpPath, rules));
-    out.put("actions", List.of());
+    out.put("actions", actions);
     Map<String, Object> crud = new LinkedHashMap<>();
     crud.put("query", QUERY_CONTROLS);
     crud.put("pages", PAGES_CONTROLS);

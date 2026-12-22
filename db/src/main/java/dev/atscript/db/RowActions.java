@@ -1,0 +1,123 @@
+package dev.atscript.db;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/** Tells which of some actions each row can have, for one request. */
+final class RowActions {
+  /** The names, and why others are refused: by name, only those with a reason. */
+  record Listed(List<String> names, Map<String, String> reasons) {}
+
+  private final RowIds ids;
+  private final AtTable table;
+  private final List<TableAction> actions;
+  private final List<AtColumn> columns;
+
+  /** The condition of each action that has one; the same object for equal ones. */
+  private final Map<TableAction, Map<String, Object>> scopes = new LinkedHashMap<>();
+
+  private final Map<Map<String, Object>, Sql> conditions = new LinkedHashMap<>();
+  private final Sql within;
+
+  RowActions(
+      RowSource source,
+      RowIds ids,
+      List<TableAction> actions,
+      ReadRules reads,
+      ActionRules rules) {
+    this.ids = ids;
+    this.table = source.table;
+    this.actions = actions;
+    Map<Map<String, Object>, Map<String, Object>> known = new LinkedHashMap<>();
+    for (TableAction action : actions) {
+      Map<String, Object> scope = rules.scope(action.name);
+      if (scope != null && !scope.isEmpty()) {
+        scopes.put(action, known.computeIfAbsent(scope, key -> key));
+      }
+    }
+    this.within = scopes.isEmpty() ? Sql.ALWAYS : source.within(reads.scope());
+    known.keySet().forEach(scope -> conditions.put(scope, source.within(scope)));
+    Set<AtColumn> needed = new LinkedHashSet<>();
+    if (!scopes.isEmpty() || actions.stream().anyMatch(action -> action.refuse != null)) {
+      needed.addAll(table.columns(table.preferredId()));
+    }
+    for (TableAction action : actions) {
+      if (action.refuse != null) {
+        needed.addAll(TableActions.columns(table, action.fields, reads));
+      }
+    }
+    this.columns = List.copyOf(needed);
+  }
+
+  /** What is read of the rows to decide. */
+  List<AtColumn> columns() {
+    return columns;
+  }
+
+  /** Adds {@code $actions} and {@code $disabledReasons} to the rows. */
+  void addTo(RowSource.Found found) {
+    RowPlan plan = new RowPlan(table, found.columns(), found.at(columns));
+    List<Listed> listed = of(RowPlan.rows(plan, found.cells()));
+    for (int i = 0; i < listed.size(); i++) {
+      Map<String, Object> row = found.rows().get(i);
+      row.put("$actions", listed.get(i).names);
+      if (!listed.get(i).reasons.isEmpty()) {
+        row.put("$disabledReasons", listed.get(i).reasons);
+      }
+    }
+  }
+
+  /** What each of some rows can have; they hold the values of {@link #columns}. */
+  List<Listed> of(List<Map<String, Object>> rows) {
+    Map<Map<String, Object>, boolean[]> inside = new LinkedHashMap<>();
+    conditions.forEach((scope, condition) -> inside.put(scope, inside(rows, condition)));
+    List<Listed> out = new ArrayList<>(rows.size());
+    for (int i = 0; i < rows.size(); i++) {
+      Listed listed = new Listed(new ArrayList<>(), new LinkedHashMap<>());
+      for (TableAction action : actions) {
+        Map<String, Object> scope = scopes.get(action);
+        if (scope != null && !inside.get(scope)[i]) {
+          continue;
+        }
+        String refusal =
+            action.refuse == null
+                ? null
+                : action.refuse.apply(
+                    new ActionRow(null, rows.get(i), table.preferredId(), action.fields));
+        if (refusal == null) {
+          listed.names.add(action.name);
+        } else if (!refusal.isEmpty()) {
+          listed.reasons.put(action.name, refusal);
+        }
+      }
+      out.add(listed);
+    }
+    return out;
+  }
+
+  /** Whether each row meets a condition. One without an id is not known to. */
+  private boolean[] inside(List<Map<String, Object>> rows, Sql condition) {
+    boolean[] out = new boolean[rows.size()];
+    List<String> key = table.preferredId();
+    List<Map<String, Object>> asked = new ArrayList<>();
+    List<Integer> at = new ArrayList<>();
+    for (int i = 0; i < rows.size(); i++) {
+      Map<String, Object> id = RowIds.key(rows.get(i), key);
+      if (!key.isEmpty() && !id.containsValue(null)) {
+        asked.add(id);
+        at.add(i);
+      }
+    }
+    if (!asked.isEmpty()) {
+      List<Map<String, Object>> found = ids.find(asked, condition.and(within), List.of(), null);
+      for (int i = 0; i < found.size(); i++) {
+        out[at.get(i)] = found.get(i) != null;
+      }
+    }
+    return out;
+  }
+}

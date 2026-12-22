@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 /**
  * Answers the read requests of a table: {@code /query}, {@code /pages} and {@code /one}. Takes the
@@ -37,11 +38,22 @@ public final class TableReader {
   private final RowSource source;
   private final RowKeys keys;
   private final RelationReader relations;
+  private final TableActions actions;
 
   /**
    * @throws IllegalArgumentException for a table with fields this version cannot read
    */
   public TableReader(AtTable table, Database database) {
+    this(table, database, List.of());
+  }
+
+  /**
+   * A reader that tells for each row which of {@code actions} it can have, when it is asked to.
+   *
+   * @throws IllegalArgumentException for a table with fields this version cannot read, or for actions
+   *     that do not fit it or each other
+   */
+  public TableReader(AtTable table, Database database, List<TableAction> actions) {
     String problem = RowSource.problem(table);
     if (problem != null) {
       throw new IllegalArgumentException(problem);
@@ -58,6 +70,7 @@ public final class TableReader {
     this.keys = new RowKeys(table);
     this.relations = new RelationReader(database);
     this.source = relations.source(table);
+    this.actions = new TableActions(source, keys, this::filterOf, actions);
   }
 
   private static Validator controls(String name) {
@@ -68,10 +81,19 @@ public final class TableReader {
     return table;
   }
 
+  public TableActions actions() {
+    return actions;
+  }
+
   // ── Endpoints ─────────────────────────────────────────────────────────────
 
   /** {@code GET /query}: the rows, a List; with {@code $count} their number, a Long. */
   public Object query(String query, ReadRules rules) {
+    return query(query, rules, ActionRules.ALL);
+  }
+
+  /** {@link #query(String, ReadRules)}, listing the actions these rules allow. */
+  public Object query(String query, ReadRules rules, ActionRules actionRules) {
     Request request = parse(query, QUERY, "Aggregate queries are not supported");
     check(request, rules);
     Map<String, Object> controls = request.controls;
@@ -95,7 +117,8 @@ public final class TableReader {
         source.sorting.orderBy(controls),
         limit,
         skip,
-        relations.plan(table, request.with, rules));
+        relations.plan(table, request.with, rules),
+        listed(request, rules, actionRules));
   }
 
   /**
@@ -103,6 +126,11 @@ public final class TableReader {
    * rows come in the order of the primary key.
    */
   public Map<String, Object> pages(String query, ReadRules rules) {
+    return pages(query, rules, ActionRules.ALL);
+  }
+
+  /** {@link #pages(String, ReadRules)}, listing the actions these rules allow. */
+  public Map<String, Object> pages(String query, ReadRules rules, ActionRules actionRules) {
     Request request = parse(query, PAGES, "Aggregate queries are only valid on /query");
     check(request, rules);
     Map<String, Object> controls = request.controls;
@@ -120,7 +148,8 @@ public final class TableReader {
             source.sorting.pageOrder(controls),
             limit,
             skip,
-            relations.plan(table, request.with, rules));
+            relations.plan(table, request.with, rules),
+            listed(request, rules, actionRules));
     // (a page that is not full is the last one: it tells how many rows there are)
     boolean last = data.size() < limit && (skip == 0 || !data.isEmpty());
     long count = last ? skip + data.size() : source.count(where);
@@ -135,31 +164,43 @@ public final class TableReader {
 
   /** {@code GET /one/<id>}: the row a single value addresses. {@code id} is decoded. */
   public Map<String, Object> one(String id, String query, ReadRules rules) {
+    return one(id, query, rules, ActionRules.ALL);
+  }
+
+  /** {@link #one(String, String, ReadRules)}, listing the actions these rules allow. */
+  public Map<String, Object> one(
+      String id, String query, ReadRules rules, ActionRules actionRules) {
     OneQuery parts = OneQuery.split(query);
     Request request = parse(parts.controls(), ONE, "Aggregate queries are only valid on /query");
     if (!parts.fields().isEmpty()) {
       throw RequestException.invalidQuery("", "Filtering is not allowed for \"one\" endpoint");
     }
-    return one(request, keys.scalar(id, rules), rules);
+    return one(request, keys.scalar(id, rules), rules, actionRules);
   }
 
   /** {@code GET /one?a=1&b=2}: the row the fields of a primary key or unique index address. */
   public Map<String, Object> one(String query, ReadRules rules) {
+    return one(query, rules, ActionRules.ALL);
+  }
+
+  /** {@link #one(String, ReadRules)}, listing the actions these rules allow. */
+  public Map<String, Object> one(String query, ReadRules rules, ActionRules actionRules) {
     OneQuery parts = OneQuery.split(query);
     Map<String, String> fields = RowKeys.formFields(parts.fields());
     Request request = parse(parts.controls(), ONE, "Aggregate queries are only valid on /query");
-    return one(request, keys.compound(fields, rules), rules);
+    return one(request, keys.compound(fields, rules), rules, actionRules);
   }
 
   private Map<String, Object> one(
-      Request request, List<Map<String, Object>> keys, ReadRules rules) {
+      Request request, List<Map<String, Object>> keys, ReadRules rules, ActionRules actionRules) {
     check(request, rules);
     List<AtColumn> columns = source.selection.columns(request.controls.get("$select"), rules);
     List<Load> with = relations.plan(table, request.with, rules);
+    RowActions listed = listed(request, rules, actionRules);
     for (Map<String, Object> key : keys) {
       source.gate.values(key);
       List<Map<String, Object>> found =
-          rows(columns, source.where(key, rules), "", 1L, null, with);
+          rows(columns, source.where(key, rules), "", 1L, null, with, listed);
       if (!found.isEmpty()) {
         return found.get(0);
       }
@@ -175,16 +216,18 @@ public final class TableReader {
       List<With> with,
       Map<String, Set<String>> insights) {}
 
-  @SuppressWarnings("unchecked")
-  private static Request parse(String query, Validator validator, String aggregates) {
-    Map<String, Object> parsed;
+  private static Map<String, Object> parse(String query) {
     try {
-      parsed =
-          QueryUrl.parseUrl(
-              query == null ? "" : EMPTY_COUNT.matcher(query).replaceAll("$1"));
+      return QueryUrl.parseUrl(query);
     } catch (QuerySyntaxException e) {
       throw RequestException.invalidQuery("", "Malformed query string: " + e.getMessage());
     }
+  }
+
+  @SuppressWarnings("unchecked")
+  private static Request parse(String query, Validator validator, String aggregates) {
+    Map<String, Object> parsed =
+        parse(query == null ? "" : EMPTY_COUNT.matcher(query).replaceAll("$1"));
     Map<String, Object> controls = (Map<String, Object>) parsed.get("controls");
     if (controls.get("$actions") instanceof String text) {
       controls.put("$actions", text.isEmpty() || text.equals("true") || text.equals("1"));
@@ -207,6 +250,28 @@ public final class TableReader {
         controls,
         with,
         (Map<String, Set<String>>) parsed.get("insights"));
+  }
+
+  /** The checked filter of a query string that names the rows of an action, and has nothing else. */
+  @SuppressWarnings("unchecked")
+  private Map<String, Object> filterOf(String action, String query, ReadRules rules) {
+    Map<String, Object> parsed = parse(query);
+    for (String control : ((Map<String, Object>) parsed.get("controls")).keySet()) {
+      throw RequestException.badTarget(
+          action,
+          "TARGET_INVALID",
+          control.equals("$search") || control.equals("$index")
+              ? "$search is not available here"
+              : "A query target takes a filter, $search and $index only — \"" + control
+                  + "\" is not accepted",
+          Map.of());
+    }
+    Map<String, Object> filter = (Map<String, Object>) parsed.get("filter");
+    check(
+        new Request(
+            filter, Map.of(), List.of(), (Map<String, Set<String>>) parsed.get("insights")),
+        rules);
+    return filter;
   }
 
   private void check(Request request, ReadRules rules) {
@@ -284,14 +349,33 @@ public final class TableReader {
 
   // ── Rows ──────────────────────────────────────────────────────────────────
 
+  /** The actions to list for each row, or null when none are asked for or there are none. */
+  private RowActions listed(Request request, ReadRules rules, ActionRules actionRules) {
+    return Boolean.TRUE.equals(request.controls.get("$actions"))
+        ? actions.listed(rules, actionRules)
+        : null;
+  }
+
   private List<Map<String, Object>> rows(
-      List<AtColumn> columns, Sql where, String orderBy, Long limit, Long skip, List<Load> with) {
+      List<AtColumn> columns,
+      Sql where,
+      String orderBy,
+      Long limit,
+      Long skip,
+      List<Load> with,
+      RowActions listed) {
     List<AtColumn> keys = RelationReader.keys(table, with);
     if (columns.isEmpty() && keys.isEmpty()) {
       throw RequestException.invalidQuery("$select", "it excludes every field");
     }
+    if (listed != null) {
+      keys = Stream.concat(listed.columns().stream(), keys.stream()).toList();
+    }
     RowSource.Found found = source.find(columns, keys, where, orderBy, limit, skip);
     relations.load(found, with);
+    if (listed != null) {
+      listed.addTo(found);
+    }
     return found.rows();
   }
 }

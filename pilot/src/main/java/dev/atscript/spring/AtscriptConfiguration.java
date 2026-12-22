@@ -6,6 +6,7 @@ import dev.atscript.db.Transactions;
 import java.util.function.Supplier;
 import javax.sql.DataSource;
 import org.apache.tomcat.util.buf.EncodedSolidusHandling;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.tomcat.servlet.TomcatServletWebServerFactory;
 import org.springframework.boot.web.server.WebServerFactoryCustomizer;
@@ -15,6 +16,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.datasource.TransactionAwareDataSourceProxy;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 
 /** Everything a Spring MVC app needs to serve Atscript models. */
 @Configuration(proxyBeanMethods = false)
@@ -23,6 +25,11 @@ public class AtscriptConfiguration {
   @Bean
   AtscriptJacksonModule atscriptJacksonModule() {
     return new AtscriptJacksonModule();
+  }
+
+  @Bean
+  ActionSupport atscriptActions(ObjectProvider<RequestMappingHandlerMapping> mappings) {
+    return new ActionSupport(mappings);
   }
 
   /** Reads and writes join the transaction of the service that asks for them. */

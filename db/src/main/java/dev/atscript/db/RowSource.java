@@ -82,6 +82,15 @@ final class RowSource {
     return FilterSql.where(table, filter, rules, scope);
   }
 
+  /** A condition of the application itself, which sees all; null for none. */
+  Sql within(Map<String, Object> scope) {
+    if (scope == null || scope.isEmpty()) {
+      return Sql.ALWAYS;
+    }
+    gate.values(scope);
+    return FilterSql.where(table, scope);
+  }
+
   long count(Sql where) {
     return database.count(
         new Sql("SELECT COUNT(*) as cnt" + from + where.text(), where.params()));

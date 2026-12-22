@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { AsFilters, AsTable, AsTableRoot, createDefaultCellTypes } from '@atscript/vue-table'
+import { AsFilters, AsTable, AsTableActions, AsTableRoot, createDefaultCellTypes } from '@atscript/vue-table'
 
 import Pager from './Pager.vue'
 
@@ -11,7 +11,14 @@ const types = createDefaultCellTypes()
   <main class="h-screen p-$l flex flex-col gap-$m">
     <AsTableRoot url="/api/customers" :types="types" :limit="25">
       <AsFilters :filter-fields="['name', 'level', 'stays']" />
-      <AsTable class="flex-1 min-h-0" sticky-header :column-menu="{ sort: true, filters: true, hide: true }" />
+      <AsTableActions />
+      <AsTable
+        class="flex-1 min-h-0"
+        sticky-header
+        select="multi"
+        row-actions-column="last"
+        :column-menu="{ sort: true, filters: true, hide: true }"
+      />
       <Pager />
     </AsTableRoot>
   </main>
