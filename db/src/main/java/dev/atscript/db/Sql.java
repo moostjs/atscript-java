@@ -1,0 +1,24 @@
+package dev.atscript.db;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/** A statement with {@code ?} for each parameter. */
+public record Sql(String text, List<Object> params) {
+  static final Sql ALWAYS = new Sql("1=1", List.of());
+  static final Sql NEVER = new Sql("0=1", List.of());
+
+  static Sql join(List<Sql> parts, String separator, String before, String after) {
+    StringBuilder text = new StringBuilder(before);
+    List<Object> params = new ArrayList<>();
+    for (int i = 0; i < parts.size(); i++) {
+      text.append(i > 0 ? separator : "").append(parts.get(i).text);
+      params.addAll(parts.get(i).params);
+    }
+    return new Sql(text.append(after).toString(), params);
+  }
+
+  static String quote(String name) {
+    return "\"" + name.replace("\"", "\"\"") + "\"";
+  }
+}

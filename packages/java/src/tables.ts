@@ -26,10 +26,16 @@ export interface TColumnLayout {
   /** Declared by some members of a union only: left out of rows that have none. */
   partial?: 1
   key?: 1
+  /** A location: JSON, or a PostGIS column where the database has that. */
+  point?: 1
+  /** Computed by the database from other fields: null when they are. */
+  derived?: 1
   indexed?: 1
   encrypted?: 1
   /** Never read back (it, or an object around it, is `@db.writeOnly`). */
   writeOnly?: 1
+  /** Holds a write-only field inside its one value, so is never read back either. */
+  sealed?: 1
   /** The kind of default the database or a write fills in. */
   default?: string
 }
@@ -47,7 +53,14 @@ export interface TTableLayout {
   columns: TColumnLayout[]
   /** Objects kept as columns, with what an object whose columns are all null stands for. */
   objects?: Array<{ path: string; empty: TPresence }>
-  relations?: Array<{ name: string; direction: string; isArray: boolean }>
+  /** Known paths without a column of their own: those inside JSON columns. */
+  inside?: string[]
+  /** Columns that order rows totally: the primary key, unique indexes without nulls. */
+  unique: string[][]
+  /** `target`: the node of the related table's type. */
+  relations?: Array<{ name: string; direction: string; isArray: boolean; target: number }>
+  /** Fields the application computes after the read. */
+  host?: string[]
   /** The type as `/meta` serves it. */
   served: unknown
 }
@@ -105,6 +118,8 @@ function layoutOf(
   nodeOf: (type: TAtscriptAnnotatedType) => number
 ): TTableLayout {
   const columns: TColumnLayout[] = []
+  const paths = [...table.flatMap.keys()].filter(Boolean) as string[]
+  const sealed = paths.filter(at => table.flatMap.get(at).metadata.has('db.writeOnly'))
   for (const fd of table.fieldDescriptors) {
     if (fd.ignored) {
       continue
@@ -122,10 +137,14 @@ function layoutOf(
     if (fd.optional) column.optional = 1
     if (presence(type, fd.path) === 'partial') column.partial = 1
     if (fd.isPrimaryKey) column.key = 1
+    if (fd.isGeoPoint) column.point = 1
+    if (fd.derived) column.derived = 1
     if (fd.isIndexed) column.indexed = 1
     if (fd.encrypted) column.encrypted = 1
     if (selfAndParents(fd.path).some(at => table.flatMap.get(at)?.metadata.has('db.writeOnly'))) {
       column.writeOnly = 1
+    } else if (sealed.some(at => at.startsWith(`${fd.path}.`))) {
+      column.sealed = 1
     }
     if (fd.defaultValue) {
       column.default = fd.defaultValue.kind === 'fn' ? fd.defaultValue.fn : 'value'
@@ -144,7 +163,10 @@ function layoutOf(
     name,
     direction: r.direction,
     isArray: r.isArray,
+    target: nodeOf(r.targetType()),
   }))
+  const stored = new Set(columns.map(column => column.path))
+  const inside = paths.filter(at => selfAndParents(at).slice(1).some(parent => stored.has(parent)))
   return {
     node: nodeOf(type),
     name: table.tableName,
@@ -156,6 +178,10 @@ function layoutOf(
     ...(table.versionColumn ? { version: table.versionColumn } : {}),
     columns,
     ...(objects.length > 0 ? { objects } : {}),
+    ...(inside.length > 0 ? { inside } : {}),
+    // (the sets the TypeScript reads use to tell whether a sort needs the primary key too)
+    unique: table._totalOrderKeys().map((names: readonly string[]) => [...names]),
+    ...(table.hostComputedFields.size > 0 ? { host: [...table.hostComputedFields.keys()] } : {}),
     ...(relations.length > 0 ? { relations } : {}),
     served: db.serializeMetaType(type),
   }

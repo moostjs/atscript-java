@@ -1,0 +1,95 @@
+package dev.atscript.db;
+
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/** A request that is refused, with the status and the JSON body its client gets. */
+public final class RequestException extends RuntimeException {
+  private static final long serialVersionUID = 1;
+
+  private final int status;
+  private final transient Map<String, Object> body;
+
+  private RequestException(int status, String message, Map<String, Object> body) {
+    // (an answer, not a fault: no stack trace)
+    super(message, null, false, false);
+    this.status = status;
+    this.body = body;
+  }
+
+  public int status() {
+    return status;
+  }
+
+  public Map<String, Object> body() {
+    return body;
+  }
+
+  /**
+   * A 400 about one field or control. {@code code} is what programs and translators read; {@code
+   * params} are the values the message names, or null.
+   */
+  public static RequestException badRequest(
+      String path, String message, String code, Map<String, Object> params) {
+    Map<String, Object> entry = new LinkedHashMap<>();
+    entry.put("path", path);
+    entry.put("message", message);
+    entry.put("code", code);
+    Map<String, Object> body = new LinkedHashMap<>();
+    body.put("message", message);
+    body.put("statusCode", 400);
+    body.put("code", code);
+    if (params != null) {
+      entry.put("params", params);
+      body.put("params", params);
+    }
+    body.put("errors", List.of(entry));
+    body.put("error", "Bad Request");
+    return new RequestException(400, message, body);
+  }
+
+  static RequestException invalidQuery(String path, String message) {
+    return badRequest(path, message, "INVALID_QUERY", null);
+  }
+
+  /** A field that does not exist or that the caller may not see: the two answer alike. */
+  public static RequestException unknownField(String path) {
+    return badRequest(
+        path, "Unknown field \"" + path + "\"", "UNKNOWN_FIELD", Map.of("field", path));
+  }
+
+  /** A control the validator refused. Its text is translated as it is, so it has no code on top. */
+  static RequestException badControl(String message) {
+    Map<String, Object> entry = new LinkedHashMap<>();
+    entry.put("path", "");
+    entry.put("message", message);
+    entry.put("code", "INVALID_QUERY");
+    entry.put("custom", true);
+    Map<String, Object> body = new LinkedHashMap<>();
+    body.put("message", message);
+    body.put("statusCode", 400);
+    body.put("errors", List.of(entry));
+    body.put("error", "Bad Request");
+    return new RequestException(400, message, body);
+  }
+
+  static RequestException duplicateKey(String key) {
+    String message = "Duplicate key \"" + key + "\"";
+    Map<String, Object> body = new LinkedHashMap<>();
+    body.put("statusCode", 400);
+    body.put("message", message);
+    body.put("error", "Bad Request");
+    return new RequestException(400, message, body);
+  }
+
+  /** The row does not exist, or is not the caller's to see: the two answer alike. */
+  public static RequestException notFound() {
+    Map<String, Object> body = new LinkedHashMap<>();
+    body.put("message", "Not found");
+    body.put("code", "NOT_FOUND");
+    body.put("statusCode", 404);
+    body.put("error", "Not Found");
+    return new RequestException(404, "Not found", body);
+  }
+}

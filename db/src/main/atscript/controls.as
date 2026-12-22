@@ -1,0 +1,41 @@
+// The controls each read endpoint takes. `node conformance/db.ts` compiles them into the resources.
+
+export interface QueryControls {
+    @expect.max 9007199254740991
+    $skip?: number.int.positive
+    @expect.max 9007199254740991
+    $limit?: number.int.positive
+    $count?: boolean
+    $sort?: SortControl
+    $nulls?: NullsControl
+    $select?: SelectControl | string[]
+    $actions?: boolean
+}
+
+export interface PagesControls {
+    @expect.pattern "^\d+$", "u", "Expected positive number"
+    $page?: string
+    @expect.pattern "^\d+$", "u", "Expected positive number"
+    $size?: string
+    $sort?: SortControl
+    $nulls?: NullsControl
+    $select?: SelectControl | string[]
+    $actions?: boolean
+}
+
+export interface OneControls {
+    $select?: SelectControl | string[]
+    $actions?: boolean
+}
+
+interface SortControl {
+    [*]: 1 | -1
+}
+
+interface NullsControl {
+    [*]: 'first' | 'last'
+}
+
+interface SelectControl {
+    [*]: 1 | 0
+}

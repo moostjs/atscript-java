@@ -3,9 +3,11 @@ package dev.atscript.db;
 import dev.atscript.AtNode;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * How a model is stored: its table, columns and keys. Immutable. Decided when the classes are
@@ -27,7 +29,7 @@ public final class AtTable {
   }
 
   /** A field that leads to rows of another table. */
-  public record Relation(String name, String direction, boolean many) {}
+  public record Relation(String name, String direction, boolean many, AtNode target) {}
 
   private final AtNode type;
   private final Map<String, Object> layout;
@@ -35,6 +37,8 @@ public final class AtTable {
   private final Map<String, Empty> objects;
   private final List<RowId> rowIds;
   private final List<Relation> relations;
+  private final Set<String> inside;
+  private final Map<String, List<AtColumn>> below = new HashMap<>();
 
   private AtTable(AtNode type) {
     this.type = type;
@@ -62,12 +66,19 @@ public final class AtTable {
       Map<String, Object> r = object(raw);
       relations.add(
           new Relation(
-              (String) r.get("name"), (String) r.get("direction"), (Boolean) r.get("isArray")));
+              (String) r.get("name"), (String) r.get("direction"), (Boolean) r.get("isArray"),
+              (AtNode) r.get("target")));
+    }
+    for (String path : objects.keySet()) {
+      below.put(
+          path,
+          columns.values().stream().filter(c -> c.path().startsWith(path + ".")).toList());
     }
     this.columns = Collections.unmodifiableMap(columns);
     this.objects = Collections.unmodifiableMap(objects);
     this.rowIds = List.copyOf(rowIds);
     this.relations = List.copyOf(relations);
+    this.inside = Set.copyOf(strings(layout.getOrDefault("inside", List.of())));
   }
 
   /**
@@ -132,6 +143,76 @@ public final class AtTable {
 
   public List<Relation> relations() {
     return relations;
+  }
+
+  /** Known paths without a column of their own: those inside JSON columns. */
+  Set<String> inside() {
+    return inside;
+  }
+
+  /** Sets of columns ({@link AtColumn#name}) that no two rows share: a sort by one is total. */
+  List<List<String>> unique() {
+    return list("unique").stream().map(AtTable::strings).toList();
+  }
+
+  /** Whether the model has a field at {@code path}, stored or not. */
+  boolean exists(String path) {
+    if (columns.containsKey(path) || objects.containsKey(path) || inside.contains(path)) {
+      return true;
+    }
+    Relation relation = relation(path);
+    if (relation == null) {
+      return false;
+    }
+    return relation.name().equals(path)
+        || relation.target().layout() != null
+            && of(relation.target()).exists(path.substring(relation.name().length() + 1));
+  }
+
+  /** Whether the rules show the field and every object around it. */
+  boolean visible(String path, ReadRules rules) {
+    if (rules == ReadRules.ALL) {
+      return true;
+    }
+    for (int dot = path.indexOf('.'); dot > 0; dot = path.indexOf('.', dot + 1)) {
+      if (!rules.visible(path.substring(0, dot))) {
+        return false;
+      }
+    }
+    return rules.visible(path);
+  }
+
+  /** The relation at {@code path} or around it, or null. */
+  Relation relation(String path) {
+    for (Relation relation : relations) {
+      if (path.startsWith(relation.name())
+          && (path.length() == relation.name().length()
+              || path.charAt(relation.name().length()) == '.')) {
+        return relation;
+      }
+    }
+    return null;
+  }
+
+  /** The column holding {@code path} inside its value, or null. */
+  AtColumn columnAround(String path) {
+    for (int dot = path.lastIndexOf('.'); dot > 0; dot = path.lastIndexOf('.', dot - 1)) {
+      AtColumn column = columns.get(path.substring(0, dot));
+      if (column != null) {
+        return column;
+      }
+    }
+    return null;
+  }
+
+  /** The columns of an object kept as columns. */
+  List<AtColumn> below(String path) {
+    return below.getOrDefault(path, List.of());
+  }
+
+  /** The fields the application computes after a read. */
+  List<String> hostFields() {
+    return strings(layout.getOrDefault("host", List.of()));
   }
 
   /** The type clients get, as plain values. */

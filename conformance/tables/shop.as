@@ -41,6 +41,7 @@ export interface Address {
     @db.column 'zip_code'
     zip?: string
     geo?: { lat: number, lon: number }
+    spot?: db.geoPoint
 }
 
 @db.table 'stock'
