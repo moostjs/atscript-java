@@ -78,6 +78,9 @@ const plain = (type: string, method: string, primitive?: string): TJava => ({
 
 const STRING = plain('#String', 'string')
 const OBJECT: TJava = { type: '#Object', read: v => v, write: v => v }
+/** How deep classes nest before one gets a file of its own. */
+const MAX_NESTING = 6
+
 const INT32_TAGS = ['int8', 'int16', 'int32', 'uint8', 'uint16']
 
 export function renderJava(graph: TGraph, options: TJavaOptions): TJavaFile[] {
@@ -250,10 +253,14 @@ class Renderer {
     }
     const def = this.def(node)
     const shape = this.shape(node)
-    if (shape === 'interface' && this.wouldCycle(outer, node)) {
-      let simple = `${outer.name.replaceAll('.', '')}${name}`
-      while (this.top.has(`${outer.pkg}.${simple}`.toLowerCase())) {
-        simple += 'Union'
+    const path = outer.name.split('.')
+    // (class files are named after every class around them: file systems limit that)
+    const deep = path.length >= MAX_NESTING
+    if (shape && (deep || (shape === 'interface' && this.wouldCycle(outer, node)))) {
+      const base = `${deep ? path[0] : path.join('')}${name}`
+      let simple = base
+      for (let n = 2; this.top.has(`${outer.pkg}.${simple}`.toLowerCase()); n++) {
+        simple = `${base}${n}`
       }
       const c = this.newClass(shape, outer.pkg, simple, node)
       this.top.set(`${outer.pkg}.${simple}`.toLowerCase(), c)
