@@ -76,10 +76,17 @@ const space = new db.DbSpace(() => new PostgresAdapter(driver as never), {
 const runtime: TDbRuntime = { db, space }
 // (test models may be wrong on purpose: what `@atscript/db` refuses has no answer to compare)
 const refused: string[] = []
+const probe = new Moost()
+class Probe extends AsDbReadableController<any> {
+  computeHost() {}
+}
 for (const [file, types] of models) {
   for (const [name, type] of types) {
     try {
-      if (db.isDbEntityType(type)) space.get(type).fieldDescriptors
+      if (!db.isDbEntityType(type)) continue
+      const table = space.get(type)
+      table.fieldDescriptors
+      new Probe(probe, table)
     } catch (error) {
       types.delete(name)
       refused.push(`${file}#${name}: ${(error as Error).message.slice(0, 110)}`)

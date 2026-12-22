@@ -66,13 +66,13 @@ class QueryLimitsTest {
           assertTrue(
               outcome(nested("r=$some(", "a=1", ")", 33))
                   .startsWith("Relational predicates nested deeper than 32 levels"));
-          assertEquals("ok", outcome(nested("$with=r(", "a=1", ")", 100)));
+          assertEquals("ok", outcome(nested("$with=r(", "a=1", ")", 32)));
           assertEquals(
-              "$with relations nested deeper than 100 levels",
-              outcome(nested("$with=r(", "a=1", ")", 101)));
+              "$with nested deeper than 32 levels",
+              outcome(nested("$with=r(", "a=1", ")", 33)));
           // (all three at once, in one stack)
           String filter = nested("(", nested("r=$some(", "a=1", ")", 32), ")", 100);
-          assertEquals("ok", outcome(nested("$with=r(", filter, ")", 100)));
+          assertEquals("ok", outcome(nested("$with=r(", filter, ")", 32)));
         });
   }
 
@@ -153,24 +153,6 @@ class QueryLimitsTest {
     public Integer not(Integer child) {
       return child;
     }
-  }
-
-  /** In TypeScript these names clash with what every object inherits. */
-  @Test
-  void namesOfJavaScriptObjectsAreOrdinaryFields() {
-    Map<String, Object> query = QueryUrl.parseUrl("constructor>1&a=2&1<__proto__<3&$sort=__proto__");
-    assertEquals(
-        "{\"constructor\":{\"$gt\":1},\"a\":2,\"__proto__\":{\"$gt\":1,\"$lt\":3}}",
-        AtJson.write(query.get("filter")));
-    assertEquals("{\"$sort\":{\"__proto__\":1}}", AtJson.write(query.get("controls")));
-    assertEquals(Set.of("$gt", "$lt", "$order"), Insights.of(query).get("__proto__"));
-  }
-
-  /** In TypeScript {@code -0} would write into the list. */
-  @Test
-  void exclusionsDoNotChangeAList() {
-    Map<String, Object> query = QueryUrl.parseUrl("$select=a,b&$select=-0,-length,-4294967294");
-    assertEquals("{\"$select\":[\"a\",\"b\"]}", AtJson.write(query.get("controls")));
   }
 
   @Test

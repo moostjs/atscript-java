@@ -59,11 +59,20 @@ export function requestsOf(layout: TTableLayout, wide = 40): string[] {
     for (const i of [0, 1, 2]) out.push(`one/${encodeURIComponent(String(sample(values[0]!, i)))}`)
   }
   out.push(
+    `query?$select=${first}&$select=-${last}`, `query?$select=-${first}&$select=-${last}`, 'query?$select=',
+    `query?$select=${first},-${last}&$count`, `query?$select=${paths.map(p => `-${p}`).join(',')}&$count`,
+    `pages?$select=${first},-nope`, `one/1?$select=${paths.map(p => `-${p}`).join(',')}`, 'query?__proto__=1',
+    `query?$select=${columns.filter(c => c.writeOnly).map(c => c.path).join(',') || first}&$count`,
+    `query?$select=${columns.filter(c => c.writeOnly).map(c => c.path).join(',') || first}`,
     'one/nope', 'one/1', 'one/40000', 'one/99999999999', 'one/1.5', 'one/-1', 'one/%207%20',
     'one/123e4567-e89b-42d3-a456-426614174000', 'one/a%2Fb', `one/1?${first}=1`, 'one/1?$nope=1',
     `one/1?$select=${last}`, 'one/1?$select=nope', 'one?nope=1', 'one', 'one?$select=nope',
     `query?$select=${paths.slice(0, 3).join(',')}`, `query?$select=${paths.map(p => `-${p}`).join(',')}`,
     `query?$select=${first},nope`, 'query?nope=1', 'query?$sort=nope', 'query?nope!=null&$sort=-nope',
+    `query?$select=-${last},${last}`, `query?$select=${last},-${last}`, `query?$select=-${last},${last}&$count`,
+    `query?$select=${paths.map(p => `-${p}`).join(',')}&$limit=0`,
+    `query?$select=${paths.map(p => `-${p}`).join(',')}&$skip=-1`,
+    `pages?$select=${paths.map(p => `-${p}`).join(',')}`,
     `query?$select=${first},-${last}`, `query?$select=-${first},${last}`,
     `query?${first}~=/a/i&${last}!=null`, `query?(${first}=1^${last}=null)&!(${first}=2)`,
     'pages?$page=0', 'pages?$page=x', 'pages?$size=0', 'pages?$size=-1', 'pages?$page=2&$size=1',

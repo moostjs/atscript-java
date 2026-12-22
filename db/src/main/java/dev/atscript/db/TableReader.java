@@ -64,6 +64,14 @@ public final class TableReader {
           table.name() + "." + table.hostFields().get(0)
               + ": @db.compute.host fields cannot be read yet");
     }
+    for (String path : table.preferredId()) {
+      AtColumn column = table.columns().get(path);
+      if (column != null && column.writeOnly()) {
+        throw new IllegalArgumentException(
+            "\"" + path + "\" identifies the rows of \"" + table.name()
+                + "\", so it cannot be @db.writeOnly: every response would reveal it");
+      }
+    }
     this.table = table;
     this.database = database;
     this.gate = new FieldGate(table);
@@ -92,6 +100,7 @@ public final class TableReader {
     check(request, rules);
     Map<String, Object> controls = request.controls;
     if (Boolean.TRUE.equals(controls.get("$count"))) {
+      selection.columns(controls.get("$select"), rules);
       row(controls, "$limit");
       row(controls, "$skip");
       checkValues(request.filter);
@@ -202,6 +211,7 @@ public final class TableReader {
 
   private void check(Request request, ReadRules rules) {
     gate.filter(request.filter, rules);
+    Selection.checkMixed(request.controls.get("$select"));
     if (request.controls.get("$sort") instanceof Map<?, ?> sort) {
       sort.keySet().forEach(path -> gate.sort((String) path, rules));
     }
@@ -259,6 +269,9 @@ public final class TableReader {
 
   private List<Map<String, Object>> rows(
       List<AtColumn> columns, Sql where, String orderBy, Long limit, Long skip) {
+    if (columns.isEmpty()) {
+      throw RequestException.invalidQuery("$select", "it excludes every field");
+    }
     StringBuilder text = new StringBuilder("SELECT ");
     for (int i = 0; i < columns.size(); i++) {
       text.append(i > 0 ? ", " : "").append(Sql.quote(columns.get(i).name()));

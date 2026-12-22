@@ -17,7 +17,7 @@ public final class QueryUrl {
    * {@code $with} bodies inside each other. Every level repeats the insights of those below it, so
    * the work grows with the cube of the depth, and each level takes stack.
    */
-  private static final int MAX_WITH_DEPTH = 100;
+  private static final int MAX_WITH_DEPTH = 32;
 
   private QueryUrl() {}
 
@@ -194,14 +194,14 @@ public final class QueryUrl {
       relation.put("filter", new LinkedHashMap<>());
       relation.put("controls", new LinkedHashMap<>());
       if (open >= 0) {
+        if (depth >= MAX_WITH_DEPTH) {
+          throw new QuerySyntaxException(
+              "$with nested deeper than " + MAX_WITH_DEPTH + " levels");
+        }
         if (UrlText.closeParen(item, open, true) != item.length() - 1) {
           throw new QuerySyntaxException(
               "Malformed $with relation \"" + item + "\": expected one closed body, " + name
                   + "( … )");
-        }
-        if (depth >= MAX_WITH_DEPTH) {
-          throw new QuerySyntaxException(
-              "$with relations nested deeper than " + MAX_WITH_DEPTH + " levels");
         }
         String body = item.substring(open + 1, item.length() - 1);
         if (!body.isEmpty()) {
@@ -228,7 +228,7 @@ public final class QueryUrl {
       int colon = item.lastIndexOf(':');
       String term = colon < 0 ? item : item.substring(0, colon);
       boolean descending = term.startsWith("-");
-      String field = descending ? term.substring(1) : term;
+      String field = FilterParser.checkFieldName(descending ? term.substring(1) : term);
       order.put(field, descending ? -1L : 1L);
       if (colon >= 0) {
         nulls(controls, key, item, field, item.substring(colon + 1));
@@ -259,30 +259,29 @@ public final class QueryUrl {
   /** A list of fields and computed entries, or, for {@code -field} items, an object of 0 and 1. */
   private static void select(Map<String, Object> controls, String value) {
     List<String> items = UrlText.split(value, ',');
-    boolean excludes = items.stream().anyMatch(item -> item.startsWith("-"));
+    if (items.stream().allMatch(String::isEmpty)) {
+      // ($select= names nothing: as if it were not there)
+      return;
+    }
     boolean computes = items.stream().anyMatch(QueryUrl::isCall);
+    boolean lists = computes || items.stream().noneMatch(item -> item.startsWith("-"));
     Object known = controls.get("$select");
-    if (computes || !excludes) {
-      if (!(known instanceof List)) {
-        controls.put("$select", new ArrayList<>());
+    if (known != null && known instanceof List != lists) {
+      throw new QuerySyntaxException(
+          "$select either lists fields or excludes some (-field), not both");
+    }
+    for (String item : items) {
+      if (item.isEmpty()) {
+        continue;
       }
-      List<Object> out = list(controls, "$select");
-      for (String item : items) {
-        if (!item.isEmpty()) {
-          out.add(isCall(item) ? call(item) : item);
-        }
-      }
-    } else if (!(known instanceof List)) {
-      Map<String, Object> out = object(controls, "$select");
-      for (String item : items) {
-        if (item.startsWith("-")) {
-          out.put(item.substring(1), 0L);
-        } else if (!item.isEmpty()) {
-          out.put(item, 1L);
-        }
+      if (lists) {
+        list(controls, "$select").add(isCall(item) ? call(item) : item);
+      } else if (item.startsWith("-")) {
+        object(controls, "$select").put(FilterParser.checkFieldName(item.substring(1)), 0L);
+      } else {
+        object(controls, "$select").put(FilterParser.checkFieldName(item), 1L);
       }
     }
-    // (an exclusion after a list of fields changes nothing: the list names all there is)
   }
 
   /** Whether an item starts with {@code name(}. */

@@ -3,7 +3,7 @@
  * module must reproduce it.
  *
  *   node conformance/query.ts                            the committed corpus, over its own inputs
- *   node conformance/query.ts --specs <uniqu checkout>   takes the inputs of the specs again first
+ *   node conformance/query.ts --specs <uniqu checkout>   adds the inputs of the specs first
  *   node conformance/query.ts --random <n> --out <dir> [--seed <n>]   a larger random corpus
  *
  * It also writes the time zone names the query module reads: Java cannot tell an alias from a
@@ -347,12 +347,13 @@ const pick = <T>(list: readonly T[]): T => list[below(list.length)]
 const some = (max: number, make: () => string, separator: string) =>
   Array.from({ length: 1 + below(max) }, make).join(separator)
 
-const FIELDS = ['a', 'b', 'age', 'status', 'client.name', 'items.0.qty', '_id', '007', 'createdAt', 'n']
+const FIELDS = ['a', 'b', 'age', 'status', 'client.name', 'items.0.qty', '_id', '007', 'createdAt', 'n', 'constructor']
 const PIECES = [
   ...'&^()!{}=<>~,\'\\|:$-+*/%. \t\n0159azT_#"@é\u2028\u00A0\uFEFF',
   ...['&&', '%27', '%5C', "\\'", '%C2%A0', '%20', '%2B', '%26', '%', '%E2%82%AC', '%C0%80', '%ED%A0%80', '%2527'],
   ...['$some(', '$none(', '!(', '$with=', '$select=', '$from=(', '$having=', '$sort=', '$rowOrder=', '$groupBy='],
   ...['bucket(', 'count(', 'sum(', 'expr(', 'coalesce(', 'countDistinct(', ':first', ':last', ':x', '|', '*'],
+  ...['__proto__', 'toString', '-length', '&$select=-0', '&$select='],
   ...['true', 'null', '-0', '1e3', '9007199254740993', '0.30000000000000004', '1.50', '😀', '2026-01-01'],
   ...['$limit=', '$skip=0x1F', '$count', '$exists=', '$!exists=', 'week,,sun', 'Europe/Berlin', 'US/Eastern'],
 ]
@@ -433,15 +434,6 @@ function mutate(text: string, seeds: readonly string[]): string {
   ])()
 }
 
-/** Two known differences: names every JavaScript object inherits, and `-1` after a `$select` list. */
-const INHERITED = Object.getOwnPropertyNames(Object.prototype)
-const differs = (text: string) => {
-  let decoded = text
-  for (let i = 0; i < 3; i++) decoded = decoded.replace(/%2D/gi, '-').replace(/%25/g, '%')
-  const selects = decoded.split(/\$select/).length > 2 || /%24select/i.test(decoded)
-  return INHERITED.some(name => decoded.includes(name)) || (selects && /-(\d|length)/.test(decoded))
-}
-
 const HOSTILE = [null, 0, 1, -1, 5, '', '*', 'a', 'n', '__as_x', [], {}, true, false, ['a'], [null], { a: 1 }]
 const HOSTILE_KEYS = ['$as', '$fn', '$field', '$expr', '$bucket', '$where', '$and', '$not', '$some', '$from', 'a', '7']
 
@@ -473,7 +465,7 @@ function* randomQueries(count: number, seeds: readonly string[]): Generator<Case
   while (seen.size < count) {
     let text = random() < 0.5 ? pick(seeds) : query(2)
     if (random() < 0.45) for (let i = 1 + below(2); i > 0; i--) text = mutate(text, seeds)
-    if (text.length > 1500 || seen.has(text) || differs(text)) continue
+    if (text.length > 1500 || seen.has(text)) continue
     seen.add(text)
     const result = run('query', [text])
     if (result) yield result
@@ -524,9 +516,14 @@ function write(file: string, cases: Iterable<Case>): Case[] {
 }
 
 const specsFile = path.join(here, 'golden/query/specs.json')
-const specs = args.specs
-  ? await specInputs(args.specs)
-  : (JSON.parse(readFileSync(specsFile, 'utf8')) as Case[]).map(([fn, input]): [string, unknown] => [fn, input])
+const specs = (JSON.parse(readFileSync(specsFile, 'utf8')) as Case[]).map(
+  ([fn, input]): [string, unknown] => [fn, input]
+)
+if (args.specs) {
+  // (added to those recorded before: which ones the cap leaves out changes with every new spec)
+  const known = new Set(specs.map(spec => JSON.stringify(spec)))
+  specs.push(...(await specInputs(args.specs)).filter(spec => !known.has(JSON.stringify(spec))))
+}
 const runAll = (inputs: Array<[string, unknown]>) =>
   inputs.map(([fn, input]) => run(fn, input)).filter(c => c !== undefined)
 const specCases = runAll(specs)

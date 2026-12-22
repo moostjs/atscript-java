@@ -62,6 +62,21 @@ final class FilterParser {
     return token;
   }
 
+  private String field() {
+    return checkFieldName(take(TokenType.WORD).value());
+  }
+
+  /**
+   * Refuses the one name JavaScript cannot set on an object, so that a query means the same in every
+   * runtime.
+   */
+  static String checkFieldName(String name) {
+    if (name.equals("__proto__")) {
+      throw new QuerySyntaxException("\"__proto__\" is not a field name");
+    }
+    return name;
+  }
+
   private boolean match(TokenType type) {
     if (next(0, type)) {
       at++;
@@ -124,7 +139,7 @@ final class FilterParser {
         || (next(1, TokenType.BANG) && next(2, TokenType.LBRACE))) {
       return inList();
     }
-    String field = take(TokenType.WORD).value();
+    String field = field();
     Token op = take();
     Token relation = peek(0);
     if (relation != null
@@ -172,7 +187,7 @@ final class FilterParser {
       at = start;
       return null;
     }
-    String field = take(TokenType.WORD).value();
+    String field = field();
     Token second = take();
     if (second.type() != TokenType.LT && second.type() != TokenType.LTE) {
       throw new QuerySyntaxException("Invalid between syntax at pos " + second.pos());
@@ -187,13 +202,13 @@ final class FilterParser {
     take(TokenType.EQ);
     Map<String, Object> out = new LinkedHashMap<>();
     do {
-      out.put(take(TokenType.WORD).value(), Values.entry("$exists", positive));
+      out.put(field(), Values.entry("$exists", positive));
     } while (match(TokenType.COMMA));
     return out;
   }
 
   private Map<String, Object> inList() {
-    String field = take(TokenType.WORD).value();
+    String field = field();
     boolean negated = match(TokenType.BANG);
     take(TokenType.LBRACE);
     List<Object> items = new ArrayList<>();

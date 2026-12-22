@@ -1,6 +1,7 @@
 package dev.atscript.db;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.zaxxer.hikari.HikariConfig;
@@ -63,6 +64,25 @@ class TableReaderTest {
   }
 
   @Test
+  void refusesAnIdThatCannotBeRead() throws Exception {
+    Path shop = Path.of("../conformance/golden/tables/graph.json");
+    Map<String, Object> graph = object(AtJson.parse(Files.readString(shop)));
+    Map<String, Object> tables = object(graph.get("tables"));
+    String name = tables.keySet().iterator().next();
+    Map<String, Object> table = object(tables.get(name));
+    String id = (String) ((List<?>) table.get("preferredId")).get(0);
+    for (Object column : (List<?>) table.get("columns")) {
+      if (id.equals(object(column).get("path"))) {
+        object(column).put("writeOnly", true);
+      }
+    }
+    AtTable sealed = AtTable.of(AtGraph.parse(AtJson.write(graph)).type("shop.as", name.split("#")[1]));
+    IllegalArgumentException refused =
+        assertThrows(IllegalArgumentException.class, () -> new TableReader(sealed, new Recorder()));
+    assertTrue(refused.getMessage().contains("cannot be @db.writeOnly"), refused.getMessage());
+  }
+
+  @Test
   void answersAsTheTypeScriptServer() throws Exception {
     AtGraph graph = AtGraph.parse(Files.readString(DIR.resolve("graph.json")));
     Map<String, Object> golden = object(AtJson.parse(Files.readString(DIR.resolve("reads.json"))));
@@ -86,7 +106,7 @@ class TableReaderTest {
                 : (List<?>) object(entry.getValue()).get("rows");
         String got = answer(reader, request);
         String body = (String) bodies.get(((Number) answer.get(4)).intValue());
-        if (differsOnPurpose(table, body, got) || leaks(table, (List<?>) answer.get(5))) {
+        if (differsOnPurpose(body, got)) {
           intended++;
           continue;
         }
@@ -118,18 +138,20 @@ class TableReaderTest {
 
   /**
    * The statements of the TypeScript server, with the marks of JDBC and all columns by name. It
-   * counts the rows of every page, also of one that is not full and so tells their number.
+   * counts the rows of every page, also of one that is not full and so tells their number, or that
+   * is refused.
    */
   private static String sql(AtTable table, List<?> statements, int sent) {
     String all =
         String.join(
             ", ", table.columns().values().stream().map(c -> Sql.quote(c.name())).toList());
     List<Object> out = new ArrayList<>();
+    int last = statements.size() - 1;
     boolean spared =
-        statements.size() == 2
-            && sent == 1
-            && ((String) ((List<?>) statements.get(1)).get(0)).startsWith("SELECT COUNT(*)");
-    for (Object statement : spared ? statements.subList(0, 1) : statements) {
+        last >= 0
+            && sent == last
+            && ((String) ((List<?>) statements.get(last)).get(0)).startsWith("SELECT COUNT(*)");
+    for (Object statement : spared ? statements.subList(0, last) : statements) {
       List<?> parts = (List<?>) statement;
       String text = ((String) parts.get(0)).replaceAll("\\$\\d+", "?");
       out.add(List.of(text.replace("SELECT * FROM", "SELECT " + all + " FROM"), parts.get(1)));
@@ -139,26 +161,13 @@ class TableReaderTest {
 
   /**
    * Where this server answers otherwise and should: it names no relations or distances to filter by,
-   * as it has none yet, and always refuses to mix fields with exclusions, also in a view without an
-   * id.
+   * as it has none yet.
    */
-  private static boolean differsOnPurpose(AtTable table, String expected, String got) {
+  private static boolean differsOnPurpose(String expected, String got) {
     return expected.contains("\"code\":\"NAVIGATION_PATH\"")
             && got.contains("\"code\":\"NAVIGATION_PATH\"")
         || expected.replace(", $geoWithin)", ")").equals(got.substring(got.indexOf(' ') + 1))
-            && expected.contains("$geoWithin")
-        || table.preferredId().isEmpty()
-            && got.contains("Mixed inclusion/exclusion $select maps are not supported");
-  }
-
-  /**
-   * Whether the TypeScript server read write-only fields: it reads all columns of a view without an
-   * id when a client excludes every field it may see.
-   */
-  private static boolean leaks(AtTable table, List<?> statements) {
-    return !statements.isEmpty()
-        && ((String) ((List<?>) statements.get(0)).get(0)).startsWith("SELECT * FROM")
-        && table.columns().values().stream().anyMatch(AtColumn::writeOnly);
+            && expected.contains("$geoWithin");
   }
 
   /** An answer with the keys of its objects in order: the order means nothing to a client. */
