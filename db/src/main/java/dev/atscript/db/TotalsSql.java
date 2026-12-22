@@ -299,7 +299,7 @@ final class TotalsSql {
   private static String any(String column, Source source) {
     String type =
         source.held() == null ? "" : source.held().sqlType().trim().toLowerCase(java.util.Locale.ROOT);
-    if (type.startsWith("bool")) {
+    if (type.startsWith("bool") && !type.endsWith("[]")) {
       return "BOOL_AND(" + column + ")";
     }
     return type.endsWith("[]") || ORDERED.matcher(type).matches()

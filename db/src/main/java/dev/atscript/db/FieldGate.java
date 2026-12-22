@@ -494,6 +494,10 @@ final class FieldGate {
    */
   void related(Map<?, ?> filter, Map<String, Object> controls) {
     checkLogic(filter);
+    encrypted(filter);
+    if (controls.get("$sort") instanceof Map<?, ?> keys) {
+      keys.keySet().forEach(path -> encrypted((String) path, Place.SORT));
+    }
     eachField(
         filter,
         (path, value) -> {
@@ -518,6 +522,31 @@ final class FieldGate {
       }
     }
     values(filter);
+  }
+
+  /** Refuses to compare with a sealed value: the database cannot, it would just find nothing. */
+  private void encrypted(Map<?, ?> filter) {
+    if (table.sealed()) {
+      eachField(
+          filter,
+          (path, value) -> {
+            if (!Filters.hasRelationOp(value)) {
+              encrypted(path, Place.FILTER);
+            }
+          });
+    }
+  }
+
+  private void encrypted(String path, Place place) {
+    AtColumn column = table.columns().get(path);
+    AtColumn around = column == null ? table.columnAround(path) : column;
+    if (around != null && around.encrypted()) {
+      boolean sort = place == Place.SORT;
+      throw RequestException.sealing(
+          path,
+          "Cannot " + (sort ? "sort by" : "filter on") + " encrypted field \"" + path + "\"",
+          sort ? "ENC_FIELD_SORT" : "ENC_FIELD_FILTER");
+    }
   }
 
   private void part(String path, Place place, Object value) {
@@ -555,6 +584,15 @@ final class FieldGate {
           null);
     }
     AtColumn around = table.columnAround(path);
+    if (around != null && around.encrypted()) {
+      throw badPart(
+          path,
+          place,
+          "Cannot select \"" + path + "\" — inside encrypted field \"" + around.path()
+              + "\"; select \"" + around.path() + "\" instead",
+          "FIELD_ENCRYPTED",
+          null);
+    }
     if (around == null) {
       throw RequestException.invalidPart(
           path, "Unknown field \"" + path + "\"", "UNKNOWN_FIELD", Map.of("field", path));
@@ -643,6 +681,7 @@ final class FieldGate {
 
   /** Refuses values the fields cannot have, first those in conditions on related rows. */
   void values(Map<?, ?> filter) {
+    encrypted(filter);
     eachField(
         filter,
         (path, value) -> {

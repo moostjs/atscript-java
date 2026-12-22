@@ -261,7 +261,7 @@ final class FilterSql implements FilterVisitor<FilterSql.Part> {
       params.add(column.kinds().convert(lookup(column, one)));
     }
     if (params.isEmpty()) {
-      return plain(not ? Sql.ALWAYS : Sql.NEVER);
+      return not ? plain(Sql.ALWAYS) : new Part(Sql.NEVER, column, name);
     }
     boolean mergeable = !not && !params.contains(null);
     return new Part(
@@ -343,7 +343,9 @@ final class FilterSql implements FilterVisitor<FilterSql.Part> {
       List<Object> all = values.remove(part.column);
       if (all != null) {
         out.add(
-            new Part(inList(part.column, part.name, all, " IN ("), part.column, part.name));
+            all.isEmpty()
+                ? part
+                : new Part(inList(part.column, part.name, all, " IN ("), part.column, part.name));
       }
     }
     return out;

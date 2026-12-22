@@ -121,7 +121,7 @@ final class RelatedChecks {
           "Nested writes to \"" + relation.name() + "\" need single-field junction foreign keys");
     }
     for (AtTable needed : between == null ? List.of(target) : List.of(target, between)) {
-      String problem = RowWriter.problem(needed);
+      String problem = RowWriter.problem(needed, writers.database);
       if (problem != null) {
         throw RequestException.unsupported(relation.name(), problem);
       }

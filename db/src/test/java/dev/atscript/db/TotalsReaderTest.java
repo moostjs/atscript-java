@@ -25,10 +25,15 @@ class TotalsReaderTest {
   private static final Pattern MARK = Pattern.compile("\\$(\\d+)");
   private static final Pattern SOME = Pattern.compile("\\$(?:limit|skip)=");
   private static final Pattern DIGITS =
-      Pattern.compile("CAST\\(CAST\\((\\w+\\(\"[^\"]+\"\\)(?: FILTER \\(WHERE \"\\w+\"\\))?) AS BIGINT\\) AS TEXT\\)");
+      Pattern.compile("CAST\\(CAST\\((\"\\w+\"|\\w+\\(\"[^\"]+\"\\)(?: FILTER \\(WHERE \"\\w+\"\\))?) AS BIGINT\\) AS TEXT\\)");
 
   /** Gives the rows the other server got, and remembers the statement. */
   static final class Recorder implements Database {
+    @Override
+    public FieldCipher cipher() {
+      return TableReaderTest.CIPHER;
+    }
+
     Sql sent;
     List<?> rows = List.of();
 

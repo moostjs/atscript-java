@@ -32,6 +32,7 @@ public final class JdbcDatabase implements Database {
 
   private final DataSource source;
   private final Transactions transactions;
+  private final FieldCipher cipher;
 
   /** The connection of the transaction this thread is in, when they are this object's own. */
   private final ThreadLocal<Connection> open = new ThreadLocal<>();
@@ -43,8 +44,22 @@ public final class JdbcDatabase implements Database {
 
   /** {@code source} must give the connection of the transaction {@code transactions} has open. */
   public JdbcDatabase(DataSource source, Transactions transactions) {
+    this(source, transactions, null);
+  }
+
+  /**
+   * @param transactions null for transactions of this object's own
+   * @param cipher for tables with {@code @db.encrypted} fields; may be null
+   */
+  public JdbcDatabase(DataSource source, Transactions transactions, FieldCipher cipher) {
     this.source = source;
     this.transactions = transactions;
+    this.cipher = cipher;
+  }
+
+  @Override
+  public FieldCipher cipher() {
+    return cipher;
   }
 
   @Override

@@ -1,6 +1,7 @@
 package dev.atscript.spring;
 
 import dev.atscript.db.Database;
+import dev.atscript.db.FieldCipher;
 import dev.atscript.db.JdbcDatabase;
 import dev.atscript.db.Transactions;
 import jakarta.servlet.ServletContext;
@@ -42,10 +43,14 @@ public class AtscriptConfiguration {
     return new TablePaths(mappings, beans, servlet);
   }
 
-  /** Reads and writes join the transaction of the service that asks for them. */
+  /**
+   * Reads and writes join the transaction of the service that asks for them. An app with {@code
+   * @db.encrypted} fields has a bean with their keys.
+   */
   @Bean
   @ConditionalOnMissingBean
-  Database atscriptDatabase(DataSource source, PlatformTransactionManager manager) {
+  Database atscriptDatabase(
+      DataSource source, PlatformTransactionManager manager, ObjectProvider<FieldCipher> cipher) {
     TransactionTemplate template = new TransactionTemplate(manager);
     return new JdbcDatabase(
         new TransactionAwareDataSourceProxy(source),
@@ -54,7 +59,8 @@ public class AtscriptConfiguration {
           public <T> T run(Supplier<T> work) {
             return template.execute(status -> work.get());
           }
-        });
+        },
+        cipher.getIfAvailable());
   }
 
   /**

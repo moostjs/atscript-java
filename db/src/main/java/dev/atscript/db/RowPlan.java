@@ -106,8 +106,9 @@ final class RowPlan {
 
   /** A value of the database as the model has it: exact numbers as text, small ones as numbers. */
   static Object value(AtColumn column, Object cell, boolean view) {
-    if (cell == null) {
-      return null;
+    // (a sealed value comes as it was given)
+    if (cell == null || column.encrypted()) {
+      return cell;
     }
     if (column.point() && cell instanceof String hex) {
       return GeoPoint.parse(hex);

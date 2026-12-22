@@ -112,6 +112,10 @@ const MAKE: Record<string, (i: number) => Record<string, unknown>> = {
     name: pick(TEXTS), at: [4.9 + i / 1e5 + pick([0, 0.01, -0.02, 1, 170]), 52.4 + pick([0, 0.01, -0.5, -140, 37])], partOf: i === 0 ? undefined : maybe(1 + (i % Math.min(i, 6))),
     area: maybe({ center: maybe([5 + i / 100, 52]), size: maybe(pick(NUMBERS)) }), exit: maybe([4.9, 52.4]), gate: maybe([-179.99 + (i % 3) * 179.99, i]),
   }),
+  Vault: i => ({
+    name: pick(TEXTS), pin: maybe(`pin ${pick(TEXTS)}`), limit: pick(NUMBERS), sum: maybe(pick(['0', '12.50'])), count: maybe(pick(['5', '9223372036854775807'])), open: maybe(next() < 0.5), mail: maybe(' Ann@Example.com '),
+    card: maybe({ number: pick(TEXTS), until: maybe('2030'), limits: [1.5, i] }), codes: TEXTS.slice(0, i % 4), contact: { phone: maybe('+31 20'), city: maybe(pick(TEXTS)) }, notes: maybe({ text: 'x' }), secret: maybe('hidden'), partOf: i === 0 ? undefined : maybe(1 + (i % Math.min(i, 6))),
+  }),
   Sale: i => ({
     region: pick(['n', 'N', 's', 'é']), channel: maybe(pick(['web', 'shop'])), currency: pick(['EUR', 'USD']),
     // (around the ends of days, weeks, years and summer time)
@@ -284,7 +288,7 @@ export const liveWrites: Record<string, Array<[string, string, unknown?]>> = {
 export async function fill(driver: PgDriver, space: any, models: TLoadedModels): Promise<void> {
   const all = new Map([...models.values()].flatMap(types => [...types]))
   const types = Object.keys(MAKE).map(name => [name, all.get(name)!] as const)
-  await driver.exec('DROP TABLE IF EXISTS customers, coupons, tasks, teams, authors, tags, book_tags, shelves, copies, marks, clients, people, projects, memberships, stages, checks, remarks, reviews, articles, writers, badges, sales, places, __atscript_control, __atscript_counters CASCADE')
+  await driver.exec('DROP TABLE IF EXISTS customers, coupons, tasks, teams, authors, tags, book_tags, shelves, copies, marks, clients, people, projects, memberships, stages, checks, remarks, reviews, articles, writers, badges, sales, places, vaults, __atscript_control, __atscript_counters CASCADE')
   await driver.exec('DROP SCHEMA IF EXISTS warehouse CASCADE; CREATE SCHEMA warehouse')
   await driver.exec('DROP SCHEMA IF EXISTS library CASCADE; CREATE SCHEMA library')
   await syncSchema(space, types.map(([, type]) => type))

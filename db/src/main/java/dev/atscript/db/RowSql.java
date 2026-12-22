@@ -114,6 +114,9 @@ final class RowSql {
     if (value == null) {
       return null;
     }
+    if (column.encrypted()) {
+      return database.cipher().seal(value);
+    }
     if (column.point()
         && value instanceof List<?> point
         && point.size() == 2

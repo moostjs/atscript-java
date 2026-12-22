@@ -29,6 +29,11 @@ public interface Database {
    */
   <T> T transaction(Supplier<T> work);
 
+  /** What seals the values of {@code @db.encrypted} fields, or null: then no table may have any. */
+  default FieldCipher cipher() {
+    return null;
+  }
+
   /** The database's name for the type a column really has, such as {@code jsonb}. */
   String columnType(AtTable table, AtColumn column);
 }

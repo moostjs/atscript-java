@@ -63,14 +63,9 @@ final class RowSource {
   }
 
   /** Why the rows of a table cannot be read yet, or null. */
-  static String problem(AtTable table) {
-    for (AtColumn column : table.columns().values()) {
-      if (column.encrypted()) {
-        return table.name() + "." + column.path() + ": @db.encrypted fields cannot be read yet";
-      }
-    }
+  static String problem(AtTable table, Database database) {
     return table.hostFields().isEmpty()
-        ? null
+        ? FieldCipher.problem(table, database)
         : table.name() + "." + table.hostFields().get(0)
             + ": @db.compute.host fields cannot be read yet";
   }
@@ -213,7 +208,11 @@ final class RowSource {
 
   /** {@code more}: what the statement gives after the columns, for the caller. */
   private Found found(List<AtColumn> shown, List<AtColumn> columns, Sql sql, List<AtColumn> more) {
-    List<Object[]> cells = database.select(sql, with(columns, more));
+    List<AtColumn> all = with(columns, more);
+    List<Object[]> cells = database.select(sql, all);
+    if (table.sealed()) {
+      database.cipher().open(table, all, cells);
+    }
     return new Found(
         table,
         columns,

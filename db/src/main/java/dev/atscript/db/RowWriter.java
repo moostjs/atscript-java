@@ -109,16 +109,10 @@ final class RowWriter {
   }
 
   /** Why rows of a table cannot be written, or null. */
-  static String problem(AtTable table) {
-    if (table.view()) {
-      return table.name() + " is a view: its rows cannot be written";
-    }
-    for (AtColumn column : table.columns().values()) {
-      if (column.encrypted()) {
-        return table.name() + "." + column.path() + ": @db.encrypted fields cannot be written yet";
-      }
-    }
-    return null;
+  static String problem(AtTable table, Database database) {
+    return table.view()
+        ? table.name() + " is a view: its rows cannot be written"
+        : FieldCipher.problem(table, database);
   }
 
   AtTable table() {
@@ -306,7 +300,26 @@ final class RowWriter {
     for (Item item : items) {
       values.dropIgnored(item.row);
       values.dropEmpty(item.row);
+      refuseSealedChanges(item.row);
       address(item, level.reads());
+    }
+  }
+
+  /** A sealed value can only be given anew: the database cannot add to it. */
+  private void refuseSealedChanges(Map<String, Object> patch) {
+    if (!table.sealed()) {
+      return;
+    }
+    for (AtColumn column : table.columns().values()) {
+      if (column.encrypted()
+          && Values.at(patch, column.path()) instanceof Map<?, ?> value
+          && value.keySet().stream().anyMatch(key -> ((String) key).startsWith("$"))) {
+        throw RequestException.sealing(
+            column.path(),
+            "Operator patch ops are not allowed on encrypted field \"" + column.path()
+                + "\" — assign a plain value instead (it re-encrypts)",
+            "ENC_FIELD_PATCH_OP");
+      }
     }
   }
 

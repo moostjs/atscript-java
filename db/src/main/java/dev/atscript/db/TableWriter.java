@@ -32,14 +32,14 @@ public final class TableWriter {
   private final RowSql sql;
 
   /**
-   * @throws IllegalArgumentException for a view, or a table with fields this version cannot write
+   * @throws IllegalArgumentException for a view, or sealed fields without a key
    */
   public TableWriter(AtTable table, Database database) {
     this(table, database, Clock.systemUTC(), () -> UUID.randomUUID().toString());
   }
 
   TableWriter(AtTable table, Database database, Clock clock, Supplier<String> uuids) {
-    String problem = RowWriter.problem(table);
+    String problem = RowWriter.problem(table, database);
     if (problem != null) {
       throw new IllegalArgumentException(problem);
     }

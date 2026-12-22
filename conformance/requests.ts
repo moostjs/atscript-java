@@ -1,6 +1,7 @@
 /** Read requests that reach every rule of a table, and the rows its database would answer with. */
 import { buildUrl } from '@uniqu/url/builder'
 
+import { sealed } from './encryption.ts'
 import type { TColumnLayout, TTableLayout } from '../packages/java/src/tables.ts'
 
 const VALUES = [1, 0, -5, 1.5, 12345678901, 'x', '12', ' 07 ', '1e3', 'true', true, null]
@@ -294,7 +295,9 @@ export function rowsOf(layout: TTableLayout, vectors: Set<string>): Array<Record
           ? null
           : vectors.has(column.path)
             ? ['[1,2.5]', [1, 2], '[]'][i]
-            : stored(column, i),
+            : column.encrypted
+              ? sealed(['number', 'decimal', 'long', 'boolean', 'string'].includes(column.design) ? sample(column, i) : [{ a: [1, null, { b: 'c' }] }, ['x', 1.5], {}][i])
+              : stored(column, i),
       ]),
     ])
   )

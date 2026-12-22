@@ -64,7 +64,7 @@ public final class TableReader {
    *     that do not fit it or each other
    */
   public TableReader(AtTable table, Database database, List<TableAction> actions) {
-    String problem = RowSource.problem(table);
+    String problem = RowSource.problem(table, database);
     if (problem != null) {
       throw new IllegalArgumentException(problem);
     }

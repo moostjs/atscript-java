@@ -12,7 +12,10 @@ import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -39,6 +42,18 @@ class TableReaderTest {
   private static final Pattern COLUMNS =
       Pattern.compile("^((?:SELECT \\* FROM \\()?SELECT )(\"[^\"]+\"(?:, \"[^\"]+\")*)");
   private static final Pattern MARK = Pattern.compile("\\$(\\d+)");
+  /** As the TypeScript server of the recordings: sealed values are the same each time. */
+  static final FieldCipher CIPHER =
+      new FieldCipher("k", Map.of("k", new byte[32]))
+          .with(
+              text -> {
+                try {
+                  return Arrays.copyOf(MessageDigest.getInstance("SHA-256").digest(text), 12);
+                } catch (NoSuchAlgorithmException e) {
+                  throw new IllegalStateException(e);
+                }
+              });
+
   private static final Pattern NEAR =
       Pattern.compile(
           " AND ST_DWithin\\(\"\\w+\", ST_SetSRID\\(ST_MakePoint\\(\\?, \\?\\), 4326\\)::geography, \\?\\)(?=\\) AS \"_g\")");
@@ -57,11 +72,16 @@ class TableReaderTest {
     }
     HikariConfig config = new HikariConfig();
     config.setJdbcUrl(url.replace("{part}", part));
-    return new JdbcDatabase(new HikariDataSource(config));
+    return new JdbcDatabase(new HikariDataSource(config), null, CIPHER);
   }
 
   /** Answers with prepared rows and remembers the statements. */
   private static final class Recorder implements Database {
+    @Override
+    public FieldCipher cipher() {
+      return TableReaderTest.CIPHER;
+    }
+
     final List<Object> statements = new ArrayList<>();
     List<?> rows = List.of();
 

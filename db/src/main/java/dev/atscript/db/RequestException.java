@@ -105,6 +105,11 @@ public final class RequestException extends RuntimeException {
         503, "Service Unavailable", message, code, List.of(entry("", message, null, null)));
   }
 
+  /** A sealed value that cannot be read or changed as asked. */
+  static RequestException sealing(String path, String message, String code) {
+    return of(400, "Bad Request", message, code, List.of(entry(path, message, null, null)));
+  }
+
   /** There is no such place to look things up in. */
   static RequestException badIndex(String path, String message) {
     return of(

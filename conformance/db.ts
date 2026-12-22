@@ -192,8 +192,8 @@ const bodies = new Map<string, number>()
 let requests = 0
 for (const [name, mount] of paths) {
   const layout = graph.tables[name]!
-  // (sealed and computed values are not read in Java yet: such tables are refused)
-  if (layout.host || layout.columns.some(column => column.encrypted)) continue
+  // (values the host computes are not read in Java yet: such tables are refused)
+  if (layout.host) continue
   const answers: unknown[] = []
   const own = args.database ? [] : rowsOf(layout, vectorsOf(name))
   asked = name.split('#')[0]!
@@ -221,7 +221,7 @@ const grouped: Record<string, unknown> = {}
 const groupedBodies = new Map<string, number>()
 for (const [name, mount] of paths) {
   const layout = graph.tables[name]!
-  if (layout.host || layout.columns.some(column => column.encrypted)) continue
+  if (layout.host) continue
   rows = args.database ? [] : rowsOf(layout, vectorsOf(name))
   const answers: unknown[] = []
   for (const request of aggregateRequests(name, layout, Number(args.many), Number(args.wide))) {

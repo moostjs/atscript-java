@@ -43,6 +43,11 @@ class TableWriterTest {
 
   /** Answers as the database of the recording did and keeps the writes. */
   private static final class Recorder implements Database {
+    @Override
+    public FieldCipher cipher() {
+      return TableReaderTest.CIPHER;
+    }
+
     private static final Pattern TABLE = Pattern.compile(" FROM (\\S+)");
     final List<Object> writes = new ArrayList<>();
     List<?> recorded = List.of();
@@ -202,7 +207,7 @@ class TableWriterTest {
           did = "";
           done = "";
         }
-        if (!(expected.equals(got) && did.equals(done)) && !differsOnPurpose(expected)) {
+        if (!(expected.equals(got) && did.equals(done)) && !differsOnPurpose(expected, got)) {
           wrong.add(
               entry.getKey() + " " + method + " " + at + " " + sent + " [" + answer.get(3)
                   + "]\n  expected " + expected + "\n  " + did
@@ -298,9 +303,13 @@ class TableWriterTest {
               false,
               false));
 
-  /** Counting up a key is a mistake, not a fault. */
-  private static boolean differsOnPurpose(String expected) {
-    return expected.startsWith(
+  /**
+   * Counting up a key is a mistake, not a fault. The other server takes an operator deep inside a
+   * sealed value for the value, and keeps it.
+   */
+  private static boolean differsOnPurpose(String expected, String got) {
+    return got.contains("ARRAY_OP_ON_JSON") && !expected.contains("ARRAY_OP_ON_JSON")
+        || expected.startsWith(
         "500 {\"error\":\"Internal Server Error\",\"message\":\"Unsupported filter operator");
   }
 

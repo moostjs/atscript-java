@@ -16,6 +16,7 @@ import { Inherit, Moost } from 'moost'
 
 import { dumpGraph } from '../packages/java/src/graph.ts'
 import type { TTableLayout } from '../packages/java/src/tables.ts'
+import { sealed } from './encryption.ts'
 import { fill } from './fill.ts'
 import { nestedWritesOf, type TNestedTable } from './nested-requests.ts'
 import { rowsOf } from './requests.ts'
@@ -105,7 +106,7 @@ const graph = dumpGraph(models, runtime) as unknown as { tables: Record<string, 
 const mounts = new Map<string, string>()
 const controllers: Function[] = []
 for (const [name, layout] of Object.entries(graph.tables)) {
-  if (layout.view || layout.columns.some(column => column.encrypted)) continue
+  if (layout.view) continue
   const [file, type] = name.split('#') as [string, string]
   const Controller = class extends AsDbController<any> {
     computeHost() {}
@@ -169,8 +170,12 @@ if (!args.database) {
       const column = layout.columns.find(column => column.path === at)
       if (column) row![column.column] = validValues(space.get(typeOf(name)).flatMap.get(at), at).at(-1)
     }
-    for (const { path: at, column, design, sql } of layout.columns) {
+    for (const { path: at, column, design, sql, encrypted } of layout.columns) {
       const type = space.get(typeOf(name)).flatMap.get(at)
+      if (encrypted) {
+        row![column] = sealed(validValues(type, at)[0])
+        continue
+      }
       if (design === 'number' && /^BIGINT/.test(sql)) row![column] = 1
       if (design === 'string' && !type.validator().validate(row![column], true)) row![column] = validValues(type, at)[0]
     }
