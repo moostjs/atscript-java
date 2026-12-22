@@ -1,0 +1,16 @@
+{
+  "name": "@atscript/java-monorepo",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "corpus": "node conformance/export.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@atscript/core": "0.2.48",
+    "@atscript/typescript": "0.2.48",
+    "@types/node": "^24.0.0",
+    "typescript": "~5.9.0"
+  },
+  "packageManager": "pnpm@10.33.0"
+}

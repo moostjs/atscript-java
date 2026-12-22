@@ -1,0 +1,12 @@
+{
+  "name": "@atscript/java",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Java code generation for Atscript models",
+  "license": "MIT",
+  "type": "module",
+  "dependencies": {
+    "@atscript/core": "0.2.48",
+    "@atscript/typescript": "0.2.48"
+  }
+}
