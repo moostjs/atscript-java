@@ -21,8 +21,7 @@ class TableMetaTest {
 
   /** What the TypeScript server does and this one does not, so does not claim either. */
   private static final Set<String> LATER_FIELD_FLAGS =
-      Set.of(
-          "groupable", "bucketable", "numeric", "geo", "derived", "computed", "readOnly");
+      Set.of("geo", "derived", "computed", "readOnly");
 
   @Test
   void answersAsTheTypeScriptServer() throws Exception {
@@ -46,7 +45,9 @@ class TableMetaTest {
               paths::get);
       reduce(expected);
       for (String key : List.of("primaryKeys", "preferredId", "relations", "fields", "type", "crud",
-          "versionColumn", "nullsPlacement", "actions", "searchable", "searchIndexes")) {
+          "versionColumn", "nullsPlacement", "actions", "searchable", "searchIndexes", "bucketUnits",
+          "aggregateFns", "aggregateExpressions", "conditionalAggregates", "distinctFieldLists",
+          "nestedAggregates")) {
         String want = Values.canonical(expected.get(key));
         String have = Values.canonical(got.get(key));
         if (!want.equals(have)) {
@@ -55,7 +56,6 @@ class TableMetaTest {
         }
       }
       // (the same keys in the same order, less those of features to come)
-      expected.remove("bucketUnits");
       assertEquals(expected.keySet().toString(), got.keySet().toString(), entry.getKey());
     }
     assertTrue(golden.size() > 2);

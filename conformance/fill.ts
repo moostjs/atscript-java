@@ -108,6 +108,13 @@ const MAKE: Record<string, (i: number) => Record<string, unknown>> = {
     serial: pick([1, 3, 10]) * 1000 + i, title: words(3), intro: maybe(words(12)), body: pick([null, undefined, words(40), words(90), '']), refNo: pick([12, 39, 0, 123456, 7]),
     code: maybe(pick([12345, 39999, 10000, 12000])), about: { note: maybe(words(30)), summary: words(8) }, level: pick(['draft', 'final']), writerId: maybe(1 + (i % 9)),
   }),
+  Sale: i => ({
+    region: pick(['n', 'N', 's', 'é']), channel: maybe(pick(['web', 'shop'])), currency: pick(['EUR', 'USD']),
+    // (around the ends of days, weeks, years and summer time)
+    soldAt: pick([1704067199999, 1704067200000, 1711846799000, 1711846800000, 1730077200000, 1735689599000, 1735603200000, 0, 86400000, 951782400000]) + pick([0, 3600000, 1]),
+    paid: maybe(next() < 0.5), amount: pick(['0', '12.50', '-0.01', '9999999.99']), quantity: pick([0, 1, -3, 2147483647]), weight: maybe(pick(NUMBERS)),
+    points: pick(['5', '9223372036854775807', '-1', '9007199254740993']), details: { kind: pick(TEXTS), parts: maybe(pick([0, 7, 32767])), note: maybe(pick(TEXTS)) }, remark: maybe(pick(TEXTS)),
+  }),
   Client: i => ({ code: `C${i}`, name: pick(TEXTS) }),
   Person: i => ({ nick: `P${i}`, name: pick(TEXTS), role: maybe('boss'), contact: maybe({ mail: maybe('a@b.c'), phone: maybe('1') }) }),
   Project: i => ({
@@ -273,7 +280,7 @@ export const liveWrites: Record<string, Array<[string, string, unknown?]>> = {
 export async function fill(driver: PgDriver, space: any, models: TLoadedModels): Promise<void> {
   const all = new Map([...models.values()].flatMap(types => [...types]))
   const types = Object.keys(MAKE).map(name => [name, all.get(name)!] as const)
-  await driver.exec('DROP TABLE IF EXISTS customers, coupons, tasks, teams, authors, tags, book_tags, shelves, copies, marks, clients, people, projects, memberships, stages, checks, remarks, reviews, articles, writers, badges, __atscript_control, __atscript_counters CASCADE')
+  await driver.exec('DROP TABLE IF EXISTS customers, coupons, tasks, teams, authors, tags, book_tags, shelves, copies, marks, clients, people, projects, memberships, stages, checks, remarks, reviews, articles, writers, badges, sales, __atscript_control, __atscript_counters CASCADE')
   await driver.exec('DROP SCHEMA IF EXISTS warehouse CASCADE; CREATE SCHEMA warehouse')
   await driver.exec('DROP SCHEMA IF EXISTS library CASCADE; CREATE SCHEMA library')
   await syncSchema(space, types.map(([, type]) => type))

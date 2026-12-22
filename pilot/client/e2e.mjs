@@ -215,6 +215,25 @@ try {
   const inPorto = await customers.query({ ...found, controls: { ...found.controls, $snippet: 'address.city', $limit: 5 } })
   assert(inPorto.length > 0 && inPorto.every(({ $snippet }) => $snippet.length === 1 && $snippet[0].hit && $snippet[0].text === 'Porto'))
   assert.equal((await customers.countActionTarget('unsubscribe', { filter: found.filter, search: 'porto' })).matched, (await customers.pages(found, 1, 1)).count)
+
+  // Totals, and totals of totals
+  const levels = await customers.aggregate({
+    controls: {
+      $groupBy: ['level'],
+      $select: ['level', { $fn: 'count', $field: '*', $as: 'people' }, { $fn: 'sum', $field: 'stays', $as: 'stays' }, { $fn: 'count', $field: '*', $as: 'readers', $where: { newsletter: true } }],
+      $sort: { people: -1 },
+    },
+  })
+  assert.deepEqual(levels.map(({ level }) => level).toSorted(), ['basic', 'gold', 'silver'])
+  assert.equal(levels.reduce((sum, { people }) => sum + people, 0), await customers.count())
+  assert.equal(levels.reduce((sum, { readers }) => sum + readers, 0), await customers.count({ filter: { newsletter: true } }))
+  const [{ most }] = await customers.aggregate({
+    controls: {
+      $select: [{ $fn: 'max', $field: 'people', $as: 'most' }],
+      $from: { $groupBy: ['level'], $select: [{ $fn: 'count', $field: '*', $as: 'people' }] },
+    },
+  })
+  assert.equal(most, levels[0].people)
   console.log('actions run through Java')
 
   // ── Writes, with the client the UI uses ───────────────────────────────────

@@ -1,6 +1,7 @@
 package dev.atscript.db;
 
 import dev.atscript.AtJson;
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -119,7 +120,11 @@ final class RowPlan {
     }
     return switch (column.design()) {
       case "decimal" -> cell instanceof Number n ? Numbers.decimalText(n) : cell;
-      case "long" -> cell instanceof Number n ? Long.toString(n.longValue()) : cell;
+      case "long" ->
+          // (a sum may be larger than any of them)
+          cell instanceof BigDecimal sum
+              ? sum.toPlainString()
+              : cell instanceof Number n ? Long.toString(n.longValue()) : cell;
       case "number" ->
           // (an exact type is read as text; so is a sum or average in a view)
           column.numeric() || view ? Numbers.toNumber(cell) : cell;

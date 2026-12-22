@@ -43,6 +43,10 @@ export interface TColumnLayout {
   default?: string
   /** The database fills the default in. */
   native?: 1
+  /** Where a table declares some, only dimensions may be grouped by and only measures summed up. */
+  role?: 'dimension' | 'measure'
+  /** The field with the currency or unit of this one: only amounts of the same one add up. */
+  quantity?: string
 }
 
 /** A foreign key: its fields, and the table their values name a row of. */
@@ -145,6 +149,8 @@ export interface TTableLayout {
   /** Columns that order rows totally: the primary key, unique indexes without nulls. */
   unique: string[][]
   relations?: TRelationLayout[]
+  /** More names a computed column of a query may not have: declared, but not stored. */
+  reserved?: string[]
   /** Fields the application computes after the read. */
   host?: string[]
   /** Not for views. */
@@ -258,6 +264,10 @@ function layoutOf(
       column.default = kind === 'fn' ? fn : 'value'
       if (table.dbAdapter.nativeDefaultFns().has(fn)) column.native = 1
     }
+    if (table._meta.dimensions.includes(fd.path)) column.role = 'dimension'
+    else if (table._meta.measures.includes(fd.path)) column.role = 'measure'
+    const quantity = table._meta.quantityRefByField.get(fd.path)
+    if (quantity) column.quantity = quantity
     columns.push(column)
   }
   // (the objects around flattened columns, outermost first)
@@ -275,6 +285,12 @@ function layoutOf(
   const search = searchIndexes(table, db)
   const searchable = searchableFields(table, columns, db)
   const inside = paths.filter(at => selfAndParents(at).slice(1).some(parent => stored.has(parent)))
+  const known = new Set([
+    ...columns.flatMap(({ path, column }) => [path, column]), ...objects.map(({ path }) => path), ...inside, ...table.relations.keys(),
+  ])
+  const reserved = [...paths, ...table.fieldDescriptors.map((fd: any) => fd.physicalName as string)].filter(
+    name => !known.has(name) && ![...table.relations.keys()].some(relation => name.startsWith(`${relation}.`))
+  )
   return {
     node: nodeOf(type),
     name: table.tableName,
@@ -288,6 +304,7 @@ function layoutOf(
     ...(objects.length > 0 ? { objects } : {}),
     ...(inside.length > 0 ? { inside } : {}),
     ...(sealed.length > 0 ? { writeOnly: sealed } : {}),
+    ...(reserved.length > 0 ? { reserved: [...new Set(reserved)] } : {}),
     // (the sets the TypeScript reads use to tell whether a sort needs the primary key too)
     unique: table._totalOrderKeys().map((names: readonly string[]) => [...names]),
     ...(table.hostComputedFields.size > 0 ? { host: [...table.hostComputedFields.keys()] } : {}),

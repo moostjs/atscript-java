@@ -11,6 +11,8 @@ import java.util.stream.Collectors;
 public final class RequestException extends RuntimeException {
   private static final long serialVersionUID = 1;
 
+  static final String OUT_OF_RANGE = "Numeric value out of range";
+
   /** How many reasons a message about several rows names. */
   private static final int MAX_REASONS = 3;
 
@@ -55,6 +57,17 @@ public final class RequestException extends RuntimeException {
     return new RequestException(400, message, body);
   }
 
+  /** A 400 about several things: entries of {@code path}, {@code message} and perhaps {@code code}. */
+  static RequestException invalidQuery(List<Map<String, Object>> issues) {
+    List<Map<String, Object>> errors = new ArrayList<>();
+    for (Map<String, Object> issue : issues) {
+      String code = (String) issue.getOrDefault("code", "INVALID_QUERY");
+      errors.add(entry((String) issue.get("path"), (String) issue.get("message"), code, null));
+    }
+    return of(
+        400, "Bad Request", (String) errors.get(0).get("message"), "INVALID_QUERY", errors);
+  }
+
   /** One entry of the {@code errors} of a body. */
   static Map<String, Object> entry(
       String path, String message, String code, Map<String, Object> params) {
@@ -90,6 +103,12 @@ public final class RequestException extends RuntimeException {
   static RequestException busy(String code, String message) {
     return of(
         503, "Service Unavailable", message, code, List.of(entry("", message, null, null)));
+  }
+
+  /** The database cannot do what was rightly asked. */
+  static RequestException unavailable(String path, String message, String code) {
+    return of(
+        501, "Not Implemented", message, code, List.of(entry(path, message, null, null)));
   }
 
   static RequestException unsupported(String path, String message) {

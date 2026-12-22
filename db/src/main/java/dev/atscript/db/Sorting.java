@@ -59,12 +59,15 @@ final class Sorting {
     return total.stream().anyMatch(names::containsAll);
   }
 
+  /** Whether a row may have no value to order it by. */
+  static boolean nullable(AtTable table, AtColumn column) {
+    return table.view() || column.optional() || column.partial() || column.derived();
+  }
+
   private String order(AtColumn column, boolean descending, Object asked) {
     String key = Sql.quote(column.name()) + (descending ? " DESC" : " ASC");
     Object nulls = asked == null ? column.type().meta("db.sort.nulls") : asked;
-    boolean nullable =
-        table.view() || column.optional() || column.partial() || column.derived();
-    if (nulls == null || !nullable) {
+    if (nulls == null || !nullable(table, column)) {
       return key;
     }
     // (PostgreSQL puts NULL after every value; naming its own order would keep an index unused)

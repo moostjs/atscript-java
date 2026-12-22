@@ -16,12 +16,14 @@ public final class TableMeta {
   static final List<String> QUERY_CONTROLS =
       List.of(
           "filter", "insights", "skip", "limit", "count", "sort", "nulls", "select", "search",
-          "index", "fuzzy", "rank", "snippet", "with", "actions");
+          "index", "fuzzy", "rank", "snippet", "with", "actions", "groupBy", "rowOrder", "from");
   static final List<String> PAGES_CONTROLS =
       List.of(
           "filter", "page", "size", "sort", "nulls", "select", "search", "index", "fuzzy", "rank",
           "snippet", "with", "actions");
   static final List<String> ONE_CONTROLS = List.of("select", "with", "actions");
+  private static final List<String> BUCKET_UNITS =
+      List.of("hour", "day", "week", "month", "quarter", "year");
 
   private TableMeta() {}
 
@@ -79,11 +81,12 @@ public final class TableMeta {
     if (table.versionColumn() != null) {
       out.put("versionColumn", table.versionColumn());
     }
-    out.put("aggregateFns", List.of());
-    out.put("aggregateExpressions", false);
-    out.put("conditionalAggregates", false);
-    out.put("distinctFieldLists", false);
-    out.put("nestedAggregates", false);
+    out.put("bucketUnits", BUCKET_UNITS);
+    out.put("aggregateFns", TotalsReader.FNS);
+    out.put("aggregateExpressions", true);
+    out.put("conditionalAggregates", true);
+    out.put("distinctFieldLists", true);
+    out.put("nestedAggregates", true);
     out.put("nullsPlacement", true);
     return out;
   }
@@ -115,6 +118,7 @@ public final class TableMeta {
 
   private static Map<String, Object> fields(AtTable table, ReadRules rules) {
     Map<String, Object> out = new LinkedHashMap<>();
+    FieldGate gate = new FieldGate(table);
     for (AtColumn column : table.columns().values()) {
       if (!table.visible(column.path(), rules)) {
         continue;
@@ -128,6 +132,9 @@ public final class TableMeta {
       flag(field, "indexed", column.indexed());
       flag(field, "encrypted", column.encrypted());
       flag(field, "writeOnly", column.writeOnly());
+      flag(field, "groupable", gate.groupable(column));
+      flag(field, "bucketable", gate.bucketable(column));
+      flag(field, "numeric", FieldGate.numeric(column));
       out.put(column.path(), field);
     }
     return out;

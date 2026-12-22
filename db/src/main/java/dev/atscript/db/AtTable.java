@@ -325,6 +325,18 @@ public final class AtTable {
     return strings(layout.getOrDefault("host", List.of()));
   }
 
+  /** Whether it says which fields may be grouped by and which summed up. */
+  boolean strict() {
+    return columns.values().stream().anyMatch(column -> column.dimension() || column.measure());
+  }
+
+  /** Whether {@code name} means something in the table, so that no computed column may have it. */
+  boolean names(String name) {
+    return exists(name)
+        || list("reserved").contains(name)
+        || columns.values().stream().anyMatch(column -> column.name().equals(name));
+  }
+
   /** The type clients get, as plain values. */
   Map<String, Object> served() {
     return object(layout.get("served"));

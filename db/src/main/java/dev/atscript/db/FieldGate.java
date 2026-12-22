@@ -17,7 +17,11 @@ final class FieldGate {
   private enum Place {
     FILTER("filter", "Filtering on", "filter"),
     SORT("sort", "Sorting on", "sort by"),
-    SELECT("select", "Selecting", "select");
+    SELECT("select", "Selecting", "select"),
+    GROUP("groupBy", "Grouping by", "group by"),
+    HAVING("having", "Filtering ($having) on", "filter ($having) on"),
+    TOTAL("aggregate", "Aggregating over", "aggregate over"),
+    BUCKET("bucket", "Bucketing", "bucket");
 
     final String code;
     final String doing;
@@ -73,6 +77,73 @@ final class FieldGate {
     check(path, Place.SORT, null, At.root(), rules);
   }
 
+  /** A field groups of rows are to share. */
+  void group(String path, ReadRules rules) {
+    check(path, Place.GROUP, null, At.root(), rules);
+  }
+
+  /** A field a function reads: {@code sum(amount)}. */
+  void total(String path, ReadRules rules) {
+    check(path, Place.TOTAL, null, At.root(), rules);
+  }
+
+  /** A time that is grouped by day, week, … */
+  void bucket(String path, ReadRules rules) {
+    check(path, Place.BUCKET, null, At.root(), rules);
+  }
+
+  /** A field of a group in a condition on groups. */
+  void having(String path, ReadRules rules) {
+    check(path, Place.HAVING, null, At.root(), rules);
+  }
+
+  /** Refuses to group or sum up by what is never read back. */
+  void open(String path, ReadRules rules) {
+    if (writeOnly(path) && table.visible(path, rules)) {
+      throw refused(
+          path,
+          Place.TOTAL,
+          "FIELD_WRITE_ONLY",
+          "Field \"" + path + "\" is @db.writeOnly and cannot be aggregated",
+          null);
+    }
+  }
+
+  /** Refuses to group or sum up by a value with something in it the request may not see. */
+  void whole(String path, ReadRules rules) {
+    if (holdsSecret(path)
+        || rules != ReadRules.ALL
+            && table.inside().stream()
+                .anyMatch(inner -> inner.startsWith(path + ".") && !table.visible(inner, rules))) {
+      throw RequestException.badRequest(
+          path,
+          "Field \"" + path + "\" cannot be aggregated",
+          "FIELD_NOT_PERMITTED",
+          Map.of("field", path, "op", "aggregate"));
+    }
+  }
+
+  /** Refuses fields of related rows that do not exist or that the rules hide. */
+  void insights(Map<String, Set<String>> insights, ReadRules rules) {
+    insights.forEach(
+        (path, ops) -> {
+          if (ops.stream().anyMatch(Filters::isRelationOp)) {
+            known(path, rules);
+          }
+        });
+    for (String path : insights.keySet()) {
+      if (path.startsWith("$") || path.indexOf('.') > 0 && table.relation(path) != null) {
+        known(path, rules);
+      }
+    }
+  }
+
+  private void known(String path, ReadRules rules) {
+    if (!exists(path, rules)) {
+      throw RequestException.unknownField(path);
+    }
+  }
+
   /** Every field of a filter, in the order the client wrote them, and of the filters inside it. */
   void filter(Map<?, ?> filter, At at, ReadRules rules) {
     checkLogic(filter);
@@ -98,7 +169,7 @@ final class FieldGate {
         });
   }
 
-  private static void checkLogic(Map<?, ?> filter) {
+  static void checkLogic(Map<?, ?> filter) {
     String unknown = unknownLogic(filter);
     if (unknown != null) {
       throw RequestException.invalidQuery(
@@ -195,7 +266,13 @@ final class FieldGate {
 
   private void column(AtColumn column, String path, Place place, Object value) {
     String reason =
-        place == Place.SORT ? sortProblem(column) : filterProblem(column, onlyExists(value));
+        switch (place) {
+          case SORT -> sortProblem(column);
+          case FILTER -> filterProblem(column, onlyExists(value));
+          case GROUP -> groupProblem(column);
+          case BUCKET -> bucketProblem(column);
+          default -> storedProblem(column);
+        };
     if (reason != null) {
       throw refused(
           path,
@@ -233,6 +310,46 @@ final class FieldGate {
         + (column.filterOps().isEmpty()
             ? "."
             : " (accepted operators: " + String.join(", ", column.filterOps()) + ").");
+  }
+
+  /** Whether the database can compare the values, whatever clients may filter by. */
+  private static String storedProblem(AtColumn column) {
+    return sealedProblem(column) != null
+        ? sealedProblem(column)
+        : column.storage() == AtColumn.Storage.JSON
+            ? "adapter cannot filter on this storage type."
+            : null;
+  }
+
+  private String groupProblem(AtColumn column) {
+    if (sealedProblem(column) == null && column.sealed()) {
+      return "it holds a sealed field.";
+    }
+    return storedProblem(column) != null ? storedProblem(column) : roleProblem(column);
+  }
+
+  private String bucketProblem(AtColumn column) {
+    if (sealedProblem(column) != null) {
+      return sealedProblem(column);
+    }
+    return column.time() ? roleProblem(column) : "not a timestamp field (declare it number.timestamp).";
+  }
+
+  private String roleProblem(AtColumn column) {
+    return table.strict() && !column.dimension() ? "not a dimension." : null;
+  }
+
+  boolean groupable(AtColumn column) {
+    return groupProblem(column) == null;
+  }
+
+  boolean bucketable(AtColumn column) {
+    return bucketProblem(column) == null;
+  }
+
+  /** Whether an expression may count with the values. */
+  static boolean numeric(AtColumn column) {
+    return storedProblem(column) == null && column.operand();
   }
 
   private static String sealedProblem(AtColumn column) {

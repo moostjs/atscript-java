@@ -134,6 +134,16 @@ final class RowSource {
     return found;
   }
 
+  /** The rows of a statement of its own, which gives {@code columns}. */
+  List<Map<String, Object>> read(List<AtColumn> columns, Sql sql) {
+    return found(columns, columns, sql).rows();
+  }
+
+  /** The number a statement gives. */
+  long number(Sql sql) {
+    return database.count(sql);
+  }
+
   private Sql page(List<AtColumn> columns, Sql where, Sql orderBy, Long limit, Long skip) {
     StringBuilder text =
         select(columns).append(from).append(where.text()).append(orderBy.text());

@@ -1,6 +1,6 @@
 /**
- * The golden tables: what the TypeScript controller of every table answers over HTTP to `/meta` and to
- * read requests, and the SQL it sends. The database is a recorder that answers with prepared rows.
+ * The golden tables: what the TypeScript controller of every table answers over HTTP to `/meta`, to
+ * read requests and to those for totals, and the SQL it sends. The database is a recorder that answers with prepared rows.
  *
  *   node conformance/db.ts                                    the committed ones
  *   node conformance/db.ts --root <dir> --out <dir>            any other models
@@ -19,6 +19,7 @@ import { Inherit, Moost } from 'moost'
 
 import { dumpGraph, loadModels } from '../packages/java/src/graph.ts'
 import type { TTableLayout } from '../packages/java/src/tables.ts'
+import { aggregateRequests } from './aggregate-requests.ts'
 import { fill, liveRequests } from './fill.ts'
 import { relationRequests, requestsOf, rowsOf, searchRequests } from './requests.ts'
 import { openTables } from './space.ts'
@@ -30,6 +31,8 @@ const { values: args } = parseArgs({
     out: { type: 'string', default: path.join(here, 'golden/tables') },
     database: { type: 'string' },
     wide: { type: 'string', default: '40' },
+    // Random requests for totals of each table
+    many: { type: 'string', default: '60' },
   },
 })
 
@@ -48,8 +51,11 @@ let counted: number | undefined
 /** The prepared rows of each table, by its name in SQL, also after its file: test files share names. */
 const prepared = new Map<string, Array<Record<string, unknown>>>()
 let asked = ''
+/** The rows a statement for totals was answered with; undefined for other requests. */
+let totals: Array<Record<string, unknown>> | undefined
 const all = async (sql: string, params: unknown[] = []) => {
   statements.push({ sql, params: [...params] })
+  if (totals) return (totals = totalsOf(sql)).map(row => ({ ...row }))
   // (only what is asked of the table itself has a limit for all its rows)
   if (!/ LIMIT \$\d+/.test(sql) && !sql.startsWith('SELECT COUNT(*)')) return related(sql, params)
   if (sql.startsWith('SELECT COUNT(*)')) return [{ cnt: counted ?? 57 }]
@@ -61,6 +67,40 @@ const all = async (sql: string, params: unknown[] = []) => {
   // (an excerpt of a field comes with a page of rows, by a query around that of the page)
   const [, names, excerpt] = /^SELECT (.*?)(, ts_headline\(.*? AS "\$snippet")? FROM /.exec(sql)!
   return cells(page, names!.replaceAll('p.', ''), !!excerpt)
+}
+/** Rows for a statement with functions: a value for each column it names, as the driver gives them. */
+const totalsOf = (sql: string) => {
+  if (sql.startsWith('SELECT COUNT(*) as cnt')) return [{ cnt: 7 }]
+  if (sql.startsWith('SELECT * FROM "')) return cells(rows, '*')
+  if (sql === 'SELECT 1 AS "count"') return [{ count: 1 }]
+  if (sql.endsWith('AS "_groups"')) return [{ count: 7 }]
+  const names: string[] = []
+  let [depth, quoted, from] = [0, false, 'SELECT '.length]
+  for (let i = from; i < sql.length; i++) {
+    const c = sql[i]
+    if (c === '"' || c === "'") quoted = !quoted
+    else if (quoted) continue
+    else if (c === '(') depth++
+    else if (c === ')') depth--
+    else if (depth === 0 && (c === ',' || sql.startsWith(' FROM ', i))) {
+      names.push(sql.slice(from, i))
+      if (c !== ',') break
+      from = i + 2
+    }
+  }
+  return rows.map((row, i) =>
+    Object.fromEntries(
+      names.map(text => {
+        const [, call, name] = /^(?:(.*) AS )?"([^"]+)"$/s.exec(text)!
+        if (call?.startsWith('BOOL_')) return [name!, [true, false, null][i]]
+        const column = /^(?:MIN|MAX)\("([^"]+)"\)/.exec(call ?? '')?.[1]
+        if (!call || column) return [name!, row[column ?? name!] === undefined ? [5, '6.5', null][i] : row[column ?? name!]]
+        if (/^(CASE|to_char)/.test(call)) return [name!, [`2024-01-0${i + 1}`, null, '2023-12-31'][i]]
+        if (call.startsWith('COUNT')) return [name!, [3, 0, 12][i]]
+        return [name!, [['12.50', '0.1', null], [7, '1000.50', '-0.000'], ['9007199254740993', '5', 2]][name!.length % 3]![i]]
+      })
+    )
+  )
 }
 const cells = (from: typeof rows, names: string, excerpt = false) => {
   if (names === '*') return from.map(({ $snippet, ...row }) => (excerpt ? { ...row, $snippet } : row))
@@ -166,11 +206,29 @@ for (const [name, mount] of paths) {
   }
   reads[name] = { rows: own, answers }
 }
+const grouped: Record<string, unknown> = {}
+const groupedBodies = new Map<string, number>()
+for (const [name, mount] of paths) {
+  const layout = graph.tables[name]!
+  if (layout.host || layout.columns.some(column => column.encrypted)) continue
+  rows = args.database ? [] : rowsOf(layout, vectorsOf(name))
+  const answers: unknown[] = []
+  for (const request of aggregateRequests(name, layout, Number(args.many), Number(args.wide))) {
+    statements = []
+    totals = []
+    const response = await http.request(`/${mount}/${request}`)
+    const text = await response!.text()
+    answers.push([request, response!.status, at(groupedBodies, text), statements.map(s => [s.sql, s.params]), totals])
+    requests++
+  }
+  grouped[name] = answers
+}
 mkdirSync(args.out, { recursive: true })
 const write = (file: string, data: unknown) =>
   writeFileSync(path.join(args.out, file), `${JSON.stringify(data)}\n`)
 write('graph.json', graph)
 write('meta.json', meta)
 write('reads.json', { bodies: [...bodies.keys()], tables: reads })
+write('totals.json', { bodies: [...groupedBodies.keys()], tables: grouped })
 process.stdout.write(`${paths.size} tables, ${requests} requests, ${refused.length} refused\n${refused.join('\n')}\n`)
 process.exit(0)

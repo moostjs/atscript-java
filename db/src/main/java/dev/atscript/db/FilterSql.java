@@ -9,6 +9,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -18,7 +19,10 @@ final class FilterSql implements FilterVisitor<FilterSql.Part> {
    * A condition. {@code column} is set for {@code column = value} and {@code column IN (…)}: several
    * of one column joined by or become one IN, which the database can answer from one index scan.
    */
-  record Part(Sql sql, AtColumn column) {}
+  record Part(Sql sql, AtColumn column, String name) {}
+
+  /** What a name in a condition stands for. */
+  record Operand(AtColumn column, String sql) {}
 
   private static final Pattern REGEX = Pattern.compile("/(.+)/([gimsuy]*)");
 
@@ -31,11 +35,66 @@ final class FilterSql implements FilterVisitor<FilterSql.Part> {
   /** Counts the aliases of a statement. */
   private final int[] aliases;
 
+  /** What names stand for that are not those of a table; else null. */
+  private final Function<String, Operand> operands;
+
+  private final Use use;
+
+  /** What a filter chooses. Only that of rows looks values up: normalized, as they are stored. */
+  private enum Use {
+    ROWS,
+    /** The rows a single function takes. */
+    CONDITION,
+    /** Groups, by what was computed of them. */
+    GROUPS
+  }
+
   private FilterSql(AtTable table, ReadRules rules, String alias, int[] aliases) {
+    this(table, rules, alias, aliases, null, Use.ROWS);
+  }
+
+  private FilterSql(
+      AtTable table,
+      ReadRules rules,
+      String alias,
+      int[] aliases,
+      Function<String, Operand> operands,
+      Use use) {
+    this.operands = operands;
+    this.use = use;
     this.table = table;
     this.rules = rules;
     this.alias = alias;
     this.aliases = aliases;
+  }
+
+  /** The condition on groups. */
+  static Sql having(Map<String, Object> filter, Function<String, Operand> operands) {
+    return where(null, filter, operands, Use.GROUPS);
+  }
+
+  /** The condition on the rows a function takes, which are not those of a table. */
+  static Sql condition(Map<String, Object> filter, Function<String, Operand> operands) {
+    return where(null, filter, operands, Use.CONDITION);
+  }
+
+  /** The condition on the rows of a table a function takes. */
+  static Sql condition(AtTable table, Map<String, Object> filter) {
+    return where(table, filter, null, Use.CONDITION);
+  }
+
+  private static Sql where(
+      AtTable table, Map<String, Object> filter, Function<String, Operand> operands, Use use) {
+    FilterSql visitor = new FilterSql(table, ReadRules.ALL, null, new int[1], operands, use);
+    return Filters.walkFilter(filter, visitor).sql();
+  }
+
+  private Operand operand(String path) {
+    if (operands != null) {
+      return operands.apply(path);
+    }
+    AtColumn column = table.columns().get(path);
+    return column == null ? null : new Operand(column, name(column));
   }
 
   static Sql where(AtTable table, Map<String, Object> filter) {
@@ -143,11 +202,12 @@ final class FilterSql implements FilterVisitor<FilterSql.Part> {
 
   @Override
   public Part comparison(String path, String op, Object value) {
-    AtColumn column = table.columns().get(path);
-    if (column == null) {
+    Operand operand = operand(path);
+    if (operand == null) {
       return plain(objectTest(path, op, value));
     }
-    String name = name(column);
+    AtColumn column = operand.column();
+    String name = operand.sql();
     return switch (op) {
       case "$eq" -> {
         if (value instanceof RegExpValue) {
@@ -155,7 +215,7 @@ final class FilterSql implements FilterVisitor<FilterSql.Part> {
         }
         yield value == null
             ? plain(new Sql(name + " IS NULL", List.of()))
-            : new Part(compare(column, name, "=", lookup(column, value)), column);
+            : new Part(compare(column, name, "=", lookup(column, value)), column, name);
       }
       case "$ne" -> {
         if (value instanceof RegExpValue) {
@@ -180,12 +240,12 @@ final class FilterSql implements FilterVisitor<FilterSql.Part> {
   }
 
   private static Part plain(Sql sql) {
-    return new Part(sql, null);
+    return new Part(sql, null, null);
   }
 
   /** An equality operand gets the normalizers of the field: values are stored normalized. */
-  private static Object lookup(AtColumn column, Object value) {
-    return Normalizer.normalize(column.type(), value);
+  private Object lookup(AtColumn column, Object value) {
+    return use != Use.ROWS || column.type() == null ? value : Normalizer.normalize(column.type(), value);
   }
 
   private static Sql compare(AtColumn column, String name, String op, Object value) {
@@ -194,7 +254,7 @@ final class FilterSql implements FilterVisitor<FilterSql.Part> {
         name + " " + op + " " + column.placeholder(param), Collections.singletonList(param));
   }
 
-  private static Part in(AtColumn column, String name, Object value, boolean not) {
+  private Part in(AtColumn column, String name, Object value, boolean not) {
     List<Object> params = new ArrayList<>();
     for (Object one : (List<?>) value) {
       params.add(column.kinds().convert(lookup(column, one)));
@@ -204,7 +264,9 @@ final class FilterSql implements FilterVisitor<FilterSql.Part> {
     }
     boolean mergeable = !not && !params.contains(null);
     return new Part(
-        inList(column, name, params, not ? " NOT IN (" : " IN ("), mergeable ? column : null);
+        inList(column, name, params, not ? " NOT IN (" : " IN ("),
+        mergeable ? column : null,
+        name);
   }
 
   private static Sql inList(AtColumn column, String name, List<Object> params, String open) {
@@ -268,7 +330,7 @@ final class FilterSql implements FilterVisitor<FilterSql.Part> {
         counts.merge(part.column, 1, Integer::sum);
       }
     }
-    if (counts.values().stream().noneMatch(count -> count > 1)) {
+    if (use == Use.GROUPS || counts.values().stream().noneMatch(count -> count > 1)) {
       return parts;
     }
     List<Part> out = new ArrayList<>();
@@ -279,7 +341,8 @@ final class FilterSql implements FilterVisitor<FilterSql.Part> {
       }
       List<Object> all = values.remove(part.column);
       if (all != null) {
-        out.add(new Part(inList(part.column, name(part.column), all, " IN ("), part.column));
+        out.add(
+            new Part(inList(part.column, part.name, all, " IN ("), part.column, part.name));
       }
     }
     return out;

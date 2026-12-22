@@ -1,5 +1,6 @@
 package dev.atscript.db;
 
+import dev.atscript.AtDef;
 import dev.atscript.AtNode;
 import java.util.List;
 import java.util.Locale;
@@ -16,6 +17,8 @@ public final class AtColumn {
     /** The whole value in one JSON column. */
     JSON
   }
+
+  private static final Set<String> TIMES = Set.of("timestamp", "created", "updated");
 
   private static final Set<String> NARROW_INTEGERS =
       Set.of("SMALLINT", "INT2", "SMALLSERIAL", "INTEGER", "INT", "INT4", "SERIAL");
@@ -69,6 +72,32 @@ public final class AtColumn {
     vector = type.meta("db.search.vector") != null;
     point = raw.containsKey("point");
     narrow = NARROW_INTEGERS.contains(sqlType.trim().toUpperCase(Locale.ROOT));
+  }
+
+  /** A column of a query itself: a total, an expression. It is no field and has no {@link #type}. */
+  private AtColumn(String name, String design, ValueKinds kinds) {
+    raw = Map.of();
+    path = name;
+    this.name = name;
+    this.design = design;
+    storage = Storage.COLUMN;
+    sqlType = "";
+    type = null;
+    filterable = true;
+    comparable = true;
+    sortable = true;
+    existsOnly = false;
+    this.kinds = kinds;
+    json = false;
+    // (sums and averages are exact, and read as text)
+    numeric = true;
+    vector = false;
+    point = false;
+    narrow = false;
+  }
+
+  static AtColumn computed(String name, String design, ValueKinds kinds) {
+    return new AtColumn(name, design, kinds);
   }
 
   /** The dotted path of the field in the model. */
@@ -125,6 +154,45 @@ public final class AtColumn {
 
   public boolean encrypted() {
     return raw.containsKey("encrypted");
+  }
+
+  /** Holds plain numbers, without those tagged as one of {@code but}. */
+  private boolean number(Set<String> but) {
+    AtDef def = type == null ? null : ValueKinds.soleMember(type).type();
+    return "number".equals(design)
+        && storage != Storage.JSON
+        && !encrypted()
+        && (def == null || def.tags().stream().noneMatch(but::contains));
+  }
+
+  /** Holds numbers an expression may count with: no exact ones, no times. */
+  boolean operand() {
+    return number(TIMES);
+  }
+
+  /** Holds plain numbers, times among them. */
+  boolean number() {
+    return number(Set.of());
+  }
+
+  /** Holds times: milliseconds since 1970. */
+  boolean time() {
+    return number() && type != null && ValueKinds.soleMember(type).type().tags().contains("timestamp");
+  }
+
+  /** One of the fields the table may be grouped by, where it declares them. */
+  public boolean dimension() {
+    return "dimension".equals(raw.get("role"));
+  }
+
+  /** One of the fields the table may be summed up by, where it declares them. */
+  public boolean measure() {
+    return "measure".equals(raw.get("role"));
+  }
+
+  /** The field holding the currency or unit of this one, or null. */
+  public String quantity() {
+    return (String) raw.get("quantity");
   }
 
   /** Never read back. */

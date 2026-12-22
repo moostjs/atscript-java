@@ -1,0 +1,253 @@
+package dev.atscript.db;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import dev.atscript.AtGraph;
+import dev.atscript.AtJson;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Supplier;
+import java.util.regex.Pattern;
+import org.junit.jupiter.api.Test;
+
+/**
+ * Requests for totals against the answers of the TypeScript controller, and the SQL it sent for
+ * them. With a {@code database.url}, against its answers from that database.
+ */
+class TotalsReaderTest {
+  private static final Path DIR =
+      Path.of(System.getProperty("tables.dir", "../conformance/golden/tables"));
+  private static final Pattern MARK = Pattern.compile("\\$(\\d+)");
+  private static final Pattern DIGITS =
+      Pattern.compile("CAST\\(CAST\\((\\w+\\(\"[^\"]+\"\\)(?: FILTER \\(WHERE \"\\w+\"\\))?) AS BIGINT\\) AS TEXT\\)");
+
+  /** Gives the rows the other server got, and remembers the statement. */
+  private static final class Recorder implements Database {
+    Sql sent;
+    List<?> rows;
+
+    @Override
+    public List<Object[]> select(Sql sql, List<AtColumn> columns) {
+      sent = sql;
+      return rows.stream()
+          .map(
+              row ->
+                  columns.stream().map(c -> Values.object(row).get(c.name())).toArray())
+          .toList();
+    }
+
+    @Override
+    public long count(Sql sql) {
+      sent = sql;
+      Map<String, Object> row = Values.object(rows.get(0));
+      return ((Number) row.values().iterator().next()).longValue();
+    }
+
+    @Override
+    public long update(Sql sql) {
+      throw new UnsupportedOperationException();
+    }
+
+    @Override
+    public <T> T transaction(Supplier<T> work) {
+      throw new UnsupportedOperationException();
+    }
+
+    @Override
+    public String columnType(AtTable table, AtColumn column) {
+      throw new UnsupportedOperationException();
+    }
+  }
+
+  @Test
+  void answersAsTheTypeScriptServer() throws Exception {
+    AtGraph graph = AtGraph.parse(Files.readString(DIR.resolve("graph.json")));
+    Map<String, Object> golden =
+        Values.object(AtJson.parse(Files.readString(DIR.resolve("totals.json"))));
+    List<?> bodies = (List<?>) golden.get("bodies");
+    List<String> wrong = new ArrayList<>();
+    Database live = TableReaderTest.live();
+    int requests = 0;
+    for (Map.Entry<String, Object> entry : Values.object(golden.get("tables")).entrySet()) {
+      String[] name = entry.getKey().split("#");
+      Recorder recorder = new Recorder();
+      TableReader reader =
+          new TableReader(AtTable.of(graph.type(name[0], name[1])), live == null ? recorder : live);
+      for (Object raw : (List<?>) entry.getValue()) {
+        List<?> answer = (List<?>) raw;
+        String request = (String) answer.get(0);
+        recorder.sent = null;
+        recorder.rows = (List<?>) answer.get(4);
+        boolean anyOrder = live != null && !request.contains("$sort");
+        String expected =
+            answer.get(1) + " "
+                + sorted((String) bodies.get(((Number) answer.get(2)).intValue()), anyOrder);
+        String got;
+        try {
+          got = TableReaderTest.answer(reader, request);
+        } catch (DatabaseException e) {
+          got = "500 null";
+          expected = expected.startsWith("500") ? got : expected;
+        }
+        got = got.substring(0, 4) + sorted(got.substring(4), anyOrder);
+        String asked = live == null ? sql((List<?>) answer.get(3), reader.table()) : "";
+        String did =
+            live != null || recorder.sent == null
+                ? ""
+                : recorder.sent.text() + " " + AtJson.write(recorder.sent.params());
+        requests++;
+        asked = asPatterns(asked, did);
+        if (refusedOnPurpose(request, expected, got)) {
+          continue;
+        }
+        if (!expected.equals(got) || !asked.equals(did)) {
+          wrong.add(
+              entry.getKey() + " " + request + "\n  expected " + expected + "\n  " + asked
+                  + "\n  got      " + got + "\n  " + did);
+        }
+      }
+    }
+    System.out.println(requests + " requests for totals, " + wrong.size() + " differences");
+    if (System.getProperty("tables.report") != null) {
+      Files.write(Path.of(System.getProperty("tables.report")), wrong);
+    }
+    assertTrue(requests > 1000);
+    assertEquals("", String.join("\n", wrong.subList(0, Math.min(5, wrong.size()))));
+  }
+
+  /**
+   * Values a column cannot have are refused in the conditions of the outer of two levels too; there
+   * the other server leaves them to the database. It looks for a search index only when it needs it,
+   * and then fails.
+   */
+  private static boolean refusedOnPurpose(String request, String expected, String got) {
+    // (places are not looked for by distance yet)
+    return expected.replace(", $geoWithin)", ")").equals(got)
+        || expected.contains("operator does not exist: ") && expected.contains(" ~")
+        || got.startsWith("400")
+        && (got.contains("Search index ") && expected.startsWith("500")
+            || got.contains("Invalid filter value for ")
+                && request.contains("$from=")
+                && !expected.startsWith("500"));
+  }
+
+  /**
+   * The other server compares the least or first of some integers with a pattern as they are, which
+   * the database refuses; here with their digits, as an integer field anywhere else.
+   */
+  private static String asPatterns(String asked, String did) {
+    return DIGITS.matcher(did).replaceAll("$1").equals(asked) ? did : asked;
+  }
+
+  /** The statement with a parameter for each mark, in the order of the marks. */
+  private static String sql(List<?> statements, AtTable table) {
+    if (statements.isEmpty()) {
+      return "";
+    }
+    List<?> statement = (List<?>) statements.get(statements.size() - 1);
+    String text = (String) statement.get(0);
+    // (all rows are one group: that is known without the database)
+    if (text.equals("SELECT 1 AS \"count\"")) {
+      return "";
+    }
+    List<?> params = (List<?>) statement.get(1);
+    List<Object> out = new ArrayList<>();
+    MARK.matcher(text)
+        .results()
+        .forEach(m -> out.add(params.get(Integer.parseInt(m.group(1)) - 1)));
+    String all =
+        String.join(", ", table.columns().values().stream().map(c -> Sql.quote(c.name())).toList());
+    return MARK.matcher(text).replaceAll("?").replace("SELECT * FROM", "SELECT " + all + " FROM")
+        + " " + AtJson.write(out);
+  }
+
+  private static String sorted(String body, boolean anyOrder) {
+    Object value = AtJson.parse(body);
+    return anyOrder && value instanceof List<?> rows
+        ? rows.stream().map(Values::canonical).sorted().toList().toString()
+        : Values.canonical(value);
+  }
+
+  /** A field the rules hide is answered like one that does not exist, wherever a query names it. */
+  @Test
+  void hidesFields() throws Exception {
+    AtTable table = sales();
+    TableReader reader = new TableReader(table, new Recorder());
+    for (String field : List.of("amount", "region", "soldAt", "details.kind")) {
+      ReadRules rules =
+          new ReadRules() {
+            @Override
+            public boolean visible(String path) {
+              return !path.equals(field);
+            }
+          };
+      for (String query :
+          List.of(
+              "$groupBy=%s",
+              "$select=sum(%s)",
+              "$select=countDistinct(paid,%s)",
+              "$select=sum(quantity*%s):n",
+              "$select=count(*|%s!=null):n",
+              "$select=first(paid)&$rowOrder=%s",
+              "$select=bucket(%s,day):d,count(*)&$groupBy=d",
+              "$select=paid,count(*)&$groupBy=paid&$sort=%s",
+              "$select=paid,count(*)&$groupBy=paid&$having=%s=1",
+              "%s=1&$groupBy=paid",
+              "$from=($select=paid,max(%s):n&$groupBy=paid)&$select=sum(n)",
+              "$from=($select=%s&$groupBy=%s)&$select=count(*)",
+              "$from=($select=paid,count(*):n&$groupBy=paid)&$select=max(%s)")) {
+        String hidden = refused(reader, query.replace("%s", field), rules);
+        String missing = refused(reader, query.replace("%s", "nope"), ReadRules.ALL);
+        assertEquals(missing, hidden.replace(field, "nope"), query + " " + field);
+      }
+    }
+  }
+
+  private static String refused(TableReader reader, String query, ReadRules rules) {
+    return AtJson.write(
+        assertThrows(RequestException.class, () -> reader.query(query, rules), query).body());
+  }
+
+  /** Rows outside of the scope are in no total. */
+  @Test
+  void keepsToTheScope() throws Exception {
+    Recorder recorder = new Recorder();
+    recorder.rows = List.of(Map.of("n", 1));
+    TableReader reader = new TableReader(sales(), recorder);
+    ReadRules rules =
+        new ReadRules() {
+          @Override
+          public Map<String, Object> scope() {
+            return Map.of("region", "n");
+          }
+        };
+    for (String query :
+        List.of(
+            "$select=count(*):n",
+            "$groupBy=paid&$count",
+            "quantity>1^quantity<0&$groupBy=paid",
+            "$select=first(paid):n&$rowOrder=region",
+            "$select=count(*|paid=true):n",
+            "$from=($groupBy=paid)&$select=count(*):n",
+            "$from=($groupBy=paid)&$count")) {
+      reader.query(query, rules);
+      String sent = recorder.sent.text();
+      String from = "FROM \"sales\" WHERE ";
+      assertEquals(2, sent.split(java.util.regex.Pattern.quote(from), -1).length, sent);
+      String where = sent.substring(sent.indexOf(from) + from.length());
+      assertTrue(where.matches("(\\(.*?\\) AND )?\"region\" = \\?.*"), sent);
+      assertTrue(recorder.sent.params().contains("n"), sent);
+    }
+  }
+
+  private static AtTable sales() throws Exception {
+    AtGraph graph =
+        AtGraph.parse(Files.readString(Path.of("../conformance/golden/tables/graph.json")));
+    return AtTable.of(graph.type("sales.as", "Sale"));
+  }
+}

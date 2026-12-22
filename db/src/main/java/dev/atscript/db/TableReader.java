@@ -8,7 +8,6 @@ import dev.atscript.db.RelationReader.Load;
 import dev.atscript.db.TextSearch.Excerpt;
 import dev.atscript.db.TextSearch.Search;
 import dev.atscript.internal.JsValues;
-import dev.atscript.query.Filters;
 import dev.atscript.query.QuerySyntaxException;
 import dev.atscript.query.QueryUrl;
 import java.util.LinkedHashMap;
@@ -43,6 +42,7 @@ public final class TableReader {
   private final RowSource source;
   private final RowKeys keys;
   private final RelationReader relations;
+  private final TotalsReader totals;
   private final TableActions actions;
 
   /**
@@ -75,6 +75,7 @@ public final class TableReader {
     this.keys = new RowKeys(table);
     this.relations = new RelationReader(database);
     this.source = relations.source(table);
+    this.totals = new TotalsReader(source);
     this.actions = new TableActions(source, keys, this::searchOf, actions);
   }
 
@@ -92,14 +93,25 @@ public final class TableReader {
 
   // ── Endpoints ─────────────────────────────────────────────────────────────
 
-  /** {@code GET /query}: the rows, a List; with {@code $count} their number, a Long. */
+  /**
+   * {@code GET /query}: the rows, a List; with {@code $count} their number, a Long. For a query that
+   * groups rows or computes something of them, the totals.
+   */
   public Object query(String query, ReadRules rules) {
     return query(query, rules, ActionRules.ALL);
   }
 
   /** {@link #query(String, ReadRules)}, listing the actions these rules allow. */
   public Object query(String query, ReadRules rules, ActionRules actionRules) {
-    Request request = parse(query, QUERY, "Aggregate queries are not supported");
+    Map<String, Object> parsed = parsed(query);
+    Map<String, Object> asked = Values.object(parsed.get("controls"));
+    if (TotalsReader.asked(asked)) {
+      return totals.read(Values.object(parsed.get("filter")), asked, insights(parsed), rules);
+    }
+    totals.check(asked);
+    // (groups by nothing, and nothing computed of them: rows)
+    asked.remove("$groupBy");
+    Request request = checked(parsed, QUERY);
     check(request, rules);
     Map<String, Object> controls = request.controls;
     TextSearch search = table.search();
@@ -142,7 +154,9 @@ public final class TableReader {
 
   /** {@link #pages(String, ReadRules)}, listing the actions these rules allow. */
   public Map<String, Object> pages(String query, ReadRules rules, ActionRules actionRules) {
-    Request request = parse(query, PAGES, "Aggregate queries are only valid on /query");
+    Map<String, Object> parsed = parsed(query);
+    totals.refuse(Values.object(parsed.get("controls")));
+    Request request = checked(parsed, PAGES);
     check(request, rules);
     Map<String, Object> controls = request.controls;
     TextSearch search = table.search();
@@ -188,7 +202,7 @@ public final class TableReader {
   public Map<String, Object> one(
       String id, String query, ReadRules rules, ActionRules actionRules) {
     OneQuery parts = OneQuery.split(query);
-    Request request = parse(parts.controls(), ONE, "Aggregate queries are only valid on /query");
+    Request request = ofOne(parts);
     if (!parts.fields().isEmpty()) {
       throw RequestException.invalidQuery("", "Filtering is not allowed for \"one\" endpoint");
     }
@@ -204,7 +218,7 @@ public final class TableReader {
   public Map<String, Object> one(String query, ReadRules rules, ActionRules actionRules) {
     OneQuery parts = OneQuery.split(query);
     Map<String, String> fields = RowKeys.formFields(parts.fields());
-    Request request = parse(parts.controls(), ONE, "Aggregate queries are only valid on /query");
+    Request request = ofOne(parts);
     return one(request, keys.compound(fields, rules), rules, actionRules);
   }
 
@@ -242,23 +256,30 @@ public final class TableReader {
     }
   }
 
+  /** The controls of a request for one row. Groups are nothing it knows, whatever is asked of them. */
+  private Request ofOne(OneQuery parts) {
+    Map<String, Object> parsed = parsed(parts.controls());
+    Map<String, Object> controls = Values.object(parsed.get("controls"));
+    totals.check(controls);
+    return checked(parsed, ONE);
+  }
+
+  private static Map<String, Object> parsed(String query) {
+    return parse(query == null ? "" : EMPTY_COUNT.matcher(query).replaceAll("$1"));
+  }
+
   @SuppressWarnings("unchecked")
-  private static Request parse(String query, Validator validator, String aggregates) {
-    Map<String, Object> parsed =
-        parse(query == null ? "" : EMPTY_COUNT.matcher(query).replaceAll("$1"));
-    Map<String, Object> controls = (Map<String, Object>) parsed.get("controls");
+  private static Map<String, Set<String>> insights(Map<String, Object> parsed) {
+    return (Map<String, Set<String>>) parsed.get("insights");
+  }
+
+  private static Request checked(Map<String, Object> parsed, Validator validator) {
+    Map<String, Object> controls = Values.object(parsed.get("controls"));
     if (controls.get("$actions") instanceof String text) {
       controls.put("$actions", text.isEmpty() || text.equals("true") || text.equals("1"));
     }
     if (controls.get("$rank") instanceof String text && RANK.containsKey(text)) {
       controls.put("$rank", RANK.get(text));
-    }
-    boolean computed =
-        controls.get("$select") instanceof List<?> select
-            && !select.stream().allMatch(String.class::isInstance);
-    if (computed || controls.containsKey("$groupBy") || controls.containsKey("$from")) {
-      throw RequestException.invalidQuery(
-          controls.containsKey("$groupBy") ? "$groupBy" : "$select", aggregates);
     }
     List<With> with = With.of(controls.get("$with"));
     controls.computeIfPresent("$with", (key, given) -> With.values(with));
@@ -266,21 +287,16 @@ public final class TableReader {
     if (!errors.isEmpty()) {
       throw RequestException.badControl(errors.get(0).message());
     }
-    return new Request(
-        (Map<String, Object>) parsed.get("filter"),
-        controls,
-        with,
-        (Map<String, Set<String>>) parsed.get("insights"));
+    return new Request(Values.object(parsed.get("filter")), controls, with, insights(parsed));
   }
 
   /**
    * The checked search of a query string that names the rows of an action: a filter and a term, and
    * nothing else.
    */
-  @SuppressWarnings("unchecked")
   private Search searchOf(String action, String query, ReadRules rules) {
     Map<String, Object> parsed = parse(query);
-    Map<String, Object> controls = (Map<String, Object>) parsed.get("controls");
+    Map<String, Object> controls = Values.object(parsed.get("controls"));
     for (Map.Entry<String, Object> control : controls.entrySet()) {
       if (!control.getKey().equals("$search") && !control.getKey().equals("$index")) {
         throw badTarget(
@@ -296,11 +312,8 @@ public final class TableReader {
                 : "$index must be an index name");
       }
     }
-    Map<String, Object> filter = (Map<String, Object>) parsed.get("filter");
-    check(
-        new Request(
-            filter, controls, List.of(), (Map<String, Set<String>>) parsed.get("insights")),
-        rules);
+    Map<String, Object> filter = Values.object(parsed.get("filter"));
+    check(new Request(filter, controls, List.of(), insights(parsed)), rules);
     Search search = table.search().of(filter, controls, rules);
     // (without it the action would be for every row)
     if (search.ignored()) {
@@ -315,7 +328,7 @@ public final class TableReader {
 
   private void check(Request request, ReadRules rules) {
     RelationReader.checkNames(table, request.with, rules);
-    checkRelated(request.insights, rules);
+    source.gate.insights(request.insights, rules);
     relations.each(
         table,
         request.with,
@@ -347,27 +360,6 @@ public final class TableReader {
       flags.keySet().forEach(path -> gate.select((String) path, rules));
     }
     table.search().check(request.controls, rules);
-  }
-
-  /** Refuses fields of related rows that do not exist or that the rules hide. */
-  private void checkRelated(Map<String, Set<String>> insights, ReadRules rules) {
-    insights.forEach(
-        (path, ops) -> {
-          if (ops.stream().anyMatch(Filters::isRelationOp)) {
-            checkExists(path, rules);
-          }
-        });
-    for (String path : insights.keySet()) {
-      if (path.startsWith("$") || path.indexOf('.') > 0 && table.relation(path) != null) {
-        checkExists(path, rules);
-      }
-    }
-  }
-
-  private void checkExists(String path, ReadRules rules) {
-    if (!table.exists(path) || !table.visible(path, rules)) {
-      throw RequestException.unknownField(path);
-    }
   }
 
   /** A count of rows a control gives, or null. */

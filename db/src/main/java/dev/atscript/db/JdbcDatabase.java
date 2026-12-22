@@ -21,6 +21,8 @@ import org.postgresql.util.ServerErrorMessage;
 
 /** PostgreSQL through JDBC. */
 public final class JdbcDatabase implements Database {
+  private static final Pattern UNKNOWN_ZONE =
+      Pattern.compile("time zone \"([^\"]*)\" not recognized");
   private static final Pattern INVALID_INPUT =
       Pattern.compile("invalid input syntax for type ([\\w ]+)");
 
@@ -295,9 +297,17 @@ public final class JdbcDatabase implements Database {
     if (busy != null) {
       return RequestException.busy(busy, message);
     }
+    Matcher zone = UNKNOWN_ZONE.matcher(message);
+    if ("22023".equals(e.getSQLState()) && zone.find()) {
+      return RequestException.unavailable(
+          "$select",
+          "PostgreSQL does not recognize time zone \"" + zone.group(1)
+              + "\" — update the server's time zone data",
+          "BUCKET_TZ_UNAVAILABLE");
+    }
     String told =
         switch (String.valueOf(e.getSQLState())) {
-          case "22003" -> "Numeric value out of range";
+          case "22003" -> RequestException.OUT_OF_RANGE;
           case "22P02" -> {
             Matcher type = INVALID_INPUT.matcher(message);
             yield type.find() ? "Invalid " + type.group(1) : "Invalid input value";

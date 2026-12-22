@@ -71,6 +71,26 @@ final class ValueKinds {
     return out;
   }
 
+  /**
+   * The values of a computed column: a {@code count}, a {@code number}, {@code decimal}, {@code
+   * long}, {@code longs} for a sum of them, a {@code boolean} or {@code text}; any for null.
+   */
+  static ValueKinds computed(String kind) {
+    ValueKinds out = new ValueKinds();
+    switch (kind == null ? "" : kind) {
+      case "count" -> out.kinds.add(Kind.INTEGER);
+      case "number" -> out.kinds.add(Kind.NUMBER);
+      case "decimal" -> out.kinds.add(Kind.DECIMAL);
+      case "long" -> out.kinds.add(Kind.LONG);
+      // (a sum may be larger than any of them)
+      case "longs" -> out.kinds.addAll(List.of(Kind.LONG, Kind.INTEGER));
+      case "boolean" -> out.kinds.add(Kind.BOOLEAN);
+      case "text" -> out.kinds.add(Kind.STRING);
+      default -> out.kinds.add(Kind.ANY);
+    }
+    return out;
+  }
+
   private void add(Kind kind) {
     if (!kinds.contains(kind)) {
       kinds.add(kind);
@@ -122,7 +142,7 @@ final class ValueKinds {
   }
 
   /** {@code T | null} → {@code T}. */
-  private static AtNode soleMember(AtNode node) {
+  static AtNode soleMember(AtNode node) {
     if (node.type().kind() != AtDef.Kind.UNION) {
       return node;
     }
@@ -299,7 +319,8 @@ final class ValueKinds {
       return Numbers.toNumber(value);
     }
     if (kinds.size() > 1) {
-      return value;
+      boolean longs = kinds.contains(Kind.LONG) && Numbers.integer(value) != null;
+      return longs ? Numbers.integer(value).toString() : value;
     }
     return switch (kinds.get(0)) {
       case STRING -> value instanceof String ? value : JsValues.string(value);

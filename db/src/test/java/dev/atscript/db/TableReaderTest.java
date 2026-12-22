@@ -390,7 +390,7 @@ class TableReaderTest {
     return value;
   }
 
-  private static String answer(TableReader reader, String request) {
+  static String answer(TableReader reader, String request) {
     int mark = request.indexOf('?');
     String path = mark < 0 ? request : request.substring(0, mark);
     String query = mark < 0 ? null : request.substring(mark + 1);
