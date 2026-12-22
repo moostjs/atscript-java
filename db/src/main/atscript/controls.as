@@ -9,6 +9,7 @@ export interface QueryControls {
     $sort?: SortControl
     $nulls?: NullsControl
     $select?: SelectControl | string[]
+    $with?: Relation[]
     $actions?: boolean
 }
 
@@ -20,12 +21,35 @@ export interface PagesControls {
     $sort?: SortControl
     $nulls?: NullsControl
     $select?: SelectControl | string[]
+    $with?: Relation[]
     $actions?: boolean
 }
 
 export interface OneControls {
     $select?: SelectControl | string[]
+    $with?: Relation[]
     $actions?: boolean
+}
+
+interface Relation {
+    name: string
+    filter?: RelationFilter
+    controls?: RelationControls
+}
+
+interface RelationControls {
+    @expect.max 9007199254740991
+    $skip?: number.int.positive
+    @expect.max 9007199254740991
+    $limit?: number.int.positive
+    $sort?: SortControl
+    $nulls?: NullsControl
+    $select?: SelectControl | string[]
+    $with?: Relation[]
+}
+
+interface RelationFilter {
+    [*]: string | number | boolean | null | RelationFilter | (string | number | boolean | null | RelationFilter)[]
 }
 
 interface SortControl {

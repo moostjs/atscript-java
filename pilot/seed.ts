@@ -11,9 +11,11 @@ const PLACES = [['Utrecht', 'NL'], ['Paris', 'FR'], ['Köln', 'DE'], ['Porto', '
 
 const space = createAdapter(config.db.connection)
 const models = await loadModels({ rootDir: `${import.meta.dirname}/${config.rootDir}`, plugins: config.plugins })
-const Customer = models.get('customer.as')!.get('Customer')!
-await syncSchema(space, [Customer])
-const customers = space.getTable(Customer as never) as any
+const [Customer, Visit] = ['Customer', 'Visit'].map(name => models.get('customer.as')!.get(name)!) as [any, any]
+await syncSchema(space, [Customer, Visit])
+const customers = space.getTable(Customer) as any
+const visits = space.getTable(Visit) as any
+await visits.deleteMany({})
 await customers.deleteMany({})
 await customers.insertMany(
   Array.from({ length: CUSTOMERS }, (_, i) => {
@@ -31,5 +33,16 @@ await customers.insertMany(
     }
   })
 )
-console.log(`${await customers.count()} customers`)
+const ids = (await customers.findMany({ controls: { $select: ['id'], $sort: { id: 1 } } })).map((c: any) => c.id)
+// (every fourth customer never came; of the others, one to nine visits)
+const made = ids.flatMap((customerId: number, i: number) =>
+  Array.from({ length: i % 4 === 3 ? 0 : 1 + (i % 9) }, (_, n) => ({
+    customerId,
+    room: ['quiet', 'open', 'meeting'][(i + n) % 3],
+    from: 1700000000000 + (i * 31 + n) * 3600000,
+    hours: 1 + ((i + n) % 8),
+  }))
+)
+for (let at = 0; at < made.length; at += 5000) await visits.insertMany(made.slice(at, at + 5000))
+console.log(`${await customers.count()} customers, ${await visits.count()} visits`)
 await space.close()

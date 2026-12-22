@@ -13,7 +13,8 @@ public interface ReadRules {
   /**
    * Whether the field at {@code path} ({@code address.city}) exists for this request. A hidden field
    * is left out of the rows, and a query or a write naming it is answered as if there were no such
-   * field. Asked for objects around fields too.
+   * field. Asked for objects around fields too, for relations ({@code team}), and for the fields of
+   * related rows ({@code team.name}).
    */
   default boolean visible(String path) {
     return true;
@@ -26,5 +27,37 @@ public interface ReadRules {
    */
   default Map<String, Object> scope() {
     return null;
+  }
+
+  /**
+   * The condition related rows must meet to exist for this request, or null for none: others are not
+   * loaded, and filters by related rows do not see them. {@code relation} is the path from this
+   * table: {@code tasks}, {@code tasks.comments}.
+   */
+  default Map<String, Object> scope(String relation) {
+    return null;
+  }
+
+  /** The rules for the rows a relation leads to. */
+  default ReadRules related(String relation) {
+    ReadRules outer = this;
+    return this == ALL
+        ? ALL
+        : new ReadRules() {
+          @Override
+          public boolean visible(String path) {
+            return outer.visible(relation + "." + path);
+          }
+
+          @Override
+          public Map<String, Object> scope() {
+            return outer.scope(relation);
+          }
+
+          @Override
+          public Map<String, Object> scope(String next) {
+            return outer.scope(relation + "." + next);
+          }
+        };
   }
 }

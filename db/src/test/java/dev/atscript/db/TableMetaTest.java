@@ -36,7 +36,7 @@ class TableMetaTest {
           TableMeta.of(
               AtTable.of(graph.type(name[0], name[1])), (String) answer.get("path"));
       reduce(expected);
-      for (String key : List.of("primaryKeys", "preferredId", "fields", "type", "crud",
+      for (String key : List.of("primaryKeys", "preferredId", "relations", "fields", "type", "crud",
           "versionColumn", "nullsPlacement", "actions")) {
         String want = AtJson.write(expected.get(key));
         String have = AtJson.write(got.get(key));

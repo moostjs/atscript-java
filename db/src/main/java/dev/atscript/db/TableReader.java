@@ -3,13 +3,16 @@ package dev.atscript.db;
 import dev.atscript.AtGraph;
 import dev.atscript.ValidationError;
 import dev.atscript.Validator;
+import dev.atscript.db.FieldGate.At;
+import dev.atscript.db.RelationReader.Load;
 import dev.atscript.internal.JsValues;
+import dev.atscript.query.Filters;
 import dev.atscript.query.QuerySyntaxException;
 import dev.atscript.query.QueryUrl;
-import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
@@ -31,27 +34,17 @@ public final class TableReader {
       Pattern.compile("(^|[&(])(?:\\$|%24)(?:limit|skip)=(?=[&)]|$)");
 
   private final AtTable table;
-  private final Database database;
-  private final FieldGate gate;
+  private final RowSource source;
   private final RowKeys keys;
-  private final Selection selection;
-  private final Sorting sorting;
-  private final String from;
+  private final RelationReader relations;
 
   /**
    * @throws IllegalArgumentException for a table with fields this version cannot read
    */
   public TableReader(AtTable table, Database database) {
-    for (AtColumn column : table.columns().values()) {
-      if (column.encrypted()) {
-        throw new IllegalArgumentException(
-            table.name() + "." + column.path() + ": @db.encrypted fields cannot be read yet");
-      }
-    }
-    if (!table.hostFields().isEmpty()) {
-      throw new IllegalArgumentException(
-          table.name() + "." + table.hostFields().get(0)
-              + ": @db.compute.host fields cannot be read yet");
+    String problem = RowSource.problem(table);
+    if (problem != null) {
+      throw new IllegalArgumentException(problem);
     }
     for (String path : table.preferredId()) {
       AtColumn column = table.columns().get(path);
@@ -62,16 +55,9 @@ public final class TableReader {
       }
     }
     this.table = table;
-    this.database = database;
-    this.gate = new FieldGate(table);
     this.keys = new RowKeys(table);
-    this.selection = new Selection(table);
-    this.sorting = new Sorting(table);
-    this.from =
-        " FROM "
-            + (table.schema() == null ? "" : Sql.quote(table.schema()) + ".")
-            + Sql.quote(table.name())
-            + " WHERE ";
+    this.relations = new RelationReader(database);
+    this.source = relations.source(table);
   }
 
   private static Validator controls(String name) {
@@ -90,20 +76,26 @@ public final class TableReader {
     check(request, rules);
     Map<String, Object> controls = request.controls;
     if (Boolean.TRUE.equals(controls.get("$count"))) {
-      selection.columns(controls.get("$select"), rules);
+      source.selection.columns(controls.get("$select"), rules);
       row(controls, "$limit");
       row(controls, "$skip");
-      checkValues(request.filter);
-      return database.count(count(where(request.filter, rules)));
+      source.gate.values(request.filter);
+      return source.count(source.where(request.filter, rules));
     }
-    List<AtColumn> columns = selection.columns(controls.get("$select"), rules);
+    List<AtColumn> columns = source.selection.columns(controls.get("$select"), rules);
     Long limit = controls.get("$limit") == null ? Long.valueOf(DEFAULT_LIMIT) : row(controls, "$limit");
     if (limit == 0) {
       return List.of();
     }
     Long skip = row(controls, "$skip");
-    checkValues(request.filter);
-    return rows(columns, where(request.filter, rules), sorting.orderBy(controls), limit, skip);
+    source.gate.values(request.filter);
+    return rows(
+        columns,
+        source.where(request.filter, rules),
+        source.sorting.orderBy(controls),
+        limit,
+        skip,
+        relations.plan(table, request.with, rules));
   }
 
   /**
@@ -114,18 +106,24 @@ public final class TableReader {
     Request request = parse(query, PAGES, "Aggregate queries are only valid on /query");
     check(request, rules);
     Map<String, Object> controls = request.controls;
-    List<AtColumn> columns = selection.columns(controls.get("$select"), rules);
+    List<AtColumn> columns = source.selection.columns(controls.get("$select"), rules);
     double page = Math.max(numberOf(controls.get("$page"), 1), 1);
     double size = Math.max(numberOf(controls.get("$size"), DEFAULT_PAGE_SIZE), 1);
     long limit = safe("$limit", size);
     long skip = safe("$skip", (page - 1) * size);
-    checkValues(request.filter);
-    Sql where = where(request.filter, rules);
+    source.gate.values(request.filter);
+    Sql where = source.where(request.filter, rules);
     List<Map<String, Object>> data =
-        rows(columns, where, sorting.pageOrder(controls), limit, skip);
+        rows(
+            columns,
+            where,
+            source.sorting.pageOrder(controls),
+            limit,
+            skip,
+            relations.plan(table, request.with, rules));
     // (a page that is not full is the last one: it tells how many rows there are)
     boolean last = data.size() < limit && (skip == 0 || !data.isEmpty());
-    long count = last ? skip + data.size() : database.count(count(where));
+    long count = last ? skip + data.size() : source.count(where);
     Map<String, Object> out = new LinkedHashMap<>();
     out.put("data", data);
     out.put("page", (long) page);
@@ -156,10 +154,12 @@ public final class TableReader {
   private Map<String, Object> one(
       Request request, List<Map<String, Object>> keys, ReadRules rules) {
     check(request, rules);
-    List<AtColumn> columns = selection.columns(request.controls.get("$select"), rules);
+    List<AtColumn> columns = source.selection.columns(request.controls.get("$select"), rules);
+    List<Load> with = relations.plan(table, request.with, rules);
     for (Map<String, Object> key : keys) {
-      checkValues(key);
-      List<Map<String, Object>> found = rows(columns, where(key, rules), "", 1L, null);
+      source.gate.values(key);
+      List<Map<String, Object>> found =
+          rows(columns, source.where(key, rules), "", 1L, null, with);
       if (!found.isEmpty()) {
         return found.get(0);
       }
@@ -169,7 +169,11 @@ public final class TableReader {
 
   // ── Request ───────────────────────────────────────────────────────────────
 
-  private record Request(Map<String, Object> filter, Map<String, Object> controls) {}
+  private record Request(
+      Map<String, Object> filter,
+      Map<String, Object> controls,
+      List<With> with,
+      Map<String, Set<String>> insights) {}
 
   @SuppressWarnings("unchecked")
   private static Request parse(String query, Validator validator, String aggregates) {
@@ -192,20 +196,47 @@ public final class TableReader {
       throw RequestException.invalidQuery(
           controls.containsKey("$groupBy") ? "$groupBy" : "$select", aggregates);
     }
+    List<With> with = With.of(controls.get("$with"));
+    controls.computeIfPresent("$with", (key, given) -> With.values(with));
     List<ValidationError> errors = validator.validate(controls);
     if (!errors.isEmpty()) {
       throw RequestException.badControl(errors.get(0).message());
     }
-    return new Request((Map<String, Object>) parsed.get("filter"), controls);
+    return new Request(
+        (Map<String, Object>) parsed.get("filter"),
+        controls,
+        with,
+        (Map<String, Set<String>>) parsed.get("insights"));
   }
 
   private void check(Request request, ReadRules rules) {
-    gate.filter(request.filter, rules);
-    Selection.checkMixed(request.controls.get("$select"));
+    RelationReader.checkNames(table, request.with, rules);
+    checkRelated(request.insights, rules);
+    relations.each(
+        table,
+        request.with,
+        rules,
+        (entry, target, path, inside) ->
+            target.gate.sealed(entry.filter(), entry.controls(), At.root().with(path)));
+    FieldGate gate = source.gate;
+    At at = At.root();
+    gate.filter(request.filter, at, rules);
+    relations.each(
+        table,
+        request.with,
+        rules,
+        (entry, target, path, inside) ->
+            target.gate.conditions(entry.filter(), at.with(path), inside));
+    Object select = request.controls.get("$select");
+    Selection.checkMixed(select);
+    relations.each(
+        table,
+        request.with,
+        rules,
+        (entry, target, path, inside) -> Selection.checkMixed(entry.controls().get("$select")));
     if (request.controls.get("$sort") instanceof Map<?, ?> sort) {
       sort.keySet().forEach(path -> gate.sort((String) path, rules));
     }
-    Object select = request.controls.get("$select");
     if (select instanceof List<?> paths) {
       paths.forEach(path -> gate.select((String) path, rules));
     } else if (select instanceof Map<?, ?> flags) {
@@ -213,15 +244,25 @@ public final class TableReader {
     }
   }
 
-  private void checkValues(Map<String, Object> filter) {
-    FieldGate.eachField(
-        filter,
-        (path, value) -> {
-          AtColumn column = table.columns().get(path);
-          if (column != null) {
-            column.kinds().check(path, value);
+  /** Refuses fields of related rows that do not exist or that the rules hide. */
+  private void checkRelated(Map<String, Set<String>> insights, ReadRules rules) {
+    insights.forEach(
+        (path, ops) -> {
+          if (ops.stream().anyMatch(Filters::isRelationOp)) {
+            checkExists(path, rules);
           }
         });
+    for (String path : insights.keySet()) {
+      if (path.startsWith("$") || path.indexOf('.') > 0 && table.relation(path) != null) {
+        checkExists(path, rules);
+      }
+    }
+  }
+
+  private void checkExists(String path, ReadRules rules) {
+    if (!table.exists(path) || !table.visible(path, rules)) {
+      throw RequestException.unknownField(path);
+    }
   }
 
   /** A count of rows a control gives, or null. */
@@ -241,39 +282,16 @@ public final class TableReader {
     return digits instanceof String text && !text.isEmpty() ? Double.parseDouble(text) : otherwise;
   }
 
-  // ── SQL ───────────────────────────────────────────────────────────────────
-
-  private Sql where(Map<String, Object> filter, ReadRules rules) {
-    Map<String, Object> scope = rules.scope();
-    if (scope == null || scope.isEmpty()) {
-      return FilterSql.where(table, filter);
-    }
-    checkValues(scope);
-    return FilterSql.where(
-        table, filter.isEmpty() ? scope : Map.of("$and", List.of(filter, scope)));
-  }
-
-  private Sql count(Sql where) {
-    return new Sql("SELECT COUNT(*) as cnt" + from + where.text(), where.params());
-  }
+  // ── Rows ──────────────────────────────────────────────────────────────────
 
   private List<Map<String, Object>> rows(
-      List<AtColumn> columns, Sql where, String orderBy, Long limit, Long skip) {
-    if (columns.isEmpty()) {
+      List<AtColumn> columns, Sql where, String orderBy, Long limit, Long skip, List<Load> with) {
+    List<AtColumn> keys = RelationReader.keys(table, with);
+    if (columns.isEmpty() && keys.isEmpty()) {
       throw RequestException.invalidQuery("$select", "it excludes every field");
     }
-    StringBuilder text = new StringBuilder("SELECT ");
-    for (int i = 0; i < columns.size(); i++) {
-      text.append(i > 0 ? ", " : "").append(Sql.quote(columns.get(i).name()));
-    }
-    text.append(from).append(where.text()).append(orderBy).append(" LIMIT ?");
-    List<Object> params = new ArrayList<>(where.params());
-    params.add(limit);
-    if (skip != null) {
-      text.append(" OFFSET ?");
-      params.add(skip);
-    }
-    List<Object[]> cells = database.select(new Sql(text.toString(), params), columns);
-    return cells.isEmpty() ? List.of() : RowPlan.rows(new RowPlan(table, columns), cells);
+    RowSource.Found found = source.find(columns, keys, where, orderBy, limit, skip);
+    relations.load(found, with);
+    return found.rows();
   }
 }

@@ -87,6 +87,106 @@ export function requestsOf(layout: TTableLayout, wide = 40): string[] {
   return [...new Set(out)]
 }
 
+/** Requests that reach the related rows of a table: to load them, and to filter by them. */
+export function relationRequests(
+  layout: TTableLayout,
+  tables: Record<string, TTableLayout>,
+  wide = 40
+): string[] {
+  const out: string[] = []
+  const tableAt = (node: number) => Object.values(tables).find(table => table.node === node)
+  const url = (query: object) => out.push(`query?${buildUrl(query as never)}`)
+  const load = (name: string, filter: object, controls: object = {}) =>
+    url({ filter: {}, controls: { $with: [{ name, filter, controls }] } })
+  const own = layout.columns.map(column => column.path)
+  for (const { name, target, local, remote, filterable, isArray } of layout.relations ?? []) {
+    const related = tableAt(target)
+    if (!related) continue
+    const columns = related.columns.slice(0, wide)
+    const [first, last] = [columns[0]!.path, columns.at(-1)!.path]
+    const both = (filter: object) => {
+      load(name, filter)
+      url({ filter: { [name]: { $some: filter } } })
+    }
+    for (const body of [
+      '', '()', `($select=${last})`, `($select=-${last})`, `($select=-${remote[0]})`, `($select=${last},-${first})`,
+      `($select=nope)`, `($select=-nope)`, `($select=)`, `($select=${columns.map(c => `-${c.path}`).join(',')})`,
+      '($limit=1)', '($skip=1)', `($skip=1&$limit=1&$sort=-${last})`, '($limit=0)', '($limit=x)', '($limit=-1)', '($skip=)',
+      '($limit=99999999999999999999)', '($count)', '($page=1)', '($nope=1)', `($groupBy=${first})`, '($select=count(*):n)',
+      '($actions=true)', '($sort=nope)', `($sort=${last}:first)`, `($sort=${first},-${last}:last&$select=${first})`,
+      '(nope=1)', `(${first}.nope=1)`, '($with=nope)', '(__proto__=1)', `(${first}=1^${first}=2)`, '($search=x)', '(=1)', '(',
+    ]) {
+      out.push(`query?$with=${name}${body}`)
+    }
+    out.push(
+      `query?$with=${name}.nope`, `query?$with=${name},nope`, `query?$with=${name},${name}($limit=1)`, `query?$count&$with=${name}`,
+      `pages?$with=${name}&$size=2`, `pages?$with=${name}($limit=1)&$select=${first}`, `one/1?$with=${name}`, `one/1?$with=nope`,
+      `query?$with=${name}&$select=${own.at(-1)}`, `query?$with=${name}&$select=${own[0]}&$limit=1`, `query?$with=${name}($select=nope)&$limit=0`,
+      `query?$with=${name}&$select=-${local[0]}`, `query?$with=${name}&$select=${own.map(path => `-${path}`).join(',')}`,
+      `query?$with=${name}(${last}=1)&nope=1`, `query?$with=${name}&$select=${local.join(',')}`, `query?$with=${name}(nope=1),nope`
+    )
+    for (const column of columns) {
+      const { path } = column
+      both({ [path]: sample(column, 0) })
+      both({ [path]: 'x' })
+      both({ [path]: null })
+      both({ [path]: { $gt: sample(column, 1) } })
+      both({ [path]: { $in: [sample(column, 0), sample(column, 1)] } })
+      both({ [path]: { $nin: [sample(column, 0)] } })
+      both({ [path]: { $exists: true } })
+      both({ [path]: { $regex: '/^A.b/i' } })
+      both({ $or: [{ [path]: sample(column, 0) }, { $not: { [last]: null } }] })
+      load(name, {}, { $sort: { [path]: -1 }, $select: [path] })
+      load(name, {}, { $sort: { [path]: 1 }, $nulls: { [path]: 'first' }, $limit: 2 })
+      out.push(`query?$with=${name}($select=${path}.nope)`)
+    }
+    for (const { path } of related.objects ?? []) {
+      for (const value of [null, { $ne: null }, 1]) both({ [path]: value })
+      out.push(`query?$with=${name}($select=${path})`, `query?$with=${name}($select=-${path})`, `query?$with=${name}($sort=${path})`)
+    }
+    for (const path of (related.inside ?? []).slice(0, 3)) {
+      both({ [path]: 1 })
+      out.push(`query?$with=${name}($select=${path})`, `query?$with=${name}($select=-${path})`, `query?$with=${name}($sort=${path})`)
+    }
+    const some = (operand: object, op = '$some') => ({ [name]: { [op]: operand } })
+    url({ filter: some({}) })
+    url({ filter: some({}, '$none') })
+    url({ filter: some({ [first]: null }, '$none'), controls: { $count: true } })
+    url({ filter: { $or: [some({ [first]: 1 }), { $not: some({ [last]: null }) }] } })
+    url({ filter: { ...some({ [first]: 1 }), [own[0]!]: { $ne: null } }, controls: { $with: [{ name, filter: {}, controls: {} }] } })
+    url({ filter: { $and: Array.from({ length: 9 }, (_, i) => some({ [first]: i })) } })
+    out.push(
+      `query?${name}=$some(nope=1)`, `query?${name}.${first}=1`, `query?$sort=${name}.${first}`, `query?$select=${name}.${first}`,
+      `query?${name}.${first}=$some(a=1)`, `query?${own[0]}=$some(a=1)`, `query?nope=$some(a=1)`, `query?${name}=null`, `query?${name}!=null`,
+      `pages?${name}=$some(${first}!=null)&$size=2`, `query?${name}=$some(`, `query?${name}=$some`
+    )
+    for (const next of related.relations ?? []) {
+      const deeper = tableAt(next.target)
+      if (!deeper) continue
+      const path = `${name}.${next.name}`
+      const [at, end] = [deeper.columns[0]!.path, deeper.columns.at(-1)!.path]
+      const back = deeper.relations?.[0]?.name ?? 'nope'
+      out.push(
+        `query?$with=${path}`, `query?$with=${name}($with=${next.name})`, `query?$with=${name}($select=${last}),${path}($select=${end})`,
+        `query?$with=${path}(${at}=1)&$select=${own[0]}`, `query?$with=${name}($limit=1&$with=${next.name}($limit=1))`,
+        `query?$with=${name}($with=${next.name}(nope=1))`, `query?$with=${path}.nope`, `query?$with=${path}($sort=nope)`,
+        `query?$with=${name}($with=${next.name}($select=-${next.remote[0]}))`, `query?$with=${path}.${back}`,
+        `query?$with=${name}($select=-${next.local[0]}&$with=${next.name})`, `query?$with=${name}($sort=-${first}&$with=${next.name})`,
+        `query?$with=${path}.${back}.nope.x`, `query?$with=${name}(${next.name}=1)`, `query?$with=${name}(${next.name}.${at}=1)`,
+        `query?$with=${name}($select=${next.name})`, `query?$with=${name}($sort=${next.name})`, `query?${name}.${next.name}=$some(${at}=1)`
+      )
+      url({ filter: some({ [next.name]: { $some: { [at]: 1 } }, [first]: { $ne: null } }) })
+      url({ filter: some({ [next.name]: { $none: { [back]: { $some: {} } } } }) })
+      url({ filter: some({ [next.name]: { $some: { [back]: { $some: { nope: { $some: {} } } } } } }) })
+      url({ filter: some({ [next.name]: 1 }) })
+      load(name, { [next.name]: { $some: { [at]: 1 } } })
+      load(name, { [next.name]: { $none: { nope: 1 } } }, { $limit: 1 })
+    }
+    if (filterable && isArray) out.push(`query?${name}=$some(${last}=1)&${name}=$none(${last}=2)`)
+  }
+  return [...new Set(out)]
+}
+
 /** A value of the column's kind; another one for each `i`. */
 function sample({ design, sql }: TColumnLayout, i: number): unknown {
   switch (design) {

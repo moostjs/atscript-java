@@ -1,9 +1,12 @@
 package dev.atscript.db;
 
+import static java.util.stream.Collectors.joining;
+
 import dev.atscript.query.Filters;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * Checks each field a request names against what the table allows in that place. {@code /meta} is made
@@ -29,30 +32,78 @@ final class FieldGate {
 
   private static final int SHOWN_LEAVES = 5;
 
+  /** How many conditions on related rows may be inside each other, and in one request. */
+  private static final int MAX_DEPTH = 3;
+  private static final int MAX_CONDITIONS = 8;
+
+  /**
+   * Where a filter is in a request.
+   *
+   * @param prefix the path of the related rows it is about, with a dot after it, or an empty text
+   * @param depth how many conditions on related rows it is inside of
+   * @param conditions counts those of the request
+   */
+  record At(String prefix, int depth, int[] conditions) {
+    static At root() {
+      return new At("", 0, new int[1]);
+    }
+
+    /** The filter of an entry of {@code $with}. */
+    At with(String path) {
+      return new At(path + ".", 0, conditions);
+    }
+  }
+
   private final AtTable table;
   private final boolean manualFilters;
+
+  private final Set<String> secrets;
 
   FieldGate(AtTable table) {
     this.table = table;
     this.manualFilters = "manual".equals(table.type().meta("db.table.filterable"));
+    this.secrets = table.writeOnly();
   }
 
   void select(String path, ReadRules rules) {
-    check(path, Place.SELECT, null, rules);
+    check(path, Place.SELECT, null, At.root(), rules);
   }
 
   void sort(String path, ReadRules rules) {
-    check(path, Place.SORT, null, rules);
+    check(path, Place.SORT, null, At.root(), rules);
   }
 
-  /** Every field of a filter, in the order the client wrote them. */
-  void filter(Map<?, ?> filter, ReadRules rules) {
+  /** Every field of a filter, in the order the client wrote them, and of the filters inside it. */
+  void filter(Map<?, ?> filter, At at, ReadRules rules) {
+    checkLogic(filter);
+    eachField(
+        filter,
+        (path, value) -> {
+          if (Filters.hasRelationOp(value)) {
+            relation(path, (Map<?, ?>) value, at, rules);
+          } else {
+            check(path, Place.FILTER, value, at, rules);
+          }
+        });
+  }
+
+  /** The conditions on rows related to those {@code $with} loads. */
+  void conditions(Map<?, ?> filter, At at, ReadRules rules) {
+    eachField(
+        filter,
+        (path, value) -> {
+          if (Filters.hasRelationOp(value)) {
+            relation(path, (Map<?, ?>) value, at, rules);
+          }
+        });
+  }
+
+  private static void checkLogic(Map<?, ?> filter) {
     String unknown = unknownLogic(filter);
     if (unknown != null) {
       throw RequestException.invalidQuery(
           unknown, "Unsupported filter operator \"" + unknown + "\" — use $and, $or or $not");
     }
-    eachField(filter, (path, value) -> check(path, Place.FILTER, value, rules));
   }
 
   interface EntryVisitor {
@@ -92,39 +143,39 @@ final class FieldGate {
 
   // ── One field ─────────────────────────────────────────────────────────────
 
-  private void check(String path, Place place, Object value, ReadRules rules) {
-    if (!exists(path, rules)) {
+  /** {@code local} is the path from this table; messages name the one from that of the request. */
+  private void check(String local, Place place, Object value, At at, ReadRules rules) {
+    String path = at.prefix + local;
+    if (!exists(local, rules)) {
       throw RequestException.unknownField(path);
     }
-    if (place == Place.FILTER && Filters.hasRelationOp(value)) {
-      relation(path);
-    }
-    AtColumn column = table.columns().get(path);
+    AtColumn column = table.columns().get(local);
     if (column != null) {
       if (place != Place.SELECT) {
-        column(column, place, value);
+        column(column, path, place, value);
       }
       return;
     }
-    if (table.relation(path) != null) {
-      throw refused(path, place, "NAVIGATION_PATH", navigation(path, place), null);
+    if (table.relation(local) != null) {
+      throw refused(path, place, "NAVIGATION_PATH", navigation(path, local, place, at), null);
     }
-    if (table.objects().containsKey(path)) {
-      object(path, place, value, rules);
+    if (table.objects().containsKey(local)) {
+      object(local, path, place, value, at, rules);
       return;
     }
-    AtColumn around = table.columnAround(path);
+    AtColumn around = table.columnAround(local);
     if (around == null) {
       throw RequestException.unknownField(path);
     }
+    String parent = at.prefix + around.path();
     if (around.encrypted()) {
       throw refused(
           path,
           place,
           "FIELD_ENCRYPTED",
           place == Place.SELECT
-              ? "\"" + path + "\" is inside encrypted field \"" + around.path()
-                  + "\" — select the encrypted parent \"" + around.path() + "\" instead."
+              ? "\"" + path + "\" is inside encrypted field \"" + parent
+                  + "\" — select the encrypted parent \"" + parent + "\" instead."
               : "Cannot " + place.verb + " encrypted field \"" + path + "\"",
           null);
     }
@@ -132,27 +183,27 @@ final class FieldGate {
         path,
         place,
         "FIELD_IN_JSON",
-        "\"" + path + "\" is inside JSON-stored column \"" + around.path()
-            + "\" — this adapter cannot " + place.verb + " JSON paths; select \"" + around.path()
+        "\"" + path + "\" is inside JSON-stored column \"" + parent + "\" — this adapter cannot "
+            + place.verb + " JSON paths; select \"" + parent
             + "\" and read the value client-side.",
-        around.path());
+        parent);
   }
 
   private boolean exists(String path, ReadRules rules) {
     return table.exists(path) && table.visible(path, rules);
   }
 
-  private void column(AtColumn column, Place place, Object value) {
+  private void column(AtColumn column, String path, Place place, Object value) {
     String reason =
         place == Place.SORT ? sortProblem(column) : filterProblem(column, onlyExists(value));
     if (reason != null) {
       throw refused(
-          column.path(),
+          path,
           place,
           column.writeOnly()
               ? "FIELD_WRITE_ONLY"
               : column.encrypted() ? "FIELD_ENCRYPTED" : "FIELD_NOT_PERMITTED",
-          place.doing + " field \"" + column.path() + "\" is not permitted — " + reason,
+          place.doing + " field \"" + path + "\" is not permitted — " + reason,
           null);
     }
   }
@@ -197,11 +248,12 @@ final class FieldGate {
   }
 
   /** An object kept as columns can be selected, and tested for null through its columns. */
-  private void object(String path, Place place, Object value, ReadRules rules) {
+  private void object(
+      String local, String path, Place place, Object value, At at, ReadRules rules) {
     if (place == Place.SELECT) {
       return;
     }
-    List<AtColumn> leaves = table.below(path);
+    List<AtColumn> leaves = table.below(local);
     List<String> visible =
         leaves.stream().map(AtColumn::path).filter(leaf -> exists(leaf, rules)).toList();
     if (visible.isEmpty() && !leaves.isEmpty()) {
@@ -214,7 +266,8 @@ final class FieldGate {
         && leaves.stream().allMatch(leaf -> filterProblem(leaf, true) == null)) {
       return;
     }
-    String shown = String.join(", ", visible.subList(0, Math.min(SHOWN_LEAVES, visible.size())));
+    String shown =
+        visible.stream().limit(SHOWN_LEAVES).map(leaf -> at.prefix + leaf).collect(joining(", "));
     throw refused(
         path,
         place,
@@ -239,34 +292,257 @@ final class FieldGate {
                                 && op.getValue() == null);
   }
 
-  private void relation(String path) {
-    if (table.relation(path) == null || !table.relation(path).name().equals(path)) {
+  /** A condition on the related rows, {@code {$some: {…}}}. */
+  private void relation(String local, Map<?, ?> ops, At at, ReadRules rules) {
+    String path = at.prefix + local;
+    if (!exists(local, rules)) {
+      throw RequestException.unknownField(path);
+    }
+    AtTable.Relation relation = table.relationNamed(local);
+    if (relation == null) {
+      throw notRelation(local, path);
+    }
+    if (!relation.filterable()) {
       throw RequestException.badRequest(
           path,
-          "\"" + path + "\" is not a relation",
-          "NOT_A_RELATION",
-          Map.of("field", path));
+          "Filtering by related \"" + path
+              + "\" rows is not permitted — add @db.rel.filterable to enable.",
+          "RELATION_NOT_FILTERABLE",
+          Map.of("relation", path));
     }
-    throw RequestException.badRequest(
-        path, "Filtering by related rows is not supported", "NOT_SUPPORTED", null);
+    if (at.depth == MAX_DEPTH) {
+      throw RequestException.invalidQuery(
+          path,
+          "Relational predicates nest at most " + MAX_DEPTH + " levels deep (\"" + path + "\")");
+    }
+    if (++at.conditions[0] > MAX_CONDITIONS) {
+      throw RequestException.invalidQuery(
+          path, "At most " + MAX_CONDITIONS + " relational predicates per query");
+    }
+    FieldGate target = table.related(relation).gate();
+    At inside = new At(path + ".", at.depth + 1, at.conditions);
+    for (Object operand : ops.values()) {
+      if (operand instanceof Map<?, ?> filter) {
+        target.filter(filter, inside, rules.related(local));
+      }
+    }
   }
 
-  private String navigation(String path, Place place) {
-    String name = table.relation(path).name();
-    if (name.equals(path)) {
-      return "\"" + path + "\" is a navigation property — related rows are not served here";
+  private RequestException notRelation(String local, String path) {
+    AtTable.Relation around = table.relation(local);
+    if (around != null) {
+      String rest = local.substring(around.name().length() + 1);
+      return refused(
+          path,
+          Place.FILTER,
+          "NAVIGATION_PATH",
+          "\"" + path + "\" is a navigation path — nest the predicates, one relation per level: "
+              + around.name() + "=$some(" + rest + "=$some(…))",
+          null);
     }
-    return "\"" + path + "\" is a navigation path — cannot " + place.verb + " related rows";
+    return RequestException.badRequest(path, onlyRelations(path), "NOT_A_RELATION", Map.of("field", path));
+  }
+
+  private static String onlyRelations(String path) {
+    return "\"$some\" / \"$none\" are only valid on a navigation relation — \"" + path
+        + "\" is not one";
+  }
+
+  private String navigation(String path, String local, Place place, At at) {
+    String name = table.relation(local).name();
+    String hint = " to filter by related rows (requires @db.rel.filterable)";
+    if (name.equals(local)) {
+      String text = "\"" + path + "\" is a navigation property — use ";
+      String load = "$with=" + path + " to load it";
+      return place != Place.FILTER
+          ? text + load
+          : text + local + "=$some(…)" + hint + (at.prefix.isEmpty() ? ", or " + load : "");
+    }
+    String text = "\"" + path + "\" is a navigation path — use ";
+    String rest = local.substring(name.length() + 1);
+    String load =
+        "$with=" + name + "(...) to filter or select fields of the related rows (e.g. $with=" + name
+            + "($select=" + rest + "))";
+    return place != Place.FILTER
+        ? text + load
+        : text + name + "=$some(" + rest + "=…)" + hint
+            + (at.prefix.isEmpty() ? ", or " + load : "");
+  }
+
+  // ── Related rows ──────────────────────────────────────────────────────────
+
+  /**
+   * Refuses what the table cannot do in a query on related rows. What it allows clients to filter and
+   * sort by is for its own rows.
+   */
+  void related(Map<?, ?> filter, Map<String, Object> controls) {
+    checkLogic(filter);
+    eachField(
+        filter,
+        (path, value) -> {
+          if (!Filters.hasRelationOp(value)) {
+            part(path, Place.FILTER, value);
+          }
+        });
+    for (String control : List.of("$sort", "$nulls")) {
+      if (controls.get(control) instanceof Map<?, ?> keys) {
+        keys.keySet().forEach(path -> part((String) path, Place.SORT, null));
+      }
+    }
+    Object select = controls.get("$select");
+    boolean excludes = select instanceof Map<?, ?> flags && flags.containsValue(0L);
+    Iterable<?> paths =
+        select instanceof Map<?, ?> flags
+            ? flags.keySet()
+            : select instanceof List<?> list ? list : List.of();
+    for (Object path : paths) {
+      if (!unread((String) path, excludes)) {
+        part((String) path, Place.SELECT, null);
+      }
+    }
+    values(filter);
+  }
+
+  private void part(String path, Place place, Object value) {
+    String cannot =
+        "Cannot " + place.verb + (place == Place.FILTER ? " on" : "") + " \"" + path + "\" — ";
+    AtTable.Relation relation = table.relation(path);
+    if (relation != null) {
+      String name = relation.name();
+      String rest = name.equals(path) ? "…" : "{ " + path.substring(name.length() + 1) + ": … }";
+      throw badPart(
+          path,
+          place,
+          cannot + "navigation path"
+              + (place == Place.FILTER ? "; use { " + name + ": { $some: " + rest + " } }" : ""),
+          "NAVIGATION_PATH",
+          null);
+    }
+    AtColumn column = table.columns().get(path);
+    if (column != null) {
+      String problem = place == Place.SELECT ? null : storageProblem(column, place, value);
+      if (problem != null) {
+        throw badPart(path, place, cannot + problem, "FIELD_NOT_PERMITTED", null);
+      }
+      return;
+    }
+    if (table.objects().containsKey(path)) {
+      if (place == Place.SELECT || place == Place.FILTER && isNullTest(value)) {
+        return;
+      }
+      throw badPart(
+          path,
+          place,
+          cannot + "nested object; use one of its leaf fields",
+          "FIELD_NESTED_OBJECT",
+          null);
+    }
+    AtColumn around = table.columnAround(path);
+    if (around == null) {
+      throw RequestException.invalidPart(
+          path, "Unknown field \"" + path + "\"", "UNKNOWN_FIELD", Map.of("field", path));
+    }
+    throw badPart(
+        path,
+        place,
+        cannot + "inside JSON-stored column \"" + around.path() + "\"",
+        "FIELD_IN_JSON",
+        around.path());
+  }
+
+  private static String storageProblem(AtColumn column, Place place, Object value) {
+    if (place == Place.SORT) {
+      return column.comparable() ? null : "adapter cannot sort on this storage type";
+    }
+    return column.storage() != AtColumn.Storage.JSON || onlyExists(value)
+        ? null
+        : "adapter cannot filter on this storage type (accepted operators: $exists)";
+  }
+
+  private static RequestException badPart(
+      String path, Place place, String message, String code, String column) {
+    return RequestException.invalidPart(path, message, code, params(path, place, column));
+  }
+
+  /** Whether selecting a path changes nothing, as it is never read, or excluding it does not. */
+  private boolean unread(String path, boolean excluded) {
+    AtColumn around = table.columnAround(path);
+    return excluded ? around != null && around.sealed() : writeOnly(path);
+  }
+
+  /** Whether a path is that of a field that is never read back, or is inside one. */
+  private boolean writeOnly(String path) {
+    if (secrets.isEmpty()) {
+      return false;
+    }
+    for (int dot = path.indexOf('.'); dot > 0; dot = path.indexOf('.', dot + 1)) {
+      if (secrets.contains(path.substring(0, dot))) {
+        return true;
+      }
+    }
+    return secrets.contains(path);
+  }
+
+  /** Refuses to filter or sort related rows by what is never read back: the answer would tell it. */
+  void sealed(Map<?, ?> filter, Map<String, Object> controls, At at) {
+    eachField(filter, (path, value) -> sealed(path, Place.FILTER, at));
+    for (String control : List.of("$sort", "$nulls")) {
+      if (controls.get(control) instanceof Map<?, ?> keys) {
+        keys.keySet().forEach(path -> sealed((String) path, Place.SORT, at));
+      }
+    }
+  }
+
+  private void sealed(String local, Place place, At at) {
+    if (writeOnly(local)) {
+      String path = at.prefix + local;
+      throw refused(
+          path,
+          place,
+          "FIELD_WRITE_ONLY",
+          place.doing + " field \"" + path + "\" is not permitted — field is @db.writeOnly.",
+          null);
+    }
+  }
+
+  // ── Values ────────────────────────────────────────────────────────────────
+
+  /** Refuses values the fields cannot have, first those in conditions on related rows. */
+  void values(Map<?, ?> filter) {
+    eachField(
+        filter,
+        (path, value) -> {
+          if (Filters.hasRelationOp(value)) {
+            FieldGate target = table.related(table.relationNamed(path)).gate();
+            try {
+              ((Map<?, ?>) value).values().forEach(operand -> target.values((Map<?, ?>) operand));
+            } catch (RequestException e) {
+              throw e.inside(path);
+            }
+          }
+        });
+    eachField(
+        filter,
+        (path, value) -> {
+          AtColumn column = table.columns().get(path);
+          if (column != null) {
+            column.kinds().check(path, value);
+          }
+        });
   }
 
   private static RequestException refused(
       String path, Place place, String code, String message, String column) {
+    return RequestException.badRequest(path, message, code, params(path, place, column));
+  }
+
+  private static Map<String, Object> params(String path, Place place, String column) {
     Map<String, Object> params = new LinkedHashMap<>();
     params.put("field", path);
     params.put("op", place.code);
     if (column != null) {
       params.put("column", column);
     }
-    return RequestException.badRequest(path, message, code, params);
+    return params;
   }
 }

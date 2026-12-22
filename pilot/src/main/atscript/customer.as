@@ -40,4 +40,31 @@ export interface Customer {
 
     @db.writeOnly
     note?: string
+
+    @db.rel.from
+    @db.rel.filterable
+    visits?: Visit[]
+}
+
+@meta.label 'Visits'
+@db.table 'visits'
+export interface Visit {
+    @meta.id
+    @db.default.increment
+    id: number.int
+
+    @db.rel.FK
+    @db.index.plain 'customer'
+    customerId: Customer.id
+
+    @db.rel.to
+    @db.rel.filterable
+    customer?: Customer
+
+    room: 'quiet' | 'open' | 'meeting'
+
+    from: number.timestamp
+
+    @expect.min 1
+    hours: number.int
 }

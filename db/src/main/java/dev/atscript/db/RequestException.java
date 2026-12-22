@@ -131,6 +131,39 @@ public final class RequestException extends RuntimeException {
         path, "Unknown field \"" + path + "\"", "UNKNOWN_FIELD", Map.of("field", path));
   }
 
+  /** {@code known} are the relations the caller may see. */
+  static RequestException unknownRelation(String name, List<String> known) {
+    String message = "Unknown relation \"" + name + "\"";
+    String all =
+        message + " in $with. Available relations: "
+            + (known.isEmpty() ? "(none)" : String.join(", ", known));
+    RequestException out =
+        badRequest("$with", message, "UNKNOWN_RELATION", Map.of("relation", name));
+    out.body.put("message", all);
+    return out;
+  }
+
+  /** A part of a query on related rows that their table cannot answer. */
+  static RequestException invalidPart(
+      String path, String message, String code, Map<String, Object> params) {
+    return of(
+        400, "Bad Request", message, "INVALID_QUERY", List.of(entry(path, message, code, params)));
+  }
+
+  /** The refusal of a condition on related rows, told from the row they are related to. */
+  RequestException inside(String relation) {
+    Map<?, ?> error = (Map<?, ?>) ((List<?>) body.get("errors")).get(0);
+    Map<String, Object> entry = new LinkedHashMap<>();
+    error.forEach((key, value) -> entry.put((String) key, value));
+    entry.put("path", relation + "." + entry.get("path"));
+    return of(
+        400,
+        "Bad Request",
+        entry.get("message") + " (in \"" + relation + "\")",
+        "INVALID_QUERY",
+        List.of(entry));
+  }
+
   /** A control the validator refused. Its text is translated as it is, so it has no code on top. */
   static RequestException badControl(String message) {
     Map<String, Object> entry = new LinkedHashMap<>();

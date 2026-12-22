@@ -89,6 +89,7 @@ class TableWriterTest {
   void answersAsTheTypeScriptServer() throws Exception {
     AtGraph graph = AtGraph.parse(Files.readString(DIR.resolve("graph.json")));
     Map<String, Object> golden = object(AtJson.parse(Files.readString(DIR.resolve("writes.json"))));
+    List<?> texts = (List<?>) golden.get("texts");
     Clock clock =
         Clock.fixed(
             Instant.ofEpochMilli(((Number) golden.get("now")).longValue()), ZoneOffset.UTC);
@@ -117,6 +118,9 @@ class TableWriterTest {
         String got;
         if (live == null) {
           recorder.writes.clear();
+          for (Object statement : (List<?>) answer.get(6)) {
+            object(statement).computeIfPresent("sql", (key, text) -> text(texts, text));
+          }
           recorder.recorded = (List<?>) answer.get(6);
           recorder.row =
               ((Number) answer.get(3)).intValue() == 0 ? null : object(recording.get("row"));
@@ -130,7 +134,7 @@ class TableWriterTest {
           got = live(live, writer, recording, before, method, at, answer.get(2));
           expected = "\n  " + AtJson.write(answer.get(6));
         }
-        String body = canonical(AtJson.parse((String) answer.get(5)));
+        String body = canonical(AtJson.parse(text(texts, answer.get(5))));
         expected = answer.get(4) + " " + body + expected;
         requests++;
         if (live != null) {
@@ -155,6 +159,7 @@ class TableWriterTest {
     if (System.getProperty("tables.report") != null) {
       Files.write(Path.of(System.getProperty("tables.report")), wrong);
     }
+    System.out.println(requests + " writes, " + wrong.size() + " differences");
     assertEquals("", String.join("\n", wrong.subList(0, Math.min(5, wrong.size()))));
   }
 
@@ -265,6 +270,10 @@ class TableWriterTest {
       out.put("error", "Bad Request");
       return "400 " + canonical(out);
     }
+  }
+
+  private static String text(List<?> texts, Object at) {
+    return (String) texts.get(((Number) at).intValue());
   }
 
   // ── Statements ────────────────────────────────────────────────────────────

@@ -85,6 +85,26 @@ export interface TWriteLayout {
   depth?: number
 }
 
+/** A field that leads to rows of another table, which hold in `remote` what this row holds in `local`. */
+export interface TRelationLayout {
+  name: string
+  direction: string
+  isArray: boolean
+  /** The node of the related table's type. */
+  target: number
+  /** Clients may filter by the related rows. */
+  filterable?: 1
+  local: string[]
+  remote: string[]
+  /** `@db.rel.filter`: only related rows that meet it belong to the relation. */
+  filter?: object
+  /**
+   * The table between the two: its fields `local` hold those of this table, its fields `remote` those
+   * of the related one.
+   */
+  via?: { target: number; local: string[]; remote: string[]; filter?: object }
+}
+
 export interface TTableLayout {
   node: number
   name: string
@@ -100,10 +120,11 @@ export interface TTableLayout {
   objects?: Array<{ path: string; empty: TPresence }>
   /** Known paths without a column of their own: those inside JSON columns. */
   inside?: string[]
+  /** Fields that are never read back, as annotated: those inside JSON columns too. */
+  writeOnly?: string[]
   /** Columns that order rows totally: the primary key, unique indexes without nulls. */
   unique: string[][]
-  /** `target`: the node of the related table's type. */
-  relations?: Array<{ name: string; direction: string; isArray: boolean; target: number }>
+  relations?: TRelationLayout[]
   /** Fields the application computes after the read. */
   host?: string[]
   /** Not for views. */
@@ -115,6 +136,8 @@ export interface TTableLayout {
 /** `@atscript/db` as installed in the project, and a space of the database's adapter. */
 export interface TDbRuntime {
   db: any
+  /** `@atscript/db/rel` */
+  rel: any
   space: any
 }
 
@@ -132,13 +155,13 @@ export async function configRuntime(
   }
   const load = async (name: string) =>
     import(pathToFileURL(createRequire(configFile).resolve(name).replace(/\.cjs$/, '.mjs')).href)
-  const db = await load('@atscript/db')
+  const [db, rel] = [await load('@atscript/db'), await load('@atscript/db/rel')]
   if (typeof config.db === 'function') {
-    return { db, space: await config.db() }
+    return { db, rel, space: await config.db() }
   }
   const { adapter, options } = config.db as { adapter: string; options?: object }
   const { createAdapter } = await load(adapter)
-  return { db, space: createAdapter('postgresql://localhost/none', options) }
+  return { db, rel, space: createAdapter('postgresql://localhost/none', options) }
 }
 
 /** The layouts of the exported tables; `nodeOf` numbers a type's node in the graph. */
@@ -162,7 +185,7 @@ export function tableLayouts(
 function layoutOf(
   table: any,
   type: TAtscriptAnnotatedType,
-  { db }: TDbRuntime,
+  { db, rel, space }: TDbRuntime,
   nodeOf: (type: TAtscriptAnnotatedType) => number
 ): TTableLayout {
   const columns: TColumnLayout[] = []
@@ -209,12 +232,9 @@ function layoutOf(
     }
   }
   const objects = [...parents].map(path => ({ path, empty: presence(type, path) ?? 'required' }))
-  const relations = [...table.relations].map(([name, r]: [string, any]) => ({
-    name,
-    direction: r.direction,
-    isArray: r.isArray,
-    target: nodeOf(r.targetType()),
-  }))
+  const relations = [...table.relations].map(([name, relation]: [string, any]) =>
+    relationOf(table, name, relation, rel, space, nodeOf)
+  )
   const stored = new Set(columns.map(column => column.path))
   const inside = paths.filter(at => selfAndParents(at).slice(1).some(parent => stored.has(parent)))
   return {
@@ -229,12 +249,64 @@ function layoutOf(
     columns,
     ...(objects.length > 0 ? { objects } : {}),
     ...(inside.length > 0 ? { inside } : {}),
+    ...(sealed.length > 0 ? { writeOnly: sealed } : {}),
     // (the sets the TypeScript reads use to tell whether a sort needs the primary key too)
     unique: table._totalOrderKeys().map((names: readonly string[]) => [...names]),
     ...(table.hostComputedFields.size > 0 ? { host: [...table.hostComputedFields.keys()] } : {}),
     ...(relations.length > 0 ? { relations } : {}),
     ...(table.isView ? {} : { writes: writesOf(table, db) }),
     served: db.serializeMetaType(type),
+  }
+}
+
+/** A relation with the keys `@atscript/db` joins its rows by. */
+function relationOf(
+  table: any,
+  name: string,
+  relation: any,
+  rel: any,
+  space: any,
+  nodeOf: (type: TAtscriptAnnotatedType) => number
+): TRelationLayout {
+  const target = relation.targetType()
+  // (the read plan splits `@db.rel.filter` by the table each condition is about)
+  const [plan] = table._translateRead({ controls: { $with: [{ name }] } }).withPlan
+  const out = {
+    name,
+    direction: relation.direction,
+    isArray: relation.isArray,
+    target: nodeOf(target),
+    ...(relation.filterable ? { filterable: 1 as const } : {}),
+    ...(plan.query.filter ? { filter: plan.query.filter } : {}),
+  }
+  const missing = () => new Error(`Relation "${name}" of "${table.tableName}" has no foreign key`)
+  if (relation.direction === 'to') {
+    const key = rel.findFKForRelation(relation, table.foreignKeys)
+    if (!key) throw missing()
+    return { ...out, local: [...key.localFields], remote: [...key.targetFields] }
+  }
+  const keyOf = (other: any, to: string, alias?: string) => {
+    const key = rel.findRemoteFK(other, to, alias)
+    if (!key) throw missing()
+    return key
+  }
+  if (relation.direction === 'from') {
+    const key = keyOf(space.get(target), table.relationTableName, relation.alias)
+    return { ...out, local: [...key.targetFields], remote: [...key.fields] }
+  }
+  const between = relation.viaType()
+  const here = keyOf(space.get(between), table.relationTableName)
+  const there = keyOf(space.get(between), rel.resolveRelationTargetTable(relation))
+  return {
+    ...out,
+    local: [...here.targetFields],
+    remote: [...there.targetFields],
+    via: {
+      target: nodeOf(between),
+      local: [...here.fields],
+      remote: [...there.fields],
+      ...(plan.junctionFilter ? { filter: plan.junctionFilter } : {}),
+    },
   }
 }
 

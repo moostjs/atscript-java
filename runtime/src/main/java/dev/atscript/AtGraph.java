@@ -104,7 +104,11 @@ public final class AtGraph {
         object(column).computeIfPresent("node", (key, at) -> nodes[index(at)]);
       }
       for (Object relation : list(layout.getOrDefault("relations", List.of()))) {
-        object(relation).computeIfPresent("target", (key, at) -> nodes[index(at)]);
+        Map<String, Object> to = object(relation);
+        to.computeIfPresent("target", (key, at) -> nodes[index(at)]);
+        if (to.get("via") != null) {
+          object(to.get("via")).computeIfPresent("target", (key, at) -> nodes[index(at)]);
+        }
       }
       nodes[index(layout.get("node"))].layout = Collections.unmodifiableMap(layout);
     }

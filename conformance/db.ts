@@ -20,7 +20,7 @@ import { Inherit, Moost } from 'moost'
 import { dumpGraph, loadModels } from '../packages/java/src/graph.ts'
 import type { TTableLayout } from '../packages/java/src/tables.ts'
 import { fill, liveRequests } from './fill.ts'
-import { requestsOf, rowsOf } from './requests.ts'
+import { relationRequests, requestsOf, rowsOf } from './requests.ts'
 import { openTables } from './space.ts'
 
 const here = import.meta.dirname
@@ -45,18 +45,48 @@ let statements: Array<{ sql: string; params: unknown[] }> = []
 let rows: Array<Record<string, unknown>> = []
 /** What a page that is not full says of the number of rows. */
 let counted: number | undefined
+/** The prepared rows of each table, by its name in SQL, also after its file: test files share names. */
+const prepared = new Map<string, Array<Record<string, unknown>>>()
+let asked = ''
 const all = async (sql: string, params: unknown[] = []) => {
   statements.push({ sql, params: [...params] })
+  // (only what is asked of the table itself has a limit for all its rows)
+  if (!/ LIMIT \$\d+/.test(sql) && !sql.startsWith('SELECT COUNT(*)')) return related(sql, params)
   if (sql.startsWith('SELECT COUNT(*)')) return [{ cnt: counted ?? 57 }]
   const [limit, offset] = [/LIMIT \$(\d+)/, /OFFSET \$(\d+)/].map(
     mark => params[Number(mark.exec(sql)?.[1]) - 1] as number | undefined
   )
   const page = rows.slice(0, limit)
   counted = page.length < limit! ? (offset ?? 0) + page.length : undefined
-  const names = /^SELECT (.*?) FROM /.exec(sql)![1]!
-  if (names === '*') return page.map(row => ({ ...row }))
+  return cells(page, /^SELECT (.*?) FROM /.exec(sql)![1]!)
+}
+const cells = (from: typeof rows, names: string) => {
+  if (names === '*') return from.map(row => ({ ...row }))
   const wanted = names.slice(1, -1).split('", "')
-  return page.map(row => Object.fromEntries(wanted.map(name => [name, row[name]])))
+  return from.map(row => Object.fromEntries(wanted.map(name => [name, row[name]])))
+}
+/**
+ * The rows of a table that relations lead to: every one of them twice, whatever the condition, so
+ * that some belong together and some to no row. A page of those of each row is numbered as asked.
+ */
+const related = (sql: string, params: unknown[]) => {
+  const [, names, partition, table] =
+    /^(?:SELECT \* FROM \()?SELECT (.*?)(?:, ROW_NUMBER\(\) OVER \(PARTITION BY (.*?)(?: ORDER BY .*?)?\) AS "__atscript_rn")? FROM ((?:"[^"]+"\.)?"[^"]+")/.exec(sql)!
+  const all = (prepared.get(asked + table) ?? prepared.get(table!))!
+  const twice = [...all, ...[...all].reverse()]
+  if (!partition) return cells(twice, names!)
+  const by = partition.slice(1, -1).split('", "')
+  const [after, until] = [/"__atscript_rn" > \$(\d+)/, /"__atscript_rn" <= \$(\d+)/].map(
+    mark => params[Number(mark.exec(sql)?.[1]) - 1] as number | undefined
+  )
+  const seen = new Map<string, number>()
+  const kept = twice.filter(row => {
+    const group = JSON.stringify(by.map(name => row[name]))
+    const n = (seen.get(group) ?? 0) + 1
+    seen.set(group, n)
+    return n > after! && n <= (until ?? Infinity)
+  })
+  return cells(kept, names!)
 }
 const recorder = { all, get: async (sql: string, params?: unknown[]) => (await all(sql, params))[0] ?? null }
 const driver = args.database ? new PgDriver(args.database) : recorder
@@ -93,6 +123,16 @@ const graph = dumpGraph(models, runtime) as unknown as { tables: Record<string, 
 if (args.database) {
   await fill(driver as PgDriver, space, models)
 }
+const vectorsOf = (name: string) => {
+  const [file, type] = name.split('#') as [string, string]
+  const fields = [...space.get(models.get(file)!.get(type)).flatMap] as any[]
+  return new Set(fields.filter(([, field]) => field.metadata.has('db.search.vector')).map(([at]) => at))
+}
+for (const [name, layout] of Object.entries(graph.tables)) {
+  const table = `${layout.schema ? `"${layout.schema}".` : ''}"${layout.name}"`
+  const own = rowsOf(layout, vectorsOf(name))
+  prepared.set(table, own).set(name.split('#')[0] + table, own)
+}
 const reads: Record<string, unknown> = {}
 const bodies = new Map<string, number>()
 let requests = 0
@@ -101,21 +141,25 @@ for (const [name, mount] of paths) {
   // (sealed and computed values are not read in Java yet: such tables are refused)
   if (layout.host || layout.columns.some(column => column.encrypted)) continue
   const answers: unknown[] = []
-  const fields = [...space.get(models.get(name.split('#')[0]!)!.get(name.split('#')[1]!)).flatMap] as any[]
-  const vectors = new Set(fields.filter(([, type]) => type.metadata.has('db.search.vector')).map(([at]) => at))
-  const prepared = args.database ? [] : rowsOf(layout, vectors)
-  for (const request of [...requestsOf(layout, Number(args.wide)), ...(args.database ? liveRequests[name] ?? [] : [])]) {
+  const own = args.database ? [] : rowsOf(layout, vectorsOf(name))
+  asked = name.split('#')[0]!
+  const all = [
+    ...requestsOf(layout, Number(args.wide)),
+    ...relationRequests(layout, graph.tables, Number(args.wide)),
+    ...(args.database ? liveRequests[name] ?? [] : []),
+  ]
+  for (const request of all) {
     statements = []
     counted = undefined
     // (every third request finds nothing)
-    rows = !args.database && request.length % 3 === 0 && request.startsWith('one') ? [] : prepared
+    rows = !args.database && request.length % 3 === 0 && request.startsWith('one') ? [] : own
     const response = await http.request(`/${mount}/${request}`)
     const text = await response!.text()
     const type = response!.headers.get('content-type')
     answers.push([request, rows.length, response!.status, type, at(bodies, text), statements.map(s => [s.sql, s.params])])
     requests++
   }
-  reads[name] = { rows: prepared, answers }
+  reads[name] = { rows: own, answers }
 }
 mkdirSync(args.out, { recursive: true })
 const write = (file: string, data: unknown) =>

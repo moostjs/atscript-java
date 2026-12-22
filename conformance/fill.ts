@@ -18,6 +18,8 @@ const TEXTS = [
 ]
 const NUMBERS = [0, -1, 1.5, 0.1, 1e21, 1e-7, 123456789.125, -2.5e-10, 40000, 3]
 
+const bookId = (i: number) => `aaaaaaaa-0000-4000-8000-0000000000${String(i).padStart(2, '0')}`
+
 const MAKE: Record<string, (i: number) => Record<string, unknown>> = {
   Customer: i => ({
     email: ` User${i}@Example.com`.trim(),
@@ -68,6 +70,31 @@ const MAKE: Record<string, (i: number) => Record<string, unknown>> = {
     meta: maybe({ a: i, 'x-one': 'X' }),
     amount: pick([undefined, null, { value: 1.5, unit: 'kg' }]),
   }),
+  Author: i => ({
+    name: pick(TEXTS),
+    country: maybe(pick(['nl', 'NL', 'de'])),
+    address: maybe({ city: pick(TEXTS), street: maybe(pick(TEXTS)) }),
+    profile: maybe({ site: pick(TEXTS) }),
+    pin: maybe('hidden'),
+    mentorId: i === 0 ? undefined : maybe(1 + (i % Math.min(i, 7))),
+  }),
+  Book: i => ({
+    id: bookId(i),
+    title: pick(TEXTS),
+    stock: pick([0, 1, 5, 2147483647]),
+    price: maybe(pick(['12.50', '0', '99999999.99'])),
+    released: maybe(next() < 0.5),
+    authorId: 1 + (i % 9),
+    editorId: maybe(1 + (i % 4)),
+  }),
+  Tag: i => ({ code: i < TEXTS.length && TEXTS[i] ? TEXTS[i] : `t${i}`, label: pick(['hidden', ...TEXTS]) }),
+  BookTag: i => ({ bookId: bookId(i % 25), tagCode: i % 3 ? `t${20 + (i % 5)}` : TEXTS[i % 5], rank: i % 4 }),
+  Shelf: i => ({ room: `${TEXTS[i % 5]}`, place: i, label: maybe(pick(TEXTS)), size: maybe(pick(NUMBERS)) }),
+  Copy: i => ({
+    bookId: bookId(i % 13),
+    ...(i % 3 ? { room: TEXTS[(i % 8) % 5], place: i % 8 } : i % 2 ? { room: 'Ann' } : {}),
+    state: { worn: next() < 0.5, note: maybe(pick(TEXTS)) },
+  }),
   Coupon: i => ({
     id: `123e4567-e89b-42d3-a456-4266141740${String(i).padStart(2, '0')}`,
     code: i === 7 ? '123e4567-e89b-42d3-a456-426614174001' : `C${i}`,
@@ -80,6 +107,31 @@ const MAKE: Record<string, (i: number) => Record<string, unknown>> = {
 
 /** Requests that find some of the rows, for each table. */
 export const liveRequests: Record<string, string[]> = {
+  'library.as#Author': [
+    'query?$with=books($sort=title,id)&$sort=id', 'query?$with=books($sort=-price:last&$limit=2)&$sort=id', 'query?$with=books($sort=id&$skip=2&$limit=2)&$sort=id',
+    'query?$with=edited($sort=id),mentor,students($sort=-id)&$sort=id', 'query?$with=books($with=tags($sort=code),copies($sort=-id&$limit=1)&$sort=id)&$sort=id',
+    'query?$with=mentor.mentor.mentor&$sort=-id&$limit=9', 'pages?$with=students($sort=id&$limit=1)&$size=7&$page=2', 'one/3?$with=books($sort=id),mentor',
+    'query?$with=books(stock>0&$sort=id)&$select=name&$sort=id', "query?$with=mentor(country=nl)&$sort=id", 'query?$with=books(released=true&price!=null&$sort=id)&$sort=id',
+    'query?books=$some(stock=0)&$sort=id', 'query?books=$none(stock=0)&$sort=id', 'query?books=$none()&$sort=id', 'query?edited=$some()&$sort=id', 'query?edited=$none()&$count',
+    'query?mentor=$some(country=nl)&$sort=id', 'query?mentor=$none()&$sort=id', 'query?students=$some(books=$some(released=true))&$sort=id', 'query?!(books=$some(price>1))&$sort=id',
+    'query?mentor=$some(mentor=$some(mentor=$some()))&$sort=id', 'query?books=$some(id~=/^aaaa/)&$count', "query?books=$some(title='Ann')^country=null&$sort=id",
+    'query?books=$some(stock<99999999999)&$sort=id', 'query?books=$some(tags=$some(label=hidden))&$sort=id', 'pages?books=$some(stock>1)&$size=3&$with=books(stock>1&$sort=id)',
+  ],
+  'library.as#Book': [
+    'query?$with=tags($sort=code)&$sort=id', 'query?$with=topTags($sort=code)&$sort=id', 'query?$with=tags($sort=-label,code&$limit=2)&$sort=id', 'query?$with=tags($sort=code&$skip=1)&$sort=id',
+    'query?$with=tags(label!=hidden&$sort=code)&$sort=id', 'query?$with=tags($sort=code&$with=books($sort=id&$limit=2))&$sort=id&$limit=8', 'query?$with=author,editor&$sort=id',
+    'query?$with=copies($sort=id&$with=shelf)&$sort=id&$select=title', 'query?topTags=$some()&$sort=id', 'query?tags=$some(code=t21)&$sort=id', 'query?tags=$none(rank=1)', 'query?tags=$none()&$sort=id',
+    'query?author=$some(mentor=$some(name~=/^A/i))&$sort=id', 'query?$with=tags($sort=code&$limit=0)&$sort=id&$limit=3', 'query?tags=$some(code=t21)&topTags=$none(code=t21)&$sort=id',
+  ],
+  'library.as#Copy': [
+    'query?$with=shelf&$sort=id', 'query?$with=shelf($select=size)&$sort=id', 'query?shelf=$some(label!=null)&$sort=id', 'query?shelf=$none()&$sort=id', 'query?$with=shelf.copies&$sort=id&$limit=1&shelf=$none()',
+    'query?$with=book.author&$sort=-id&$limit=20', 'query?$with=shelf(label!=null)&$sort=id',
+  ],
+  'library.as#Shelf': [
+    'query?$with=copies($sort=id)&$select=label', 'query?$with=copies($sort=-id&$limit=1)', 'query?copies=$some(state.worn=true)&$count', 'query?copies=$some(state.worn=true)', 'query?$with=copies($sort=id&$with=book($select=title))',
+  ],
+  'library.as#Tag': ['query?$with=books($sort=id)&$sort=code', 'query?$with=books($sort=id&$limit=3&$with=author)&$sort=code', 'query?$with=books(stock>1&$sort=-id)&$sort=code'],
+  'orders.as#Team': ['query?$with=tasks($sort=id&$limit=2)&$sort=id', 'query?$with=tasks(status=open&$select=ref,cost&$sort=ref)&$sort=id', 'query?$with=tasks(place.city!=null&$sort=id&$select=place)&$sort=id'],
   'shop.as#Customer': [
     'one/1', 'one/2', 'one/61', 'one/99999999999', "one?email='User3@example.com'", 'one?email=USER3%40example.com',
     'one/user4%40example.com', 'query?email=USER3@EXAMPLE.COM', "query?email{'USER3@EXAMPLE.COM','user4@example.com'}",
@@ -183,8 +235,9 @@ export const liveWrites: Record<string, Array<[string, string, unknown?]>> = {
 export async function fill(driver: PgDriver, space: any, models: TLoadedModels): Promise<void> {
   const all = new Map([...models.values()].flatMap(types => [...types]))
   const types = Object.keys(MAKE).map(name => [name, all.get(name)!] as const)
-  await driver.exec('DROP TABLE IF EXISTS customers, coupons, tasks, teams, __atscript_control, __atscript_counters CASCADE')
+  await driver.exec('DROP TABLE IF EXISTS customers, coupons, tasks, teams, authors, tags, book_tags, shelves, copies, __atscript_control, __atscript_counters CASCADE')
   await driver.exec('DROP SCHEMA IF EXISTS warehouse CASCADE; CREATE SCHEMA warehouse')
+  await driver.exec('DROP SCHEMA IF EXISTS library CASCADE; CREATE SCHEMA library')
   await syncSchema(space, types.map(([, type]) => type))
   for (const [name, type] of types) {
     await space.getTable(type).insertMany(Array.from({ length: ROWS }, (_, i) => MAKE[name]!(i)))

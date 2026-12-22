@@ -25,10 +25,11 @@ final class RowPlan {
   private final Map<Field, Field[]> children = new java.util.IdentityHashMap<>();
   private final boolean view;
 
-  RowPlan(AtTable table, List<AtColumn> columns) {
+  /** Rows of the first {@code shown} columns; the cells of the others are left out. */
+  RowPlan(AtTable table, List<AtColumn> columns, int shown) {
     view = table.view();
     Field root = new Field("");
-    for (int i = 0; i < columns.size(); i++) {
+    for (int i = 0; i < shown; i++) {
       AtColumn column = columns.get(i);
       Field at = root;
       String path = column.path();

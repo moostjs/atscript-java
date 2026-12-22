@@ -180,6 +180,11 @@ public final class AtColumn {
     return narrow && value instanceof Number n && Numbers.isIntegral(n) ? "CAST(? AS BIGINT)" : "?";
   }
 
+  /** The SQL a list of values to compare with is given as. */
+  String arrayPlaceholder() {
+    return narrow ? "CAST(? AS BIGINT[])" : "?";
+  }
+
   /** The values a filter may compare the column with. */
   ValueKinds kinds() {
     return kinds;

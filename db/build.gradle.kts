@@ -12,9 +12,16 @@ dependencies {
 tasks.test {
   inputs.dir("../conformance/golden/tables")
   // Another export of conformance/db.ts: -Ptables.dir=/path
-  providers.gradleProperty("tables.dir").orNull?.let { systemProperty("tables.dir", it) }
+  providers.gradleProperty("tables.dir").orNull?.let {
+    inputs.dir(it)
+    systemProperty("tables.dir", it)
+  }
   // Answers recorded with --database, and that database: -Pdatabase.url=jdbc:postgresql://…
-  providers.gradleProperty("database.url").orNull?.let { systemProperty("database.url", it) }
+  providers.gradleProperty("database.url").orNull?.let {
+    systemProperty("database.url", it)
+    // (what is in the database is no input Gradle knows of)
+    outputs.upToDateWhen { false }
+  }
   // All differences, in a file: -Ptables.report=/path
   providers.gradleProperty("tables.report").orNull?.let { systemProperty("tables.report", it) }
 }

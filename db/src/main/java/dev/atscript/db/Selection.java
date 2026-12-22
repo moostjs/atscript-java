@@ -37,10 +37,7 @@ final class Selection {
    * refused and exclusions give no column, which is refused by reading rows, not by counting them.
    */
   List<AtColumn> columns(Object select, ReadRules rules) {
-    List<AtColumn> open =
-        rules == ReadRules.ALL
-            ? readable
-            : readable.stream().filter(c -> table.visible(c.path(), rules)).toList();
+    List<AtColumn> open = open(rules);
     Set<AtColumn> out = new LinkedHashSet<>();
     boolean names = false;
     if (select == null) {
@@ -64,6 +61,40 @@ final class Selection {
       throw RequestException.invalidQuery("$select", "it names no readable field");
     }
     return List.copyOf(out);
+  }
+
+  /**
+   * The columns for a checked {@code $select} on related rows. What they are joined by comes along,
+   * and a selection of nothing readable gives the primary key.
+   */
+  List<AtColumn> related(Object select, List<String> joined, ReadRules rules) {
+    List<AtColumn> open = open(rules);
+    if (select == null) {
+      return open;
+    }
+    Set<AtColumn> out = new LinkedHashSet<>();
+    if (select instanceof Map<?, ?> flags && flags.containsValue(0L)) {
+      open.stream().filter(column -> !excluded(column.path(), flags)).forEach(out::add);
+    } else {
+      List<String> paths = new ArrayList<>();
+      Iterable<?> named = select instanceof Map<?, ?> flags ? flags.keySet() : (List<?>) select;
+      named.forEach(path -> paths.add((String) path));
+      add(out, paths, open);
+      if (out.isEmpty()) {
+        add(out, table.primaryKey(), open);
+      }
+    }
+    if (out.isEmpty()) {
+      throw RequestException.invalidQuery("$select", "it names no readable field");
+    }
+    add(out, joined, open);
+    return List.copyOf(out);
+  }
+
+  private List<AtColumn> open(ReadRules rules) {
+    return rules == ReadRules.ALL
+        ? readable
+        : readable.stream().filter(c -> table.visible(c.path(), rules)).toList();
   }
 
   /** Refuses a {@code $select} that both names fields and excludes some. */

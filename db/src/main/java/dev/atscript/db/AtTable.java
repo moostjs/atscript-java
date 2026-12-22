@@ -8,6 +8,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * How a model is stored: its table, columns and keys. Immutable. Decided when the classes are
@@ -28,8 +29,32 @@ public final class AtTable {
     PARTIAL
   }
 
-  /** A field that leads to rows of another table. */
-  public record Relation(String name, String direction, boolean many, AtNode target) {}
+  /**
+   * A field that leads to rows of another table: those that hold in their fields {@code remote} what
+   * a row of this one holds in its fields {@code local}.
+   *
+   * @param many whether there may be several
+   * @param filterable whether clients may filter by the related rows
+   * @param filter what a row must meet to be related, or null
+   * @param via the table in between, or null
+   */
+  public record Relation(
+      String name,
+      String direction,
+      boolean many,
+      boolean filterable,
+      AtNode target,
+      List<String> local,
+      List<String> remote,
+      Map<String, Object> filter,
+      Via via) {}
+
+  /**
+   * A table that connects two others: its fields {@code local} hold those of the table with the
+   * relation, its fields {@code remote} those of the related one.
+   */
+  public record Via(
+      AtNode type, List<String> local, List<String> remote, Map<String, Object> filter) {}
 
   private final AtNode type;
   private final Map<String, Object> layout;
@@ -41,8 +66,14 @@ public final class AtTable {
   private final WriteLayout writes;
   private final Map<String, List<AtColumn>> below = new HashMap<>();
 
-  private AtTable(AtNode type) {
+  /** This table and those its relations lead to, made when they are asked for. */
+  private final Map<AtNode, AtTable> known;
+
+  private volatile FieldGate gate;
+
+  private AtTable(AtNode type, Map<AtNode, AtTable> known) {
     this.type = type;
+    this.known = known;
     this.layout = type.layout();
     boolean manualFilters = "manual".equals(type.meta("db.table.filterable"));
     boolean manualSorts = "manual".equals(type.meta("db.table.sortable"));
@@ -65,10 +96,24 @@ public final class AtTable {
     List<Relation> relations = new ArrayList<>();
     for (Object raw : list("relations")) {
       Map<String, Object> r = object(raw);
+      Map<String, Object> via = object(r.get("via"));
       relations.add(
           new Relation(
-              (String) r.get("name"), (String) r.get("direction"), (Boolean) r.get("isArray"),
-              (AtNode) r.get("target")));
+              (String) r.get("name"),
+              (String) r.get("direction"),
+              (Boolean) r.get("isArray"),
+              r.containsKey("filterable"),
+              (AtNode) r.get("target"),
+              strings(r.get("local")),
+              strings(r.get("remote")),
+              object(r.get("filter")),
+              via == null
+                  ? null
+                  : new Via(
+                      (AtNode) via.get("target"),
+                      strings(via.get("local")),
+                      strings(via.get("remote")),
+                      object(via.get("filter")))));
     }
     for (String path : objects.keySet()) {
       below.put(
@@ -91,11 +136,32 @@ public final class AtTable {
    *     database
    */
   public static AtTable of(AtNode type) {
-    if (type.layout() == null) {
-      throw new IllegalArgumentException(
-          type.id() + " has no table layout: it is no @db.table, or its atscript.config names no db");
+    return of(type, new ConcurrentHashMap<>());
+  }
+
+  private static AtTable of(AtNode type, Map<AtNode, AtTable> known) {
+    AtTable table = known.get(type);
+    if (table == null) {
+      if (type.layout() == null) {
+        throw new IllegalArgumentException(
+            type.id()
+                + " has no table layout: it is no @db.table, or its atscript.config names no db");
+      }
+      AtTable made = new AtTable(type, known);
+      table = known.putIfAbsent(type, made);
+      table = table == null ? made : table;
     }
-    return new AtTable(type);
+    return table;
+  }
+
+  /** The table a relation leads to. */
+  public AtTable related(Relation relation) {
+    return of(relation.target(), known);
+  }
+
+  /** The table in between, of a relation that has one. */
+  AtTable between(Relation relation) {
+    return of(relation.via().type(), known);
   }
 
   public AtNode type() {
@@ -153,6 +219,11 @@ public final class AtTable {
     return inside;
   }
 
+  /** The fields that are never read back, as annotated: those inside JSON columns too. */
+  Set<String> writeOnly() {
+    return Set.copyOf(strings(layout.getOrDefault("writeOnly", List.of())));
+  }
+
   /** Sets of columns ({@link AtColumn#name}) that no two rows share: a sort by one is total. */
   List<List<String>> unique() {
     return list("unique").stream().map(AtTable::strings).toList();
@@ -169,7 +240,7 @@ public final class AtTable {
     }
     return relation.name().equals(path)
         || relation.target().layout() != null
-            && of(relation.target()).exists(path.substring(relation.name().length() + 1));
+            && related(relation).exists(path.substring(relation.name().length() + 1));
   }
 
   /** Whether the rules show the field and every object around it. */
@@ -195,6 +266,32 @@ public final class AtTable {
       }
     }
     return null;
+  }
+
+  /** What clients may do with the fields. */
+  FieldGate gate() {
+    FieldGate known = gate;
+    if (known == null) {
+      known = new FieldGate(this);
+      gate = known;
+    }
+    return known;
+  }
+
+  /** The relation of that name, or null. */
+  Relation relationNamed(String name) {
+    Relation relation = relation(name);
+    return relation == null || !relation.name().equals(name) ? null : relation;
+  }
+
+  /** The columns of fields. */
+  List<AtColumn> columns(List<String> paths) {
+    return paths.stream().map(columns::get).toList();
+  }
+
+  /** The name in SQL, with the schema. */
+  String quoted() {
+    return (schema() == null ? "" : Sql.quote(schema()) + ".") + Sql.quote(name());
   }
 
   /** The column holding {@code path} inside its value, or null. */

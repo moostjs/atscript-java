@@ -162,6 +162,32 @@ try {
   assert.equal(await customers.count(), total)
   await assert.rejects(customers.remove(insertedId), { status: 404 })
   console.log('rows written through Java')
+
+  // ── Related rows, with the same client ────────────────────────────────────
+  const visits = new Client(`${process.env.SERVER_URL}/api/visits`)
+  const recent = { name: 'visits', filter: {}, controls: { $sort: { from: -1 }, $limit: 2 } }
+  const page1 = await customers.pages({ filter: {}, controls: { $sort: { id: 1 }, $with: [recent] } }, 1, 20)
+  assert.equal(page1.data.length, 20)
+  for (const customer of page1.data) {
+    assert(customer.visits.length <= 2)
+    assert(customer.visits.every(visit => visit.customerId === customer.id))
+    assert(customer.visits.length < 2 || customer.visits[0].from > customer.visits[1].from)
+    const own = await visits.count({ filter: { customerId: customer.id } })
+    assert.equal(customer.visits.length, Math.min(own, 2))
+  }
+  const never = await customers.count({ filter: { visits: { $none: {} } } })
+  assert.equal(never, 1250)
+  const quiet = { visits: { $some: { room: 'quiet', hours: { $gte: 8 } } } }
+  const [some] = await customers.query({ filter: quiet, controls: { $limit: 1, $with: [{ name: 'visits', filter: quiet.visits.$some, controls: {} }] } })
+  assert(some.visits.length > 0 && some.visits.every(visit => visit.room === 'quiet' && visit.hours === 8))
+  const [visit] = await visits.query({
+    filter: { customer: { $some: { level: 'gold' } } },
+    controls: { $limit: 1, $select: ['room'], $with: [{ name: 'customer', filter: {}, controls: { $select: ['name'] } }] },
+  })
+  assert.deepEqual(Object.keys(visit).sort(), ['customer', 'id', 'room'])
+  assert.deepEqual(Object.keys(visit.customer).sort(), ['id', 'name'])
+  await assert.rejects(customers.query({ filter: {}, controls: { $with: [{ name: 'nope', filter: {}, controls: {} }] } }))
+  console.log('related rows loaded and filtered by through Java')
 } finally {
   await browser?.close()
   await client.close()

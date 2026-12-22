@@ -168,6 +168,14 @@ public final class JdbcDatabase implements Database {
   }
 
   private static String text(Object param) {
+    if (param instanceof Sql.Array array) {
+      StringBuilder out = new StringBuilder("{");
+      for (Object value : array.values()) {
+        String text = text(value).replace("\\", "\\\\").replace("\"", "\\\"");
+        out.append(out.length() > 1 ? "," : "").append('"').append(text).append('"');
+      }
+      return out.append('}').toString();
+    }
     return param instanceof List ? AtJson.write(param) : wellFormed(JsValues.string(param));
   }
 

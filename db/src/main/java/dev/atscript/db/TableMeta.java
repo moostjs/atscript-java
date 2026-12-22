@@ -1,5 +1,6 @@
 package dev.atscript.db;
 
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -12,10 +13,10 @@ import java.util.Set;
  */
 public final class TableMeta {
   static final List<String> QUERY_CONTROLS =
-      List.of("filter", "insights", "skip", "limit", "count", "sort", "nulls", "select", "actions");
+      List.of("filter", "insights", "skip", "limit", "count", "sort", "nulls", "select", "with", "actions");
   static final List<String> PAGES_CONTROLS =
-      List.of("filter", "page", "size", "sort", "nulls", "select", "actions");
-  static final List<String> ONE_CONTROLS = List.of("select", "actions");
+      List.of("filter", "page", "size", "sort", "nulls", "select", "with", "actions");
+  static final List<String> ONE_CONTROLS = List.of("select", "with", "actions");
 
   private TableMeta() {}
 
@@ -39,7 +40,7 @@ public final class TableMeta {
     out.put("searchIndexes", List.of());
     out.put("primaryKeys", table.primaryKey());
     out.put("preferredId", table.preferredId());
-    out.put("relations", List.of());
+    out.put("relations", relations(table, rules));
     out.put("fields", fields(table, rules));
     out.put("type", type(table, httpPath, rules));
     out.put("actions", List.of());
@@ -62,6 +63,21 @@ public final class TableMeta {
     out.put("distinctFieldLists", false);
     out.put("nestedAggregates", false);
     out.put("nullsPlacement", true);
+    return out;
+  }
+
+  private static List<Map<String, Object>> relations(AtTable table, ReadRules rules) {
+    List<Map<String, Object>> out = new ArrayList<>();
+    for (AtTable.Relation relation : table.relations()) {
+      if (table.visible(relation.name(), rules)) {
+        Map<String, Object> entry = new LinkedHashMap<>();
+        entry.put("name", relation.name());
+        entry.put("direction", relation.direction());
+        entry.put("isArray", relation.many());
+        flag(entry, "filterable", relation.filterable());
+        out.add(entry);
+      }
+    }
     return out;
   }
 

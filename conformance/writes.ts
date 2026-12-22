@@ -125,6 +125,9 @@ function dumpOf(layout: TTableLayout): string {
   return `SELECT (to_jsonb(t)${less})::text AS line FROM ${table} t ORDER BY 1`
 }
 
+/** The answers and statements, each once: they are the same for many requests. */
+const texts = new Map<string, number>()
+const textAt = (text: string) => texts.get(text) ?? (texts.set(text, texts.size), texts.size - 1)
 const writes: Record<string, unknown> = {}
 let requests = 0
 for (const [name, mount] of mounts) {
@@ -148,9 +151,9 @@ for (const [name, mount] of mounts) {
         method,
         ...(body === undefined ? {} : { body: JSON.stringify(body), headers: { 'content-type': 'application/json' } }),
       })
-    const record = async (found: unknown, after?: unknown) => {
+    const record = async (found: unknown) => {
       const response = (await send())!
-      answers.push([method, at, body ?? null, found, response.status, await response.text(), after ?? statements])
+      answers.push([method, at, body ?? null, found, response.status, textAt(await response.text()), statements.map(s => ({ ...s, sql: textAt(s.sql) }))])
     }
     if (!args.database) {
       // (every fourth request finds no row)
@@ -172,7 +175,7 @@ for (const [name, mount] of mounts) {
           } catch {
             // (a statement failed: nothing is stored)
           }
-          answers.push([method, at, body ?? null, 1, response.status, text, after])
+          answers.push([method, at, body ?? null, 1, response.status, textAt(text), after])
           throw new Undo()
         })
       } catch (error) {
@@ -189,6 +192,6 @@ mkdirSync(args.out, { recursive: true })
 if (args.out !== path.join(here, 'golden/tables')) {
   writeFileSync(path.join(args.out, 'graph.json'), `${JSON.stringify(graph)}\n`)
 }
-writeFileSync(path.join(args.out, 'writes.json'), `${JSON.stringify({ now: NOW, uuid: UUID, tables: writes })}\n`)
+writeFileSync(path.join(args.out, 'writes.json'), `${JSON.stringify({ now: NOW, uuid: UUID, texts: [...texts.keys()], tables: writes })}\n`)
 process.stdout.write(`${mounts.size} tables, ${requests} writes\n`)
 process.exit(0)

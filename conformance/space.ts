@@ -1,6 +1,7 @@
 /** The models of a directory as the TypeScript server has them: tables of a PostgreSQL adapter. */
 import * as db from '@atscript/db'
 import dbPlugin from '@atscript/db/plugin'
+import * as rel from '@atscript/db/rel'
 import { MongoPlugin } from '@atscript/db-mongo/plugin'
 import { PostgresAdapter } from '@atscript/db-postgres'
 import { PostgresPlugin } from '@atscript/db-postgres/plugin'
@@ -46,5 +47,5 @@ export async function openTables(rootDir: string, driver: unknown): Promise<TOpe
       }
     }
   }
-  return { models, space, runtime: { db, space }, refused }
+  return { models, space, runtime: { db, rel, space }, refused }
 }

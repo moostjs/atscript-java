@@ -5,6 +5,9 @@ import java.util.List;
 
 /** A statement with {@code ?} for each parameter. */
 public record Sql(String text, List<Object> params) {
+  /** A parameter that is an SQL array. (A list is a JSON value.) */
+  public record Array(List<Object> values) {}
+
   static final Sql ALWAYS = new Sql("1=1", List.of());
   static final Sql NEVER = new Sql("0=1", List.of());
 
@@ -16,6 +19,11 @@ public record Sql(String text, List<Object> params) {
       params.addAll(parts.get(i).params);
     }
     return new Sql(text.append(after).toString(), params);
+  }
+
+  /** Both conditions, or the one there is. */
+  Sql and(Sql other) {
+    return other == ALWAYS ? this : this == ALWAYS ? other : join(List.of(this, other), " AND ", "", "");
   }
 
   /** The statement with more text after it. */

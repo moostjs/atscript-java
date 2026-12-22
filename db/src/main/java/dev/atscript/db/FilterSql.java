@@ -23,15 +23,122 @@ final class FilterSql implements FilterVisitor<FilterSql.Part> {
   private static final Pattern REGEX = Pattern.compile("/(.+)/([gimsuy]*)");
 
   private final AtTable table;
+  private final ReadRules rules;
 
-  private FilterSql(AtTable table) {
+  /** What the columns are of, in a condition on related rows; else null. */
+  private final String alias;
+
+  /** Counts the aliases of a statement. */
+  private final int[] aliases;
+
+  private FilterSql(AtTable table, ReadRules rules, String alias, int[] aliases) {
     this.table = table;
+    this.rules = rules;
+    this.alias = alias;
+    this.aliases = aliases;
   }
 
   static Sql where(AtTable table, Map<String, Object> filter) {
+    return where(table, filter, ReadRules.ALL, null);
+  }
+
+  /**
+   * The rows that meet the filter of a client and {@code scope}. The rules say which related rows
+   * the filter of the client sees; {@code scope} is one of them and sees all.
+   */
+  static Sql where(
+      AtTable table, Map<String, Object> filter, ReadRules rules, Map<String, Object> scope) {
+    int[] aliases = new int[1];
+    return part(table, filter, rules, null, aliases)
+        .and(part(table, scope, ReadRules.ALL, null, aliases));
+  }
+
+  private static Sql part(
+      AtTable table, Map<String, Object> filter, ReadRules rules, String alias, int[] aliases) {
     return filter == null || filter.isEmpty()
         ? Sql.ALWAYS
-        : Filters.walkFilter(filter, new FilterSql(table)).sql();
+        : Filters.walkFilter(filter, new FilterSql(table, rules, alias, aliases)).sql();
+  }
+
+  /** The rows that hold one of {@code keys}, each the values of {@code columns}, as stored. */
+  static Sql matching(List<AtColumn> columns, List<List<Object>> keys) {
+    if (columns.size() == 1) {
+      AtColumn column = columns.get(0);
+      List<Object> values = new ArrayList<>(keys.size());
+      keys.forEach(key -> values.add(column.kinds().convert(key.get(0))));
+      // (one array: the same statement for any number of keys)
+      return new Sql(
+          Sql.quote(column.name()) + " = ANY(" + column.arrayPlaceholder() + ")",
+          List.of(new Sql.Array(values)));
+    }
+    List<Sql> rows = new ArrayList<>(keys.size());
+    for (List<Object> key : keys) {
+      List<Sql> parts = new ArrayList<>(key.size());
+      for (int i = 0; i < key.size(); i++) {
+        AtColumn column = columns.get(i);
+        parts.add(compare(column, Sql.quote(column.name()), "=", key.get(i)));
+      }
+      rows.add(Sql.join(parts, " AND ", "", ""));
+    }
+    return rows.size() == 1 ? rows.get(0) : Sql.join(rows, " OR ", "(", ")");
+  }
+
+  private String name(AtColumn column) {
+    String name = Sql.quote(column.name());
+    return alias == null ? name : alias + "." + name;
+  }
+
+  /** Whether there is a related row that meets the filter: {@code EXISTS (SELECT 1 …)}. */
+  @Override
+  public Part relation(String path, String op, Map<String, Object> operand) {
+    AtTable.Relation relation = table.relationNamed(path);
+    AtTable target = table.related(relation);
+    ReadRules inside = rules.related(path);
+    String outer = alias == null ? table.quoted() : alias;
+    List<Sql> conditions = new ArrayList<>();
+    StringBuilder from = new StringBuilder();
+    AtTable.Via via = relation.via();
+    String row;
+    if (via == null) {
+      row = nextAlias();
+      from.append(target.quoted()).append(" AS ").append(row);
+      conditions.add(equal(row, target, relation.remote(), outer, table, relation.local()));
+    } else {
+      AtTable between = table.between(relation);
+      String link = nextAlias();
+      row = nextAlias();
+      from.append(between.quoted()).append(" AS ").append(link);
+      from.append(" JOIN ").append(target.quoted()).append(" AS ").append(row).append(" ON ");
+      from.append(equal(row, target, relation.remote(), link, between, via.remote()).text());
+      conditions.add(equal(link, between, via.local(), outer, table, relation.local()));
+      conditions.add(part(between, via.filter(), ReadRules.ALL, link, aliases));
+    }
+    conditions.add(part(target, relation.filter(), ReadRules.ALL, row, aliases));
+    conditions.add(part(target, operand, inside, row, aliases));
+    conditions.add(part(target, inside.scope(), ReadRules.ALL, row, aliases));
+    conditions.removeIf(condition -> condition == Sql.ALWAYS);
+    return plain(
+        Sql.join(
+            conditions,
+            " AND ",
+            (op.equals("$none") ? "NOT " : "") + "EXISTS (SELECT 1 FROM " + from + " WHERE ",
+            ")"));
+  }
+
+  private String nextAlias() {
+    return Sql.quote("_rf" + ++aliases[0]);
+  }
+
+  private static Sql equal(
+      String one, AtTable table, List<String> fields, String other, AtTable of, List<String> to) {
+    List<AtColumn> left = table.columns(fields);
+    List<AtColumn> right = of.columns(to);
+    StringBuilder out = new StringBuilder();
+    for (int i = 0; i < left.size(); i++) {
+      out.append(i > 0 ? " AND " : "").append(one).append('.').append(Sql.quote(left.get(i).name()));
+      out.append(" = ").append(other).append('.').append(Sql.quote(right.get(i).name()));
+    }
+    return new Sql(out.toString(), List.of());
   }
 
   @Override
@@ -40,7 +147,7 @@ final class FilterSql implements FilterVisitor<FilterSql.Part> {
     if (column == null) {
       return plain(objectTest(path, op, value));
     }
-    String name = Sql.quote(column.name());
+    String name = name(column);
     return switch (op) {
       case "$eq" -> {
         if (value instanceof RegExpValue) {
@@ -131,7 +238,7 @@ final class FilterSql implements FilterVisitor<FilterSql.Part> {
     List<Sql> tests = new ArrayList<>();
     for (AtColumn leaf : table.below(path)) {
       tests.add(
-          new Sql(Sql.quote(leaf.name()) + (present ? " IS NOT NULL" : " IS NULL"), List.of()));
+          new Sql(name(leaf) + (present ? " IS NOT NULL" : " IS NULL"), List.of()));
     }
     return present ? Sql.join(tests, " OR ", "(", ")") : Sql.join(tests, " AND ", "", "");
   }
@@ -152,7 +259,7 @@ final class FilterSql implements FilterVisitor<FilterSql.Part> {
             : Sql.join(merge(parts).stream().map(Part::sql).toList(), " OR ", "(", ")"));
   }
 
-  private static List<Part> merge(List<Part> parts) {
+  private List<Part> merge(List<Part> parts) {
     Map<AtColumn, List<Object>> values = new LinkedHashMap<>();
     Map<AtColumn, Integer> counts = new LinkedHashMap<>();
     for (Part part : parts) {
@@ -172,8 +279,7 @@ final class FilterSql implements FilterVisitor<FilterSql.Part> {
       }
       List<Object> all = values.remove(part.column);
       if (all != null) {
-        String name = Sql.quote(part.column.name());
-        out.add(new Part(inList(part.column, name, all, " IN ("), part.column));
+        out.add(new Part(inList(part.column, name(part.column), all, " IN ("), part.column));
       }
     }
     return out;
