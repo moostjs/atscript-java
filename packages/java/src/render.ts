@@ -90,6 +90,12 @@ class Renderer {
   private readonly classes: TClass[] = []
   private readonly byNode = new Map<number, TClass>()
   private readonly byDef = new Map<number, TClass>()
+  /** The classes with a file of their own, by full name in lower case (file systems may ignore case). */
+  private readonly top = new Map<string, TClass>()
+  /** The classes a class needs to know its supertypes, by top-level class. */
+  private readonly needs = new Map<TClass, Set<TClass>>()
+  /** The types being looked into: one met again inside itself has no Java type but Object. */
+  private readonly open = new Set<number>()
   /** The defs with one `cut` have one structure: one class serves them. */
   private readonly canonical: number[]
 
@@ -113,6 +119,20 @@ class Renderer {
 
   private def(node: number): TGraphDef {
     return this.graph.defs[this.graph.nodes[node].t]
+  }
+
+  /** `look` at the def of `node`, or `again` when that is what is being done already. */
+  private within<T>(node: number, again: T, look: () => T): T {
+    const def = this.defIndex(node)
+    if (this.open.has(def)) {
+      return again
+    }
+    this.open.add(def)
+    try {
+      return look()
+    } finally {
+      this.open.delete(def)
+    }
   }
 
   render(): TJavaFile[] {
@@ -148,7 +168,7 @@ class Renderer {
   // Which classes there are
 
   private nameClasses(): void {
-    const top = new Map<string, TClass>()
+    const top = this.top
     const exported: TClass[] = []
     for (const [file, types] of Object.entries(this.graph.files)) {
       const dirs = file.split('/').slice(0, -1)
@@ -230,6 +250,17 @@ class Renderer {
     }
     const def = this.def(node)
     const shape = this.shape(node)
+    if (shape === 'interface' && this.wouldCycle(outer, node)) {
+      let simple = `${outer.name.replaceAll('.', '')}${name}`
+      while (this.top.has(`${outer.pkg}.${simple}`.toLowerCase())) {
+        simple += 'Union'
+      }
+      const c = this.newClass(shape, outer.pkg, simple, node)
+      this.top.set(`${outer.pkg}.${simple}`.toLowerCase(), c)
+      this.byDef.set(this.defIndex(node), c)
+      this.nameNested(c, refs)
+      return
+    }
     if (shape) {
       const names = new Set([...outer.taken])
       for (let c: TClass | undefined = outer; c; c = c.outer) {
@@ -250,8 +281,31 @@ class Renderer {
       items.push(...this.nonNull(node))
     }
     if (items.length === 1) {
-      this.nameBelow(outer, items[0], name.replace(/(?<=[^s])s$/, ''), refs)
+      const single = name.replace(/(?<=[^s])s$/, '')
+      this.within(node, undefined, () => this.nameBelow(outer, items[0], single, refs))
     }
+  }
+
+  /**
+   * Whether an interface nested in `outer` could not be implemented by its branches: a class cannot
+   * have a supertype nested in itself, or in a class that has one nested in it (`Category { parent:
+   * Category | Root }`). Remembers the need when it can.
+   */
+  private wouldCycle(outer: TClass, node: number): boolean {
+    const topOf = (c: TClass): TClass => (c.outer ? topOf(c.outer) : c)
+    const home = topOf(outer)
+    const branches = this.nonNull(node).flatMap(i => this.classOf(i) ?? []).map(topOf)
+    const reached = new Set<TClass>([home])
+    for (const c of reached) {
+      this.needs.get(c)?.forEach(other => reached.add(other))
+    }
+    if (branches.some(branch => reached.has(branch))) {
+      return true
+    }
+    for (const branch of branches) {
+      this.needs.set(branch, (this.needs.get(branch) ?? new Set()).add(home))
+    }
+    return false
   }
 
   /** The class a type is generated as; undefined for one that is a plain Java type. */
@@ -265,7 +319,7 @@ class Renderer {
       if (items.length > 1 && items.every(i => typeof this.def(i).v === 'string')) {
         return 'enum'
       }
-      if (items.length > 1 && items.every(i => this.shape(i) === 'record')) {
+      if (items.length > 1 && items.every(i => this.def(i).k === 'object' && this.shape(i))) {
         return 'interface'
       }
     }
@@ -284,7 +338,10 @@ class Renderer {
 
   private hasNull(node: number): boolean {
     const def = this.def(node)
-    return def.d === 'null' || (def.k === 'union' && def.items!.some(i => this.hasNull(i)))
+    return (
+      def.d === 'null' ||
+      (def.k === 'union' && this.within(node, false, () => def.items!.some(i => this.hasNull(i))))
+    )
   }
 
   private classOf(node: number): TClass | undefined {
@@ -314,6 +371,10 @@ class Renderer {
     if (def.k === '') {
       return this.scalar(this.graph.nodes[node], def)
     }
+    return this.within(node, OBJECT, () => this.composite(node, def, from))
+  }
+
+  private composite(node: number, def: TGraphDef, from: TClass): TJava {
     if (def.k === 'array') {
       const of = this.java(def.of!, from)
       return {
@@ -553,10 +614,15 @@ class Renderer {
 
 /** A method reference where the expression is one call of its argument, else a lambda. */
 function lambda(expression: (v: string) => string): string {
-  const call = expression('x')
-  const direct = /^([#\w.]+)\.(\w+)\(x\)$/.exec(call)
-  const value = /^#Bind\.value\(x, ([\w.]+::\w+)\)$/.exec(call)
-  return value ? value[1] : direct ? `${direct[1]}::${direct[2]}` : `x -> ${call}`
+  // (a lambda in a lambda needs a name of its own)
+  let v = 'x'
+  for (let n = 2; expression(v).includes(`${v} ->`); n++) {
+    v = `x${n}`
+  }
+  const call = expression(v)
+  const direct = new RegExp(`^([#\\w.]+)\\.(\\w+)\\(${v}\\)$`).exec(call)
+  const value = new RegExp(`^#Bind\\.value\\(${v}, ([\\w.]+::\\w+)\\)$`).exec(call)
+  return value ? value[1] : direct ? `${direct[1]}::${direct[2]}` : `${v} -> ${call}`
 }
 
 function nullableType(type: string): string {

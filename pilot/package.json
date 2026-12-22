@@ -1,0 +1,29 @@
+{
+  "name": "@atscript/java-pilot",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite client",
+    "e2e": "node client/e2e.mjs"
+  },
+  "devDependencies": {
+    "@atscript/core": "0.2.48",
+    "@atscript/db": "0.1.231",
+    "@atscript/db-client": "0.1.231",
+    "@atscript/typescript": "0.2.48",
+    "@atscript/ui": "0.1.234",
+    "@atscript/ui-fns": "0.1.234",
+    "@atscript/ui-styles": "0.1.234",
+    "@atscript/vue-form": "0.1.234",
+    "@unocss/preset-icons": "^66.7.0",
+    "@unocss/reset": "^66.7.0",
+    "@vitejs/plugin-vue": "^6.0.5",
+    "playwright": "^1.58.0",
+    "reka-ui": "^2.9.8",
+    "unocss": "^66.7.0",
+    "unplugin-vue-components": "^32.0.0",
+    "vite": "^8.0.0",
+    "vue": "^3.5.30",
+    "vunor": "^0.6.0"
+  }
+}

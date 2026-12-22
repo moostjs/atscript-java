@@ -24,7 +24,9 @@ export async function generateJava(options: TGenerateOptions): Promise<string[]>
       writeFileSync(target, file.content)
     }
   }
-  for (const entry of readdirSync(options.outDir, { recursive: true, withFileTypes: true })) {
+  // (this package only: other models may be generated into the same directory)
+  const own = path.join(options.outDir, ...options.package.split('.'))
+  for (const entry of readdirSync(own, { recursive: true, withFileTypes: true })) {
     const target = path.resolve(entry.parentPath, entry.name)
     if (
       entry.isFile() &&

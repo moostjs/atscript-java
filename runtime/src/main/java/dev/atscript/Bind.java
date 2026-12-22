@@ -38,14 +38,16 @@ public final class Bind {
       return ((Number) json).longValue();
     }
     if (d < -0x1p63 || d >= 0x1p63) {
-      throw new IllegalArgumentException("Number " + Js.number(d) + " does not fit a Java long");
+      throw new ValidationException(
+          List.of(ValidationError.of("", "Number " + Js.number(d) + " is too large")));
     }
     return (long) d;
   }
 
   public static Integer int32(Object json) {
+    // (sized integers are checked against their range)
     Long value = integer(json);
-    return value == null ? null : (Integer) Math.toIntExact(value);
+    return value == null ? null : (Integer) value.intValue();
   }
 
   public static BigDecimal decimal(Object json) {

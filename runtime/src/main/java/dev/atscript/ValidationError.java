@@ -29,6 +29,11 @@ public final class ValidationError {
     this.details = details;
   }
 
+  /** An error with the app's own text, for checks a type cannot express. */
+  public static ValidationError of(String path, String message) {
+    return new ValidationError(path, message, "CUSTOM", Map.of(), true, null);
+  }
+
   /** The dotted path of the value ({@code items.0.sku}); empty for the whole value. */
   public String path() {
     return path;

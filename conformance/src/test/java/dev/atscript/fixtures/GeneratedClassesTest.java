@@ -59,7 +59,7 @@ class GeneratedClassesTest {
   @Test
   void refusesANumberALongCannotHold() {
     assertThrows(
-        IllegalArgumentException.class,
+        ValidationException.class,
         () -> Order.TYPE.parseJson(ORDER.replace("\"quantity\":2", "\"quantity\":1e30")));
   }
 
