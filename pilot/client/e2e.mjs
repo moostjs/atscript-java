@@ -1,6 +1,6 @@
 /**
- * The Atscript UI form in a browser against the Java server: `pnpm --filter @atscript/java-pilot e2e`.
- * Needs the server jar (`./gradlew :pilot:bootJar`). Starts and stops both servers itself.
+ * The Atscript UI form and table in a browser against the Java server: `pnpm --filter @atscript/java-pilot e2e`.
+ * Needs the server jar (`./gradlew :pilot:bootJar`) and the filled database (`seed`). Starts and stops both servers itself.
  */
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
@@ -71,6 +71,51 @@ try {
   await shot('4-server-error')
   assert.deepEqual(problems.filter(p => !/400/.test(p)), [])
   console.log('form served, validated and saved by Java')
+
+  // ── Table ─────────────────────────────────────────────────────────────────
+  await page.setViewportSize({ width: 1300, height: 900 })
+  const asked = []
+  page.on('response', async r => {
+    const url = new URL(r.url())
+    if (!url.pathname.startsWith('/api/customers')) return
+    asked.push({ request: decodeURIComponent(url.pathname.slice(15) + url.search), status: r.status() })
+  })
+  const rows = page.locator('tbody tr')
+  /** The request the table sends for an action, once its rows are there. */
+  const after = async act => {
+    const before = asked.length
+    await act()
+    await page.waitForFunction(() => !document.querySelector('[aria-busy="true"]'))
+    for (let i = 0; asked.length === before && i < 50; i++) await page.waitForTimeout(50)
+    await page.waitForTimeout(150)
+    return asked.at(-1).request
+  }
+  console.log(await after(() => page.goto('http://localhost:5191/customers')))
+  await rows.first().waitFor()
+  assert.equal(await rows.count(), 25)
+  await shot('5-table')
+  if (process.env.DUMP) console.log(await page.locator('main').ariaSnapshot())
+  console.log(await after(() => page.getByRole('button', { name: 'Next' }).click()))
+  assert.match(await page.getByTestId('page').textContent(), /page 2 of 5000/)
+  assert.match(await rows.first().textContent(), /26/)
+  /** What the table shows of one column. */
+  const column = async n => (await rows.locator(`td:nth-child(${n})`).allTextContents()).map(t => t.trim())
+
+  await page.getByRole('columnheader', { name: 'Stays' }).getByRole('button').click()
+  await shot('6-menu')
+  console.log(await after(() => page.getByRole('menuitem', { name: /desc/i }).click()))
+  assert.deepEqual(new Set(await column(8)), new Set(['40']))
+  console.log(
+    await after(async () => {
+      await page.getByRole('textbox', { name: 'Name' }).fill('émile')
+      await page.getByRole('textbox', { name: 'Name' }).press('Enter')
+    })
+  )
+  assert((await column(2)).every(name => /émile/i.test(name)), 'the name filter')
+  await shot('7-filtered')
+  assert.deepEqual(asked.filter(a => a.status !== 200), [])
+  assert.deepEqual(problems.filter(p => !/400/.test(p)), [])
+  console.log('table served by Java')
 } finally {
   await browser?.close()
   await client.close()
