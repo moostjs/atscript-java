@@ -8,12 +8,21 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 
 /** Reads rows of one table. */
 abstract class RowSource {
-  /** Rows for clients, with the cells they were made of: one for each of {@code columns}. */
+  /**
+   * Rows for clients, with the cells they were made of: one for each of {@code columns}.
+   *
+   * @param of makes rows of some of the columns only, by their places
+   */
   record Found(
-      AtTable table, List<AtColumn> columns, List<Object[]> cells, List<Map<String, Object>> rows) {
+      AtTable table,
+      List<AtColumn> columns,
+      List<Object[]> cells,
+      List<Map<String, Object>> rows,
+      Function<int[], List<Map<String, Object>>> of) {
 
     /** The values of some fields of row {@code i}; null when one of them has none. */
     List<Object> key(int[] at, int i) {
@@ -40,7 +49,11 @@ abstract class RowSource {
           table,
           columns,
           kept.stream().map(cells::get).toList(),
-          kept.stream().map(rows::get).toList());
+          kept.stream().map(rows::get).toList(),
+          places -> {
+            List<Map<String, Object>> all = of.apply(places);
+            return kept.stream().map(all::get).toList();
+          });
     }
   }
 
@@ -66,7 +79,9 @@ abstract class RowSource {
   }
 
   static RowSource of(AtTable table, Database database) {
-    return new SqlRows(table, database);
+    return table.dialect().documents()
+        ? new MongoRows(table, (MongoDatabase) database)
+        : new SqlRows(table, database);
   }
 
   // ── Conditions ────────────────────────────────────────────────────────────

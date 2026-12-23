@@ -45,6 +45,8 @@ export interface TColumnLayout {
   writeOnly?: 1
   /** Holds a write-only field inside its one value, so is never read back either. */
   sealed?: 1
+  /** Inside of a list or of JSON, on MongoDB: kept as it was written, whatever the model says. */
+  within?: 1
   /** The kind of default the database or a write fills in. */
   default?: string
   /** The database fills the default in. */
@@ -258,8 +260,10 @@ function layoutOf(
   const shown = new Map<string, any>(
     table.isView && !table.isExternal ? table.getViewColumnMappings().map((from: any) => [from.viewPath, from]) : []
   )
+  const documents = dialectOf(table) === 'mongodb'
   for (const fd of table.fieldDescriptors) {
-    if (fd.ignored) {
+    // (MongoDB names an object beside its fields; elsewhere it is only them)
+    if (fd.ignored || (documents && fd.designType === 'object')) {
       continue
     }
     const column: TColumnLayout = {
@@ -278,6 +282,7 @@ function layoutOf(
     if (fd.designType === 'number' && column.storage !== 'json' && !fd.encrypted && table.dbAdapter.formatValue(fd)) column.text = 1
     if (fd.isPrimaryKey) column.key = 1
     if (fd.isGeoPoint) column.point = 1
+    if (documents && db.jsonValueAncestor(fd.path, table.getMetadata().jsonValueParents) !== undefined) column.within = 1
     if (fd.derived) column.derived = 1
     if (fd.computed) column.computed = 1
     const sources = [fd.derived?.sourcePath, ...(fd.computed?.operands ?? []), ...(fd.computed?.via ?? [])].filter(Boolean)
@@ -305,8 +310,8 @@ function layoutOf(
   // (the objects around flattened columns, outermost first)
   const parents = new Set<string>()
   for (const { path, storage } of columns) {
-    for (let dot = path.indexOf('.'); storage !== undefined && dot > 0; dot = path.indexOf('.', dot + 1)) {
-      parents.add(path.slice(0, dot))
+    for (let dot = path.indexOf('.'); (storage !== undefined || documents) && dot > 0; dot = path.indexOf('.', dot + 1)) {
+      if (!columns.some(column => column.path === path.slice(0, dot))) parents.add(path.slice(0, dot))
     }
   }
   const objects = [...parents].map(path => ({ path, empty: presence(type, path) ?? 'required' }))

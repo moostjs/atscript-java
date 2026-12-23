@@ -1,6 +1,6 @@
 plugins { `java-library` }
 
-description = "Atscript tables: reading them from PostgreSQL, MySQL or SQLite as their clients ask."
+description = "Atscript tables in PostgreSQL, MySQL, SQLite or MongoDB, read and written as their clients ask."
 
 dependencies {
   api(project(":atscript-runtime"))
@@ -9,6 +9,9 @@ dependencies {
   // (an application on SQLite brings the driver)
   compileOnly("org.xerial:sqlite-jdbc:3.55.0.0")
   testImplementation("org.xerial:sqlite-jdbc:3.55.0.0")
+  // (and so does one on MongoDB; the version of Spring Boot)
+  compileOnly("org.mongodb:mongodb-driver-sync:5.13.0")
+  testImplementation("org.mongodb:mongodb-driver-sync:5.13.0")
   testRuntimeOnly("com.mysql:mysql-connector-j:26.10.0")
   testImplementation("com.zaxxer:HikariCP:7.0.2")
 }

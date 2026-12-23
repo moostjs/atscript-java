@@ -74,8 +74,7 @@ final class RowActions {
 
   /** Adds {@code $actions} and {@code $disabledReasons} to the rows. */
   void addTo(RowSource.Found found) {
-    RowPlan plan = new RowPlan(table, found.columns(), found.at(columns));
-    List<Listed> listed = of(RowPlan.rows(plan, found.cells()));
+    List<Listed> listed = of(found.of().apply(found.at(columns)));
     offered.forEach(others -> others.addTo(found.rows(), listed));
     for (int i = 0; i < listed.size(); i++) {
       Map<String, Object> row = found.rows().get(i);

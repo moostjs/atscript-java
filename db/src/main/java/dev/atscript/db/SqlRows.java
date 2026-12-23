@@ -194,7 +194,8 @@ final class SqlRows extends RowSource {
         table,
         columns,
         cells,
-        cells.isEmpty() ? List.of() : RowPlan.rows(new RowPlan(table, columns, shown.size()), cells));
+        cells.isEmpty() ? List.of() : RowPlan.rows(new RowPlan(table, columns, shown.size()), cells),
+        places -> RowPlan.rows(new RowPlan(table, columns, places), cells));
   }
 
   private static StringBuilder select(List<AtColumn> columns) {

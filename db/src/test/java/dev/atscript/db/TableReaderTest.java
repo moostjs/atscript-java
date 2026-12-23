@@ -4,6 +4,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.mongodb.ConnectionString;
+import com.mongodb.MongoException;
+import com.mongodb.client.MongoClients;
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
 import dev.atscript.AtGraph;
@@ -66,6 +69,10 @@ class TableReaderTest {
     String url = System.getProperty("database.url");
     if (url == null) {
       return null;
+    }
+    if (url.startsWith("mongodb:")) {
+      ConnectionString address = new ConnectionString(url.replace("{part}", part));
+      return new MongoDatabase(MongoClients.create(address), address.getDatabase(), CIPHER);
     }
     HikariConfig config = new HikariConfig();
     config.setJdbcUrl(url.replace("{part}", part));
@@ -532,6 +539,8 @@ class TableReaderTest {
                     ReadRules.ALL);
           };
       return "200 " + AtJson.write(body);
+    } catch (MongoException e) {
+      return "500 " + AtJson.write(Map.of("message", String.valueOf(e.getMessage())));
     } catch (RequestException e) {
       return e.status() + " " + AtJson.write(e.body());
     }

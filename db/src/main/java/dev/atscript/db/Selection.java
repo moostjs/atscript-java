@@ -21,12 +21,19 @@ final class Selection {
   Selection(AtTable table) {
     this.table = table;
     this.readable =
-        table.columns().values().stream().filter(c -> !c.writeOnly() && !c.sealed()).toList();
+        table.columns().values().stream()
+            .filter(c -> !c.writeOnly() && !c.sealed() && !insideOfSealed(c))
+            .toList();
     for (AtColumn column : readable) {
       if (column.quantity() != null) {
         companions.put(column.path(), column.quantity());
       }
     }
+  }
+
+  private boolean insideOfSealed(AtColumn column) {
+    AtColumn around = table.columnAround(column.path());
+    return around != null && (around.sealed() || insideOfSealed(around));
   }
 
   /**
@@ -56,6 +63,9 @@ final class Selection {
       }
     }
     add(out, table.preferredId(), open);
+    if (table.dialect().documents()) {
+      add(out, List.of("_id"), open);
+    }
     Selected selected = table.host().selected(List.copyOf(out), select, rules);
     if (out.isEmpty() && names && selected.host().isEmpty()) {
       throw RequestException.invalidQuery("$select", "it names no readable field");
@@ -85,7 +95,12 @@ final class Selection {
       }
     }
     if (out.isEmpty()) {
-      throw RequestException.invalidQuery("$select", "it names no readable field");
+      boolean less = select instanceof Map<?, ?> flags && flags.containsValue(0L);
+      throw RequestException.invalidQuery(
+          "$select",
+          less && table.dialect().documents()
+              ? "it excludes every field"
+              : "it names no readable field");
     }
     add(out, joined, open);
     return List.copyOf(out);
@@ -108,7 +123,7 @@ final class Selection {
   }
 
   /** Whether a path, or an object around it, is excluded. */
-  private static boolean excluded(String path, Map<?, ?> flags) {
+  private boolean excluded(String path, Map<?, ?> flags) {
     if (flags.containsKey(path)) {
       return true;
     }
@@ -117,7 +132,9 @@ final class Selection {
         return true;
       }
     }
-    return false;
+    // (of a value less a part of it, only the other parts are left)
+    return table.dialect().documents()
+        && flags.keySet().stream().anyMatch(flag -> ((String) flag).startsWith(path + "."));
   }
 
   private void add(Set<AtColumn> out, List<String> paths, List<AtColumn> open) {
@@ -126,6 +143,9 @@ final class Selection {
       if (column != null) {
         if (open.contains(column)) {
           out.add(column);
+        }
+        if (table.dialect().documents()) {
+          open.stream().filter(one -> one.path().startsWith(path + ".")).forEach(out::add);
         }
       } else {
         table.below(path).stream().filter(open::contains).forEach(out::add);

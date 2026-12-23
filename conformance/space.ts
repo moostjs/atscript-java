@@ -70,7 +70,9 @@ function adapterOf(driver: unknown): unknown {
 }
 
 /** `driver`: one of `driverOf`, or one that records the statements sent to PostgreSQL. */
-export async function openTables(rootDir: string, driver: unknown, exclude?: string[], plugins: TAtscriptPlugin[] = []): Promise<TOpened> {
+export async function openTables(rootDir: string, driver: unknown, without?: string[], plugins: TAtscriptPlugin[] = []): Promise<TOpened> {
+  // (MongoDB has one text index for a collection: a table with several is none there, nor what refers to it)
+  const exclude = driver instanceof Mongo ? [...(without ?? []), '**/search.as'] : without
   const models = await loadModels({ rootDir, exclude, plugins: [dbPlugin(), MongoPlugin(), PostgresPlugin(), ...plugins] })
   const space = new db.DbSpace(() => adapterOf(driver) as never, {
     encryption: { defaultKeyId: 'k', keys: { k: KEY } },

@@ -234,6 +234,11 @@ public final class AtColumn {
     return raw.containsKey("sealed");
   }
 
+  /** Whether it is inside of a list or of JSON that is kept as it was written. */
+  boolean within() {
+    return raw.containsKey("within");
+  }
+
   /** What fills the column in when a write leaves it out ({@code now}, {@code uuid}, …), or null. */
   public String defaultKind() {
     return (String) raw.get("default");

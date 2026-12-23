@@ -7,6 +7,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 
 /** The fields of a view the application computes after a read, by {@code @db.compute.host}. */
@@ -98,7 +99,7 @@ final class HostFields {
     Set<AtColumn> read = new LinkedHashSet<>(selected.columns);
     read.addAll(selected.inputs);
     List<Map<String, Object>> rows =
-        RowPlan.rows(new RowPlan(table, found.columns(), read.size()), found.cells());
+        found.of().apply(IntStream.range(0, read.size()).toArray());
     for (int i = 0; i < rows.size(); i++) {
       // (related rows, and what a search or an action adds)
       found.rows().get(i).forEach(rows.get(i)::putIfAbsent);

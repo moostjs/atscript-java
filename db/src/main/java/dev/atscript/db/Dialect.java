@@ -27,6 +27,9 @@ abstract class Dialect {
     if (name.equals("mysql")) {
       return MysqlDialect.INSTANCE;
     }
+    if (name.equals("mongodb")) {
+      return MongoDialect.INSTANCE;
+    }
     throw new IllegalArgumentException("Unknown database: " + name);
   }
 
@@ -42,6 +45,11 @@ abstract class Dialect {
       return MysqlDialect.INSTANCE;
     }
     throw new IllegalArgumentException("Unsupported database: " + name);
+  }
+
+  /** Whether rows are documents: an object is a field too, beside those in it. */
+  boolean documents() {
+    return false;
   }
 
   // ── Statements ────────────────────────────────────────────────────────────

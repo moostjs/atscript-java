@@ -53,7 +53,8 @@ final class ValueKinds {
   static ValueKinds of(AtColumn column) {
     ValueKinds out = new ValueKinds();
     out.point = column.point() && !column.encrypted();
-    if (column.storage() == AtColumn.Storage.JSON || column.encrypted()) {
+    if (column.storage() == AtColumn.Storage.JSON || column.within() || out.point
+        || column.encrypted()) {
       out.kinds.add(Kind.ANY);
       return out;
     }
