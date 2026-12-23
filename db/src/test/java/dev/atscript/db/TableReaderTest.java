@@ -295,10 +295,6 @@ class TableReaderTest {
         String done =
             readsLess(table, request) ? "[]" : AtJson.write(inOrder(database.statements, computed));
         if (!expected.equals(got + "\n  " + done)) {
-          if (unasked(table, request)) {
-            intended++;
-            continue;
-          }
           wrong.add(
               entry.getKey() + " " + request + "\n  expected " + expected + "\n  got      " + got
                   + "\n  " + done);
@@ -438,28 +434,6 @@ class TableReaderTest {
     }
     out.subList(1, out.size()).sort(Comparator.comparing(AtJson::write));
     return out;
-  }
-
-  /**
-   * Whether a request selects a field computed from an amount, and not the amount. Then the other
-   * server answers with the currency too, which nobody asked for.
-   */
-  private static boolean unasked(AtTable table, String request) {
-    Matcher select = Pattern.compile("\\$select=([^&-][^&]*)").matcher(request);
-    if (!select.find()) {
-      return false;
-    }
-    List<String> asked = List.of(select.group(1).split(","));
-    return table.host().names().stream()
-        .filter(asked::contains)
-        .flatMap(name -> table.host().sources(name).stream())
-        .map(table.columns()::get)
-        .anyMatch(
-            column ->
-                column != null
-                    && column.quantity() != null
-                    && !asked.contains(column.path())
-                    && !asked.contains(column.quantity()));
   }
 
   /** Of an object that is left out it reads a field another one is computed from, not all of them. */
