@@ -107,6 +107,23 @@ public final class RequestException extends RuntimeException {
     return entry;
   }
 
+  /**
+   * Any other refusal.
+   *
+   * @param reason the name of the status, as {@code Conflict}
+   * @param more what else the client is told, by name
+   */
+  public static RequestException refused(
+      int status, String reason, String message, String code, Map<String, Object> more) {
+    Map<String, Object> body = new LinkedHashMap<>();
+    body.put("message", message);
+    body.put("code", code);
+    body.putAll(more);
+    body.put("statusCode", status);
+    body.put("error", reason);
+    return new RequestException(status, message, body);
+  }
+
   /** An answer about entries of a kind of their own under a code for all. */
   static RequestException of(
       int status, String reason, String message, String code, List<Map<String, Object>> errors) {

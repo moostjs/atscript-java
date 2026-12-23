@@ -5,6 +5,7 @@ import dev.atscript.AtModel;
 import dev.atscript.AtType;
 import dev.atscript.db.AtTable;
 import dev.atscript.db.Database;
+import dev.atscript.db.ReadRules;
 import dev.atscript.db.RequestException;
 import dev.atscript.db.TableWriter;
 import dev.atscript.db.WriteAction;
@@ -87,11 +88,22 @@ public abstract class AtTableController<T extends AtModel> extends AtReadOnlyTab
     return false;
   }
 
+  /** What to store of a body, or an exception. */
+  Object sent(WriteAction action, Object body) {
+    return body;
+  }
+
+  /** Refuses the removal of a row by an exception. {@code id}: a text, or null for one of several fields. */
+  void removing(String id) {}
+
   @Endpoint("insert")
   @PostMapping(path = {"", "/"}, consumes = MediaType.APPLICATION_JSON_VALUE)
   public ResponseEntity<byte[]> insert(@RequestBody byte[] body, HttpServletRequest request) {
+    ReadRules rules = rules("insert");
+    WriteRules writes = writeRules("insert");
     Map<String, Object> out =
-        writer.insert(parse(body), request.getQueryString(), rules("insert"), writeRules("insert"));
+        writer.insert(
+            sent(WriteAction.INSERT, parse(body)), request.getQueryString(), rules, writes);
     ResponseEntity.BodyBuilder response =
         ResponseEntity.status(HttpStatus.CREATED).contentType(MediaType.APPLICATION_JSON);
     if (out.containsKey("insertedId")
@@ -115,29 +127,35 @@ public abstract class AtTableController<T extends AtModel> extends AtReadOnlyTab
   @Endpoint("replace")
   @PutMapping(path = {"", "/"}, consumes = MediaType.APPLICATION_JSON_VALUE)
   public ResponseEntity<byte[]> replace(@RequestBody byte[] body) {
-    return answer(writer.replace(parse(body), rules("replace"), writeRules("replace")));
+    ReadRules rules = rules("replace");
+    WriteRules writes = writeRules("replace");
+    return answer(writer.replace(sent(WriteAction.REPLACE, parse(body)), rules, writes));
   }
 
   @Endpoint("update")
   @PatchMapping(path = {"", "/"}, consumes = MediaType.APPLICATION_JSON_VALUE)
   public ResponseEntity<byte[]> update(@RequestBody byte[] body) {
-    return answer(writer.update(parse(body), rules("update"), writeRules("update")));
+    ReadRules rules = rules("update");
+    WriteRules writes = writeRules("update");
+    return answer(writer.update(sent(WriteAction.UPDATE, parse(body)), rules, writes));
   }
 
   @Endpoint("remove")
   @DeleteMapping("/{id}")
   public ResponseEntity<byte[]> remove(@PathVariable("id") String id) {
-    return answer(writer.remove(id, rules("remove"), writeRules("remove")));
+    ReadRules rules = rules("remove");
+    WriteRules writes = writeRules("remove");
+    removing(id);
+    return answer(writer.remove(id, rules, writes));
   }
 
   @Endpoint("removeComposite")
   @DeleteMapping({"", "/"})
   public ResponseEntity<byte[]> removeByKey(HttpServletRequest request) {
-    return answer(
-        writer.removeByKey(
-            request.getQueryString(),
-            rules("removeComposite"),
-            writeRules("removeComposite")));
+    ReadRules rules = rules("removeComposite");
+    WriteRules writes = writeRules("removeComposite");
+    removing(null);
+    return answer(writer.removeByKey(request.getQueryString(), rules, writes));
   }
 
   static Object parse(byte[] body) {

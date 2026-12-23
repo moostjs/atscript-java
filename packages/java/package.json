@@ -5,6 +5,10 @@
   "description": "Java code generation for Atscript models",
   "license": "MIT",
   "type": "module",
+  "exports": {
+    "./presets.as": "./models/presets.as",
+    "./package.json": "./package.json"
+  },
   "dependencies": {
     "@atscript/core": "0.2.51",
     "@atscript/typescript": "0.2.51"

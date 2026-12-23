@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "corpus": "node conformance/export.ts && node conformance/normalize.ts && node conformance/query.ts && node conformance/db.ts && node conformance/search.ts && node conformance/lists.ts && node conformance/i18n.ts && node conformance/writes.ts && node conformance/actions.ts && node conformance/sqlite.ts && node conformance/arbac.ts && node conformance/arbac-tables.ts && node conformance/arbac-users.ts",
+    "corpus": "node conformance/export.ts && node conformance/normalize.ts && node conformance/query.ts && node conformance/db.ts && node conformance/search.ts && node conformance/lists.ts && node conformance/i18n.ts && node conformance/writes.ts && node conformance/actions.ts && node conformance/sqlite.ts && node conformance/arbac.ts && node conformance/arbac-tables.ts && node conformance/arbac-users.ts && node conformance/presets.ts",
     "typecheck": "tsc -p tsconfig.json"
   },
   "devDependencies": {
@@ -16,8 +16,11 @@
     "@atscript/db-mysql": "0.1.242",
     "@atscript/db-postgres": "0.1.242",
     "@atscript/db-sqlite": "0.1.242",
+    "@atscript/java": "workspace:*",
     "@atscript/moost-db": "0.1.242",
+    "@atscript/moost-ui-presets": "0.1.240",
     "@atscript/typescript": "0.2.51",
+    "@atscript/ui-table": "0.1.240",
     "@moostjs/event-http": "0.7.26",
     "@types/node": "^24.0.0",
     "@uniqu/core": "0.6.1",

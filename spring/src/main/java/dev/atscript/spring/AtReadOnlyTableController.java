@@ -163,8 +163,7 @@ public abstract class AtReadOnlyTableController<T extends AtModel> {
     for (String name : List.of("rules", "actionRules", "writeRules")) {
       Method method = ReflectionUtils.findMethod(ClassUtils.getUserClass(this), name);
       if (method != null
-          && method.getDeclaringClass() != AtReadOnlyTableController.class
-          && method.getDeclaringClass() != AtTableController.class) {
+          && !method.getDeclaringClass().getPackage().equals(TableGuard.class.getPackage())) {
         throw new IllegalStateException(
             method.getDeclaringClass().getName() + " overrides " + name
                 + "(), but a TableGuard decides in this app: have it say so there");

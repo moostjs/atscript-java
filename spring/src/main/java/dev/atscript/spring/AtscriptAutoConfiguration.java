@@ -27,6 +27,7 @@ import org.springframework.boot.web.server.WebServerFactoryCustomizer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
+import org.springframework.core.annotation.Order;
 import org.springframework.jdbc.datasource.TransactionAwareDataSourceProxy;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -70,6 +71,7 @@ public class AtscriptAutoConfiguration {
   /** The database of the app, where it has one Spring makes transactions for. */
   @Configuration(proxyBeanMethods = false)
   @ConditionalOnClass({TransactionTemplate.class, TransactionAwareDataSourceProxy.class})
+  @Order(1)
   static class Jdbc {
     /**
      * Reads and writes join the transaction of the service that asks for them. An app with {@code
@@ -93,9 +95,13 @@ public class AtscriptAutoConfiguration {
     }
   }
 
-  /** The database of an app on MongoDB. One that has a database of SQL as well says which it is. */
+  /**
+   * The database of an app on MongoDB. An app with a database of SQL as well gets that one, unless it
+   * has a bean that says otherwise.
+   */
   @Configuration(proxyBeanMethods = false)
   @ConditionalOnClass({MongoClient.class, MongoConnectionDetails.class})
+  @Order(2)
   static class Mongo {
     /**
      * Services write several things together through {@link Database#transaction}. An app with {@code

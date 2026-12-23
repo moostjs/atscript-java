@@ -187,7 +187,7 @@ class Renderer {
       if (dirs.includes('..')) {
         throw new Error(`${file} lies outside the models directory: it has no Java package`)
       }
-      const pkg = [this.root, ...dirs.map(packageSegment)].join('.')
+      const pkg = [this.root, ...dirs.map(dir => packageSegment(dir.replace(/^@/, '')))].join('.')
       for (const [name, node] of Object.entries(types)) {
         const shape = this.shape(node)
         if (!shape || this.isAlias(node)) {

@@ -6,12 +6,12 @@
  * loaded here, and the finished type tree is written out: every node with its effective metadata,
  * shared nodes and shared types by index. Java reads flat data.
  */
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
-import { build, type AtscriptDoc, type TAtscriptPlugin } from '@atscript/core'
+import { build, isBareSpecifier, resolveBareSpecifier, type AtscriptDoc, type TAtscriptPlugin } from '@atscript/core'
 import { tsPlugin } from '@atscript/typescript'
 import { isAnnotatedType, type TAtscriptAnnotatedType } from '@atscript/typescript/utils'
 
@@ -51,7 +51,7 @@ export interface TGraphNode {
 
 export interface TGraph {
   $graph: number
-  /** `file.as` to its exported types: `{ "order.as": { "Order": nodeIndex } }`. */
+  /** `file.as` to its exported types: `{ "order.as": { "Order": nodeIndex } }`. Files of packages start with their name. */
   files: Record<string, Record<string, number>>
   nodes: TGraphNode[]
   defs: TGraphDef[]
@@ -71,10 +71,11 @@ export interface TLoadOptions {
   plugins?: TAtscriptPlugin[]
 }
 
-/** The exported types of each `.as` file, by file (relative, `/` separators), in file order. */
+/** The exported types of each `.as` file, by file (relative, or from the name of its package; `/` separators), in file order. */
 export type TLoadedModels = Map<string, Map<string, TAtscriptAnnotatedType>>
 
 const UTILS = '@atscript/typescript/utils'
+const PACKAGE_IMPORT = /\bfrom "([^"]+\.as)"/g
 
 /** Compiles the models and loads them in this process. */
 export async function loadModels(opts: TLoadOptions): Promise<TLoadedModels> {
@@ -103,11 +104,20 @@ export async function loadModels(opts: TLoadOptions): Promise<TLoadedModels> {
   const base = commonDir(files)
   const dir = mkdtempSync(path.join(tmpdir(), 'atscript-java-'))
   try {
+    const moduleOf = (source: string) => path.join(dir, path.relative(base, `${source}.mjs`))
     for (const { source, content } of outputs) {
-      const file = path.join(dir, path.relative(base, `${source}.mjs`))
+      const file = moduleOf(source)
       mkdirSync(path.dirname(file), { recursive: true })
-      // (the modules live outside any node_modules: they get this process's runtime by URL)
-      writeFileSync(file, content.replaceAll(`"${UTILS}"`, `"${import.meta.resolve(UTILS)}"`))
+      // (the modules live outside any node_modules: they get this process's runtime by URL, and the
+      // models of packages, which are compiled with the others, by their file)
+      let code = content.replaceAll(`"${UTILS}"`, `"${import.meta.resolve(UTILS)}"`)
+      for (const [, name] of content.matchAll(PACKAGE_IMPORT)) {
+        const model = isBareSpecifier(name!) ? await resolveBareSpecifier(name!, path.dirname(source)) : undefined
+        if (model) {
+          code = code.replaceAll(`"${name}"`, `"${pathToFileURL(moduleOf(model)).href}"`)
+        }
+      }
+      writeFileSync(file, code)
     }
     const models: TLoadedModels = new Map()
     for (const file of files) {
@@ -120,12 +130,32 @@ export async function loadModels(opts: TLoadOptions): Promise<TLoadedModels> {
           types.set(name, value)
         }
       }
-      models.set(path.relative(rootDir, file).split(path.sep).join('/'), types)
+      models.set(nameOf(file, rootDir), types)
     }
     return models
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
+}
+
+/** A file from the models' directory; one of another package from there: `@acme/models/src/user.as`. */
+function nameOf(file: string, rootDir: string): string {
+  const own = path.relative(rootDir, file).split(path.sep).join('/')
+  const from = own.startsWith('../') ? packageOf(file) : undefined
+  return from && from.dir !== packageOf(rootDir)?.dir
+    ? `${from.name}/${path.relative(from.dir, file).split(path.sep).join('/')}`
+    : own
+}
+
+function packageOf(file: string): { dir: string; name: string } | undefined {
+  for (let dir = path.resolve(file); dir !== path.dirname(dir); dir = path.dirname(dir)) {
+    const manifest = path.join(dir, 'package.json')
+    const name = existsSync(manifest) ? JSON.parse(readFileSync(manifest, 'utf8')).name : undefined
+    if (name) {
+      return { dir, name }
+    }
+  }
+  return undefined
 }
 
 /** The deepest directory holding every file. */

@@ -60,6 +60,17 @@ class AtscriptAutoConfigurationTest {
         .run(context -> assertThat(context).hasNotFailed().doesNotHaveBean(Database.class));
   }
 
+  /** (what else the app has MongoDB for is its own affair) */
+  @Test
+  void takesTheSqlDatabaseOfAnAppWithBoth() {
+    withDatabase
+        .withConfiguration(AutoConfigurations.of(MongoAutoConfiguration.class))
+        .withPropertyValues("spring.mongodb.uri=mongodb://127.0.0.1:1/shop")
+        .run(
+            context ->
+                assertThat(context).getBean(Database.class).isInstanceOf(JdbcDatabase.class));
+  }
+
   /** (it may serve forms only) */
   @Test
   void needsNoDatabase() {
