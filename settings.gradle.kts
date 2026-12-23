@@ -7,6 +7,8 @@ include("query")
 project(":query").name = "atscript-query"
 include("db")
 project(":db").name = "atscript-db"
+include("arbac")
+project(":arbac").name = "atscript-arbac"
 include("spring")
 project(":spring").name = "atscript-spring-boot-starter"
 include("pilot")

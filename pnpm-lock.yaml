@@ -8,6 +8,12 @@ importers:
 
   .:
     devDependencies:
+      '@aooth/arbac':
+        specifier: 0.2.73
+        version: 0.2.73
+      '@aooth/arbac-core':
+        specifier: 0.2.73
+        version: 0.2.73
       '@atscript/core':
         specifier: 0.2.51
         version: 0.2.51
@@ -151,6 +157,13 @@ packages:
 
   '@antfu/install-pkg@2.1.0':
     resolution: {integrity: sha512-sdg9NxU3zR4Mnawfbc/x6GB5Wf17WYud5qOuEuxXjaKpYpMkISSJEjItGebXJ2bQ4DIcly4NYH23mtkGJjvKUw==}
+
+  '@aooth/arbac-core@0.2.73':
+    resolution: {integrity: sha512-qjghHbdaOk/bzTNfaTF4PCPmsvQrr4JTNPsVDBW6MiO/wU1gdWE5AgzQ84TWtoVP6B5yZPNF6pP3EMi09qCLKQ==}
+
+  '@aooth/arbac@0.2.73':
+    resolution: {integrity: sha512-JYTrcWUqiDXTeXLdhlIM/AjRMvP5ebkigEgbpxqEFTGMFKCtGdD6z/256guCXAyh5HrV0ifUmJtKiG347ehz0A==}
+    hasBin: true
 
   '@atscript/core@0.2.51':
     resolution: {integrity: sha512-x0nEd9SovZC7O+hoi6LDB4taAXtNwMYJ/dyX90vIRkdygSR1gRdHqtYtO6TzSHs9ysOv45ByHC0YWh8Gyn8Iyw==}
@@ -1655,6 +1668,12 @@ snapshots:
     dependencies:
       package-manager-detector: 1.10.0
       tinyexec: 1.6.0
+
+  '@aooth/arbac-core@0.2.73': {}
+
+  '@aooth/arbac@0.2.73':
+    dependencies:
+      '@aooth/arbac-core': 0.2.73
 
   '@atscript/core@0.2.51':
     dependencies:
