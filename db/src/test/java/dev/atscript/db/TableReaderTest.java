@@ -491,25 +491,10 @@ class TableReaderTest {
     boolean found = expected.startsWith("200 ");
     return expected.contains("$vectorSearch aggregation stages requires additional configuration")
             && got.startsWith("501 ")
-        // (an empty name is none)
-        || expected.contains("No search index available") && request.matches(".*\\$index=(&.*)?")
-        // (a selection of related rows is not checked there)
-        || related && expected.contains("Path collision at")
-        || related && found && got.contains("it excludes every field")
-        || related && found && got.matches("(?s)400 .*Cannot (sort by|filter on) .*")
-        // (rows within related ones that are read without their key are lost there)
-        || found && request.matches(".*\\$select=-id&\\$with=.*|.*\\$select=_id\\),.*\\(\\$select=_id\\).*")
-        || found && request.matches(".*\\$with=replies\\(\\$select=(-_id&\\$with=|parentId\\),replies\\.).*")
-        // (a part of an encrypted value cannot be left out there: all of it is shown)
-        || found && request.matches(".*\\$with=(whole|parts)\\(\\$select=-card\\.\\w+\\).*")
-        // (the collation of a column is not used for related rows)
-        || found && request.matches(".*\\$with=\\w+\\(nick>.*")
-        // (refused there when there is no row to relate any to)
-        || got.equals("200 []") && expected.contains("the relation is joined by it")
+        // (of an object that may be null an empty one is left there when all in it is excluded)
+        || request.contains("-amount.value,-amount.unit") && expected.contains("\"amount\":{}")
         // (which of the rows that are equal in an order come first is not said)
-        || found && request.matches(".*\\$with=remarks\\(\\$sort=\\w+:first&\\$limit=2\\)")
-        // (an object is left there when all of it is excluded)
-        || found && request.matches(".*\\$with=\\w+\\(\\$select=-(profile\\.site|data\\.a)\\).*");
+        || related && found && request.matches(".*\\$with=remarks\\(\\$sort=\\w+:first&\\$limit=2\\)");
   }
 
   /** An answer with the keys of its objects in order: the order means nothing to a client. */

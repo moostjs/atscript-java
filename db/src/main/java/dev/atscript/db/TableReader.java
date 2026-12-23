@@ -530,8 +530,11 @@ public final class TableReader {
         table,
         request.with,
         rules,
-        (entry, target, path, inside) ->
-            target.gate.sealed(entry.filter(), entry.controls(), At.root().with(path)));
+        (entry, target, path, inside) -> {
+          At at = At.root().with(path);
+          target.gate.sealed(entry.filter(), entry.controls(), at);
+          target.gate.objects(entry.filter(), entry.controls(), at, inside);
+        });
     FieldGate gate = source.gate;
     At at = At.root();
     gate.filter(request.filter, at, rules);

@@ -133,12 +133,8 @@ class TotalsReaderTest {
           expected = expected.substring(0, 4) + rows(expected);
           got = got.substring(0, 4) + rows(got);
         }
-        if (live instanceof MongoDatabase) {
-          if (expected.startsWith("200 [{") && got.startsWith("200 [{")) {
-            expected = asked(expected, got);
-          } else if (betterOnMongo(raws, got)) {
-            continue;
-          }
+        if (live instanceof MongoDatabase && betterOnMongo(raws, got)) {
+          continue;
         }
         if (refusedOnPurpose(request, expected, got)) {
           continue;
@@ -179,33 +175,6 @@ class TotalsReaderTest {
         && (got.startsWith("500")
             || expected.contains("cannot contain '.'")
             || expected.contains("can't $divide by zero") && got.startsWith("200"));
-  }
-
-  /** The rows without the groups nobody selected: MongoDB is the only one to give those. */
-  private static String asked(String expected, String got) {
-    Set<String> known = new HashSet<>();
-    ((List<?>) AtJson.parse(got.substring(4))).forEach(row -> paths(row, "", known));
-    List<?> rows = (List<?>) AtJson.parse(expected.substring(4));
-    rows.forEach(row -> keep(row, "", known));
-    return expected.substring(0, 4)
-        + rows.stream().map(Values::canonical).sorted().toList();
-  }
-
-  private static void paths(Object value, String at, Set<String> out) {
-    if (value instanceof Map<?, ?> object) {
-      object.forEach(
-          (name, item) -> {
-            out.add(at + name);
-            paths(item, at + name + ".", out);
-          });
-    }
-  }
-
-  private static void keep(Object value, String at, Set<String> known) {
-    if (value instanceof Map<?, ?> object) {
-      object.keySet().removeIf(name -> !known.contains(at + name));
-      object.forEach((name, item) -> keep(item, at + name + ".", known));
-    }
   }
 
   private static int rows(String answer) {

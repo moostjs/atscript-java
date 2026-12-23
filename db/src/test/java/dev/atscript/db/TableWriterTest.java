@@ -414,9 +414,7 @@ class TableWriterTest {
     if (got.contains("\"insertedId\":\"\uFFFD\"")) {
       return true;
     }
-    // (MongoDB: a list without a row)
-    return expected.contains("Batch cannot be empty") && got.startsWith("201")
-        || expected.startsWith(
+    return expected.startsWith(
             "500 {\"error\":\"Internal Server Error\",\"message\":\"Unsupported filter operator")
         // MySQL: a time past its calendar, in words of its own, and a value no column holds in a row that
         // is there already (inside a transaction, as here, the other one looks for the row first)

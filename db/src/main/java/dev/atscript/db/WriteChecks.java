@@ -153,8 +153,13 @@ final class WriteChecks implements ValidatorPlugin {
       return point(context, value);
     }
     if (table.dialect().documents() && type.type().tags().contains("objectId")) {
-      // (MongoDB makes a key that is missing; such a value is never one the server fills in)
-      return missing && pass.mode != WriteMode.PATCH && context.path().equals("_id") ? true : null;
+      if (!missing && value != null) {
+        return null;
+      }
+      // (MongoDB makes a key that is missing)
+      if (pass.mode != WriteMode.PATCH && context.path().equals("_id")) {
+        return true;
+      }
     }
     if (TypeShape.relation(type)) {
       return relation(context, type, value, pass);

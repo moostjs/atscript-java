@@ -20,7 +20,8 @@ final class ServerValues {
 
   /** {@code stored}: the row is there already, so a new key would be that of no row. */
   void fillIn(Map<String, Object> row, long now, boolean stored) {
-    AtColumn own = table.dialect().documents() ? table.columns().get("_id") : null;
+    AtColumn own =
+        table.dialect().documents() && !stored ? table.columns().get("_id") : null;
     if (own != null && own.type() != null && MongoValues.objectId(own.type())) {
       // (null: any other than there is)
       if (row.containsKey("_id") && row.get("_id") == null) {

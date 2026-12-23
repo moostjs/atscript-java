@@ -79,8 +79,8 @@ final class Selection {
   }
 
   /**
-   * The columns for a checked {@code $select} on related rows. What they are joined by comes along,
-   * and a selection of nothing readable gives the primary key.
+   * The columns for a checked {@code $select} on related rows. What they are joined by comes along
+   * unless it is excluded, and a selection of nothing readable gives the primary key.
    */
   List<AtColumn> related(Object select, List<String> joined, ReadRules rules) {
     List<AtColumn> open = open(rules);
@@ -90,22 +90,20 @@ final class Selection {
     Set<AtColumn> out = new LinkedHashSet<>();
     if (select instanceof Map<?, ?> flags && flags.containsValue(0L)) {
       open.stream().filter(column -> !excluded(column.path(), flags)).forEach(out::add);
-    } else {
-      List<String> paths = new ArrayList<>();
-      Iterable<?> named = select instanceof Map<?, ?> flags ? flags.keySet() : (List<?>) select;
-      named.forEach(path -> paths.add((String) path));
-      add(out, paths, open);
       if (out.isEmpty()) {
-        add(out, table.primaryKey(), open);
+        throw RequestException.invalidQuery("$select", "it excludes every field");
       }
+      return List.copyOf(out);
+    }
+    List<String> paths = new ArrayList<>();
+    Iterable<?> named = select instanceof Map<?, ?> flags ? flags.keySet() : (List<?>) select;
+    named.forEach(path -> paths.add((String) path));
+    add(out, paths, open);
+    if (out.isEmpty()) {
+      add(out, table.primaryKey(), open);
     }
     if (out.isEmpty()) {
-      boolean less = select instanceof Map<?, ?> flags && flags.containsValue(0L);
-      throw RequestException.invalidQuery(
-          "$select",
-          less && table.dialect().documents()
-              ? "it excludes every field"
-              : "it names no readable field");
+      throw RequestException.invalidQuery("$select", "it names no readable field");
     }
     add(out, joined, open);
     return List.copyOf(out);

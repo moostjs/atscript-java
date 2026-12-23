@@ -14,7 +14,7 @@ import { Get, MoostHttp } from '@moostjs/event-http'
 import { Controller, Moost, Param } from 'moost'
 
 import { dumpGraph } from '../packages/java/src/graph.ts'
-import { driverOf, openTables } from './space.ts'
+import { driverOf, openTables, sameEachTime } from './space.ts'
 
 // (Node cannot load the model of the package. No user here is of it: that it has these fields is enough)
 const MODEL = `
@@ -53,6 +53,7 @@ const ROWS: Record<string, Record<string, unknown>[]> = {
   ],
   Guest: [{ id: 'g', name: 'Guest' }],
 }
+sameEachTime()
 await syncSchema(space, [...types.values()])
 for (const [name, rows] of Object.entries(ROWS)) await space.getTable(types.get(name)!).insertMany(rows)
 

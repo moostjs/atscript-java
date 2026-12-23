@@ -91,11 +91,15 @@ final class GrantedWrites implements WriteRules {
             id -> id.primary() ? 0 : id.fields().size() == 1 ? 1 : 2));
     for (AtTable.RowId id : ids) {
       if (id.primary() && row.keySet().containsAll(id.fields())) {
-        // (whatever is in it, another key is not tried then; one that is counted up is no key)
-        return id.fields().stream()
-                .anyMatch(field -> row.get(field) instanceof Map<?, ?> op && op.size() == 1)
-            ? List.of()
-            : id.fields();
+        // (no other key is tried for one that is counted up; one of nulls is none)
+        if (id.fields().stream()
+            .anyMatch(field -> row.get(field) instanceof Map<?, ?> op && op.size() == 1)) {
+          return List.of();
+        }
+        if (id.fields().stream().anyMatch(field -> row.get(field) != null)) {
+          return id.fields();
+        }
+        continue;
       }
       if ((id.primary() || id.fields().stream().allMatch(reads::visible))
           && id.fields().stream()

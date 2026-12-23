@@ -763,6 +763,31 @@ final class FieldGate {
     }
   }
 
+  /** Refuses to compare or sort related rows by an object as a whole, as in the query around it. */
+  void objects(Map<?, ?> filter, Map<String, Object> controls, At at, ReadRules rules) {
+    if (table.objects().isEmpty()) {
+      return;
+    }
+    eachField(
+        filter,
+        (path, value) -> {
+          if (!Filters.hasRelationOp(value)) {
+            whole(path, Place.FILTER, value, at, rules);
+          }
+        });
+    for (String control : List.of("$sort", "$nulls")) {
+      if (controls.get(control) instanceof Map<?, ?> keys) {
+        keys.keySet().forEach(path -> whole((String) path, Place.SORT, null, at, rules));
+      }
+    }
+  }
+
+  private void whole(String local, Place place, Object value, At at, ReadRules rules) {
+    if (table.objects().containsKey(local)) {
+      check(local, place, value, at, rules);
+    }
+  }
+
   private void sealed(String local, Place place, At at) {
     if (writeOnly(local)) {
       String path = at.prefix + local;

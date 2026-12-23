@@ -129,18 +129,6 @@ final class RelationReader {
     if (problem != null) {
       throw RequestException.unsupported("$with", problem);
     }
-    // (documents come with what they are joined by, asked for or not)
-    boolean kept = table.dialect().documents() && !table.primaryKey().isEmpty();
-    if (!kept && entry.controls().get("$select") instanceof Map<?, ?> flags) {
-      for (String key : relation.remote()) {
-        if (Long.valueOf(0).equals(flags.get(key))) {
-          throw RequestException.invalidQuery(
-              entry.name() + "." + key,
-              "Cannot exclude \"" + key + "\" from the $select of \"" + entry.name()
-                  + "\" in $with — the relation is joined by it");
-        }
-      }
-    }
     source.gate.related(entry.filter(), entry.controls());
   }
 
