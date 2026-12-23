@@ -22,15 +22,6 @@ export interface Expected {
 
 export const EXPECTED: Expected[] = [
   // ── Missing ───────────────────────────────────────────────────────────────
-  {
-    kind: 'missing',
-    why: 'changes of many rows by a filter (`updateMany`), and of versions alone (`touchMany`), from code of the application',
-    tests: [
-      '88.1', '88.2', '88.3', '88.4', '88.5', '88.6', '88.7', '88.8', '88.9', '88.10', '88.11a', '88.12', '88.14',
-      '88.15', '88.16', '64.*', '98.21a', '98.21b', '98.21c', '162.10', '162.11',
-      '172.*', '174.27', '174.28',
-    ],
-  },
   { kind: 'missing', why: 'old ids that lead to a row (`resolveRowIds`)', tests: ['109.1', '109.4', '109.5', '109.6', '109.8', '109.9', '109.1*', '109.20', '109.21', '109.22', '109.23', '109.24'] },
   {
     kind: 'missing',

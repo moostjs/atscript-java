@@ -88,11 +88,7 @@ abstract class RowSource {
 
   /** The condition of a client, within the rows the rules show. */
   final Condition where(Map<String, Object> filter, ReadRules rules) {
-    Map<String, Object> scope = rules.scope();
-    if (scope != null) {
-      gate.values(scope);
-    }
-    return where(filter, rules, scope);
+    return where(filter, rules, gate.scope(rules));
   }
 
   /** A condition of the application itself, which sees all; null for none. */
@@ -100,7 +96,7 @@ abstract class RowSource {
     if (scope == null || scope.isEmpty()) {
       return Condition.ALL;
     }
-    gate.values(scope);
+    gate.scope(scope);
     return where(scope, ReadRules.ALL, null);
   }
 

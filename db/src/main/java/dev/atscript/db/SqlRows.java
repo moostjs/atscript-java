@@ -59,12 +59,17 @@ final class SqlRows extends RowSource {
   }
 
   private String orderBy(List<Key> order) {
-    return order.isEmpty()
-        ? ""
-        : " ORDER BY " + order.stream().map(this::order).collect(Collectors.joining(", "));
+    return orderBy(table, order);
   }
 
-  private String order(Key key) {
+  static String orderBy(AtTable table, List<Key> order) {
+    return order.isEmpty()
+        ? ""
+        : " ORDER BY "
+            + order.stream().map(key -> order(table, key)).collect(Collectors.joining(", "));
+  }
+
+  private static String order(AtTable table, Key key) {
     String name = Sql.quote(key.column().name());
     return key.nullsFirst() == null
         ? name + (key.descending() ? " DESC" : " ASC")

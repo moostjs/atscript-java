@@ -111,7 +111,7 @@ class Probes {
     return raw == null ? Map.of() : (Map<String, Object>) raw;
   }
 
-  private static AtType<?> named(Object name) {
+  static AtType<?> named(Object name) {
     AtType<?> type = TABLES.getOrDefault(String.valueOf(name), MORE.get(String.valueOf(name)));
     if (type == null) {
       throw Request.refusal(400, "Unknown table \"" + name + "\"");

@@ -599,11 +599,20 @@ final class MongoStore extends RowStore {
   }
 
   @Override
-  void applyAll(Change change, Map<String, Object> filter) {
+  Applied applyAll(Change change, Map<String, Object> filter) {
     Document target = target(filter, false);
-    if (target != null) {
-      write((Update) change, target, true);
+    if (target == null) {
+      return new Applied(0, 0, List.of());
     }
+    UpdateResult result = write((Update) change, target, true);
+    return new Applied(result.getMatchedCount(), result.getModifiedCount(), List.of());
+  }
+
+  @Override
+  List<Object[]> pick(Map<String, Object> filter, List<Sorting.Key> order, Long limit) {
+    return new MongoRows(table, database)
+        .find(keys, List.of(), MongoFilter.where(filter, ReadRules.ALL), order, limit, null)
+        .cells();
   }
 
   private UpdateResult write(Update update, Document target, boolean many) {

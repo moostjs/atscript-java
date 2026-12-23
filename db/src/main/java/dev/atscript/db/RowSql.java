@@ -359,6 +359,13 @@ final class RowSql {
       next(version).append(Sql.quote(version.name())).append(" + 1");
     }
 
+    Sql whereAll(Map<String, Object> filter) {
+      Sql where = changed(filter);
+      List<Object> all = new ArrayList<>(params);
+      all.addAll(where.params());
+      return new Sql("UPDATE " + name + " SET " + set + " WHERE " + where.text(), all);
+    }
+
     /** The one row of a filter, when its version is still {@code expected}. */
     Sql where(Map<String, Object> filter, AtColumn version, Object expected, boolean returnKeys) {
       Sql where = one(filter);

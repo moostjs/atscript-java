@@ -81,6 +81,23 @@ final class SqlStore extends RowStore {
   }
 
   @Override
+  Applied applyAll(Change change, Map<String, Object> filter) {
+    RowSql.Update update = (RowSql.Update) change;
+    Sql text = update.whereAll(filter);
+    long changed = sql.writing(update.written(), () -> database.update(text));
+    return new Applied(changed, changed, List.of());
+  }
+
+  @Override
+  List<Object[]> pick(Map<String, Object> filter, List<Sorting.Key> order, Long limit) {
+    String after =
+        SqlRows.orderBy(table, order)
+            + (limit == null ? "" : " LIMIT " + limit)
+            + table.dialect().locked();
+    return database.select(sql.select(keys, filter, after), keys);
+  }
+
+  @Override
   long remove(Map<String, Object> filter) {
     return database.update(sql.delete(filter));
   }

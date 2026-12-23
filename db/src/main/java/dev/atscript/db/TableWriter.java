@@ -365,6 +365,7 @@ public final class TableWriter {
 
           @Override
           public long matching(Map<String, Object> condition) {
+            table.gate().scope(condition);
             return rows.isEmpty()
                 ? 0
                 : store.count(Map.of("$and", List.of(Map.of("$or", rows), condition)));

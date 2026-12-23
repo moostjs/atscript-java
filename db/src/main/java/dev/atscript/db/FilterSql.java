@@ -179,7 +179,7 @@ final class FilterSql implements FilterVisitor<FilterSql.Part> {
     }
     conditions.add(part(target, relation.filter(), ReadRules.ALL, row, aliases));
     conditions.add(part(target, operand, inside, row, aliases));
-    conditions.add(part(target, inside.scope(), ReadRules.ALL, row, aliases));
+    conditions.add(part(target, target.gate().scope(inside), ReadRules.ALL, row, aliases));
     conditions.removeIf(condition -> condition == Sql.ALWAYS);
     return plain(
         Sql.join(

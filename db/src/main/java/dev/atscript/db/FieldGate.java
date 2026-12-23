@@ -179,6 +179,58 @@ final class FieldGate {
         });
   }
 
+  /**
+   * Refuses a filter of the application that names what there is not: a database may take it for one
+   * that all rows meet. What is only closed to clients is open here.
+   */
+  void own(Map<?, ?> filter) {
+    names(filter);
+    values(filter);
+  }
+
+  private void names(Map<?, ?> filter) {
+    checkLogic(filter);
+    eachField(
+        filter,
+        (path, value) -> {
+          AtTable.Relation relation = table.relation(path);
+          if (relation != null && relation.name().equals(path) && Filters.hasRelationOp(value)) {
+            FieldGate target = table.related(relation).gate();
+            try {
+              ((Map<?, ?>) value).values().forEach(operand -> target.names((Map<?, ?>) operand));
+            } catch (RequestException e) {
+              throw e.inside(path);
+            }
+          } else if (table.host().has(path)
+              || !table.columns().containsKey(path) && !table.objects().containsKey(path)) {
+            check(path, Place.FILTER, value, At.root(), ReadRules.ALL);
+          }
+        });
+  }
+
+  /**
+   * {@link #own} for a condition of the rules. A wrong name in it is a fault of the server; a wrong
+   * value may be one of the request it is made from.
+   */
+  void scope(Map<?, ?> scope) {
+    try {
+      names(scope);
+    } catch (RequestException e) {
+      throw new IllegalArgumentException(
+          "The rules for " + table.name() + " have a wrong condition: " + e.getMessage(), e);
+    }
+    values(scope);
+  }
+
+  /** The condition of the rules for the rows of this table, checked; null for none. */
+  Map<String, Object> scope(ReadRules rules) {
+    Map<String, Object> scope = rules.scope();
+    if (scope != null) {
+      scope(scope);
+    }
+    return scope;
+  }
+
   static void checkLogic(Map<?, ?> filter) {
     String unknown = unknownLogic(filter);
     if (unknown != null) {

@@ -8,6 +8,7 @@ import dev.atscript.ValidationError;
 import dev.atscript.ValidationException;
 import dev.atscript.Validator;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.EnumMap;
@@ -19,6 +20,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.function.Predicate;
 
 /**
@@ -363,6 +365,178 @@ final class RowWriter {
 
   References references() {
     return references;
+  }
+
+  // ── Many rows at once, for the application ────────────────────────────────
+
+  /**
+   * Which rows of a filter to write: all, or the first of an order.
+   *
+   * @param limit null for all
+   */
+  record Some(Map<String, Object> filter, List<Sorting.Key> order, Long limit) {}
+
+  /** Makes a patch ready that is not for one row. */
+  Item prepareMany(Map<String, Object> patch, Level level) {
+    if (patch.containsKey("$cas")) {
+      throw RequestException.invalidQuery(
+          "$cas", "A version is of one row: it cannot be given for many");
+    }
+    for (AtTable.Relation relation : table.relations()) {
+      if (patch.containsKey(relation.name())) {
+        throw RequestException.unsupported(
+            relation.name(), "Related rows cannot be written with many rows at once");
+      }
+    }
+    Item item = new Item();
+    item.at = "";
+    item.row = patch;
+    patch.keySet().removeAll(layout.createOnly);
+    values.stamp(patch, level.now());
+    patch.keySet().removeIf(name -> layout.now.contains(name));
+    prepare(List.of(item), WriteMode.PATCH, level);
+    values.dropIgnored(item.row);
+    values.dropEmpty(item.row);
+    refuseSealedChanges(item.row);
+    if (version != null && item.row.containsKey(version.path())) {
+      throw RequestException.versionWrite(version.path());
+    }
+    item.row.keySet().removeIf(this::derived);
+    item.row.keySet().removeAll(layout.insertOnly);
+    return item;
+  }
+
+  /** Whether changing many rows takes several statements. */
+  boolean picks(Item item, Some some) {
+    return some.limit != null || !new RowPatch(table, item.row).arrays.isEmpty();
+  }
+
+  /** Changes rows alike. Needs a transaction when it {@link #picks} them. */
+  RowStore.Applied updateMany(Item item, Some some, Level level) {
+    return errors.writing(
+        () -> {
+          item.filter = some.filter;
+          requireSecrets(item);
+          references.check(List.of(item.row), Set.of());
+          RowPatch patch = new RowPatch(table, item.row);
+          if (patch.isEmpty()) {
+            long there = store.count(some.filter);
+            return new RowStore.Applied(
+                some.limit == null ? there : Math.min(there, some.limit), 0, List.of());
+          }
+          if (patch.arrays.isEmpty()) {
+            return written(some, filter -> store.applyAll(changeOf(item, level), filter));
+          }
+          // (each row has lists of its own)
+          return written(
+              some,
+              filter -> {
+                RowStore.Applied out = NOTHING;
+                for (Object[] key : store.pick(filter, List.of(), null)) {
+                  Item one = item.copy();
+                  one.filter = store.filter(key);
+                  out = plus(out, store.apply(changeOf(one, level), one.filter, null, null, false));
+                }
+                return out;
+              });
+        });
+  }
+
+  private RowStore.Change changeOf(Item item, Level level) {
+    RowPatch patch = new RowPatch(table, item.row);
+    stamp(patch, level.now());
+    RowStore.Change change = store.patch(patch, lists(item, patch));
+    if (version != null && !RowPatch.exempt(table, item.row)) {
+      change.bump(version);
+    }
+    return change;
+  }
+
+  /** Removes rows, and sees to those that refer to them. Needs a transaction for a limit. */
+  long removeMany(Some some) {
+    return errors.removing(
+        () ->
+            written(
+                    some,
+                    filter -> new RowStore.Applied(references.remove(filter, false), 0, List.of()))
+                .count());
+  }
+
+  /**
+   * Counts the versions of rows up, each of which has to have still the one its filter names.
+   *
+   * @param keys filters of one row each
+   * @param all refuses to change any when one is not found
+   */
+  RowStore.Applied touch(List<Map<String, Object>> keys, boolean all, Level level) {
+    if (all) {
+      long there = 0;
+      for (int from = 0; from < keys.size(); from += KEYS) {
+        there += store.count(Map.of("$or", keys.subList(from, Math.min(keys.size(), from + KEYS))));
+      }
+      requireAll(there, keys.size());
+    }
+    RowStore.Applied out = NOTHING;
+    for (int from = 0; from < keys.size(); from += KEYS) {
+      RowPatch patch = new RowPatch(table, Map.of());
+      stamp(patch, level.now());
+      RowStore.Change change = store.patch(patch, Map.of());
+      change.bump(version);
+      out =
+          plus(
+              out,
+              store.applyAll(
+                  change, Map.of("$or", keys.subList(from, Math.min(keys.size(), from + KEYS)))));
+    }
+    if (all) {
+      requireAll(out.count(), keys.size());
+    }
+    return out;
+  }
+
+  private static void requireAll(long found, int of) {
+    if (found < of) {
+      String message =
+          "touchMany: " + found + " of " + of + " rows matched — stale or missing rows";
+      throw RequestException.conflict(
+          "CAS_MISMATCH", List.of(RequestException.entry("$cas", message, null, null)));
+    }
+  }
+
+  /** How many keys one statement names. */
+  private static final int KEYS = 500;
+
+  /** How often other rows are picked when somebody else was faster with all of them. */
+  private static final int PICKS = 4;
+
+  private static final RowStore.Applied NOTHING = new RowStore.Applied(0, 0, List.of());
+
+  private static RowStore.Applied plus(RowStore.Applied one, RowStore.Applied other) {
+    return new RowStore.Applied(
+        one.count() + other.count(), one.modified() + other.modified(), List.of());
+  }
+
+  /** Writes all rows of a filter, or those of a limit. None written says that none matches. */
+  private RowStore.Applied written(Some some, Function<Map<String, Object>, RowStore.Applied> write) {
+    if (some.limit == null) {
+      return write.apply(some.filter);
+    }
+    for (int i = 0; i < PICKS; i++) {
+      List<List<Object>> keys =
+          store.pick(some.filter, some.order, some.limit).stream().map(Arrays::asList).toList();
+      RowStore.Applied out = NOTHING;
+      for (int from = 0; from < keys.size(); from += KEYS) {
+        Map<String, Object> picked =
+            References.any(
+                table.primaryKey(), keys.subList(from, Math.min(keys.size(), from + KEYS)));
+        out = plus(out, write.apply(Map.of("$and", List.of(some.filter, picked))));
+      }
+      if (keys.isEmpty() || out.count() > 0) {
+        return out;
+      }
+    }
+    throw RequestException.busy(
+        "SERIALIZATION_FAILURE", "Other writes were faster with all rows that were picked, retry");
   }
 
   /** Sets fields of rows that refer to others which are removed. */
@@ -775,8 +949,8 @@ final class RowWriter {
   }
 
   /** The filter for rows the client may see. */
-  private static Map<String, Object> within(Map<String, Object> filter, ReadRules reads) {
-    Map<String, Object> scope = reads.scope();
+  private Map<String, Object> within(Map<String, Object> filter, ReadRules reads) {
+    Map<String, Object> scope = table.gate().scope(reads);
     return scope == null || scope.isEmpty() ? filter : Map.of("$and", List.of(filter, scope));
   }
 

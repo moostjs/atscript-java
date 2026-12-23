@@ -429,7 +429,7 @@ final class MongoFilter {
       List<Part> related = new ArrayList<>();
       related.add(new Part(relation.filter(), ReadRules.ALL, null));
       related.add(new Part(operand, inside, null));
-      related.add(new Part(inside.scope(), ReadRules.ALL, null));
+      related.add(new Part(target.gate().scope(inside), ReadRules.ALL, null));
       Via via = relation.via();
       List<AtColumn> here = table.columns(relation.local());
       List<AtColumn> there = target.columns(relation.remote());

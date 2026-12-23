@@ -69,7 +69,7 @@ final class References {
   }
 
   /** The filter for the rows with any of the values. */
-  private static Map<String, Object> any(List<String> fields, List<List<Object>> values) {
+  static Map<String, Object> any(List<String> fields, List<List<Object>> values) {
     if (fields.size() == 1) {
       List<Object> of = new ArrayList<>();
       values.forEach(value -> of.add(value.get(0)));

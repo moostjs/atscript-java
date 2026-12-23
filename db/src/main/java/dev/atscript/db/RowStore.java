@@ -58,10 +58,16 @@ abstract class RowStore {
       Change change, Map<String, Object> filter, AtColumn version, Object expected,
       boolean returnKeys);
 
-  /** Changes all rows of a filter. Asked only where the application looks after foreign keys. */
-  void applyAll(Change change, Map<String, Object> filter) {
-    throw new UnsupportedOperationException("The database looks after foreign keys here");
-  }
+  /** Changes all rows of a filter. */
+  abstract Applied applyAll(Change change, Map<String, Object> filter);
+
+  /**
+   * The keys of the rows of a filter, as {@link #filter} takes them. Where the database can, nobody
+   * else may change the rows until the transaction ends.
+   *
+   * @param limit null for all
+   */
+  abstract List<Object[]> pick(Map<String, Object> filter, List<Sorting.Key> order, Long limit);
 
   /** Removes one row of a filter. */
   abstract long remove(Map<String, Object> filter);
