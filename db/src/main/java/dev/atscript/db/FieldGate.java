@@ -725,7 +725,7 @@ final class FieldGate {
   }
 
   /** Whether a path is that of a field that is never read back, or is inside one. */
-  private boolean writeOnly(String path) {
+  boolean writeOnly(String path) {
     if (secrets.isEmpty()) {
       return false;
     }

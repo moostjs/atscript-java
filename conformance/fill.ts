@@ -1,7 +1,10 @@
 /** The sample tables in a real database: created anew, with rows that sort, compare and round badly. */
+import { setTimeout } from 'node:timers/promises'
+
 import { Mysql2Driver } from '@atscript/db-mysql'
 import { PgDriver } from '@atscript/db-postgres'
 import { syncSchema } from '@atscript/db/sync'
+import type { Collection } from 'mongodb'
 
 import { Mongo, type TDriver } from './space.ts'
 import type { TLoadedModels } from '../packages/java/src/graph.ts'
@@ -127,6 +130,18 @@ const MAKE: Record<string, (i: number) => Record<string, unknown>> = {
   }),
   Memo: i => ({
     text: words(5), meaning: [pick([0, 1, -1, 0.5]), i / 60, 1], mood: maybe([i / 10, pick([1, 2]), -0.5]), topic: maybe([1, 0, i / 7]), about: maybe([i / 9, 1, 1]), stars: maybe(i % 5), replyTo: i === 0 ? undefined : maybe(1 + (i % Math.min(i, 6))),
+  }),
+  Paper: i => ({
+    id: i + 1, title: words(3), intro: maybe(words(12)), body: pick([null, undefined, words(40), words(90), '']), about: { note: maybe(words(30)), summary: words(8) },
+    parts: maybe(Array.from({ length: i % 3 }, () => ({ name: words(2), lines: Array.from({ length: i % 4 }, () => ({ word: words(1) })) }))), tags: maybe([words(1), words(2)]),
+    refNo: pick([12, 39, 0, 123456, 7]), code: maybe(pick([12345, 39999, 10000, 12000])), level: pick(['draft', 'final']), color: maybe(pick(['Red', 'RED', 'red', 'Blue'])), partOf: i === 0 ? undefined : maybe(1 + (i % Math.min(i, 6))),
+  }),
+  Card: i => ({ id: i + 1, title: words(3), note: maybe(words(6)), body: maybe(words(9)), color: maybe(pick(['Red', 'RED', 'red', 'Blue'])), stars: i % 5 }),
+  Board: i => ({ id: i + 1, title: words(3), note: maybe(words(6)), about: maybe({ text: maybe(words(4)) }), parts: maybe([{ name: words(2) }, { name: words(1) }]), stars: pick([12, 39, 3]) }),
+  Seal: i => ({ id: i + 1, title: words(3), secret: maybe(words(3)) }),
+  Idea: i => ({
+    id: i + 1, text: words(5), meaning: [pick([0, 1, -1, 0.5]), 1 + i / 60, 1], mood: maybe([i / 10, pick([1, 2]), -0.5]), topic: maybe([1, 0, i / 7]), level: pick(['draft', 'final']), stars: maybe(i % 5),
+    color: maybe(pick(['Red', 'RED', 'red', 'Blue'])), open: maybe(next() < 0.5), price: maybe(pick(['0', '12.50', '9'])), replyTo: i === 0 ? undefined : maybe(1 + (i % Math.min(i, 6))),
   }),
   Sale: i => ({
     region: pick(['n', 'N', 's', 'é']), channel: maybe(pick(['web', 'shop'])), currency: pick(['EUR', 'USD']),
@@ -368,6 +383,41 @@ async function clearMysql(driver: Mysql2Driver): Promise<void> {
   await driver.exec(`USE \`${name}\``)
 }
 
+/** Waits until a collection has so many search indexes. */
+async function indexes(collection: Collection, count: number, ready = (_: any) => true): Promise<any[]> {
+  for (;;) {
+    // (a server without Atlas Search refuses the question)
+    const all: any[] = await collection.listSearchIndexes().toArray().catch(() => [])
+    if (all.length === count && all.every(ready)) return all
+    await setTimeout(200)
+  }
+}
+
+async function dropIndexes(collection: Collection): Promise<void> {
+  for (const { name } of await collection.listSearchIndexes().toArray().catch(() => [])) await collection.dropSearchIndex(name)
+  await indexes(collection, 0)
+}
+
+/** (what is left to clean up of a dropped database may be done to the new one) */
+async function clearMongo({ db }: Mongo): Promise<void> {
+  for (const { name } of await db.listCollections({ type: 'collection' }).toArray()) await dropIndexes(db.collection(name))
+  await db.dropDatabase()
+}
+
+/** Atlas Search follows the writes by itself, some time later: an index made anew is ready when it has all rows. */
+async function searchable({ db }: Mongo, space: any, types: unknown[]): Promise<void> {
+  for (const type of types) {
+    const table = space.getTable(type)
+    const wanted = new Set([...table.dbAdapter.getMongoSearchIndexes().values()].filter(({ type }) => type !== 'text')).size
+    if (wanted === 0) continue
+    const collection = db.collection(table.tableName)
+    const all = await indexes(collection, wanted)
+    await dropIndexes(collection)
+    await collection.createSearchIndexes(all.map(({ name, type, latestDefinition: definition }) => ({ name, type, definition })))
+    await indexes(collection, wanted, index => index.status === 'READY' && index.queryable)
+  }
+}
+
 export async function fill(driver: TDriver, space: any, models: TLoadedModels): Promise<void> {
   const all = new Map([...models.values()].flatMap(types => [...types]))
   // (MongoDB cannot hold them all)
@@ -375,8 +425,8 @@ export async function fill(driver: TDriver, space: any, models: TLoadedModels): 
   const postgres = driver instanceof PgDriver
   if (postgres) await clear(driver)
   if (driver instanceof Mysql2Driver) await clearMysql(driver)
-  if (driver instanceof Mongo) await driver.db.dropDatabase()
-  await syncSchema(space, [...types.map(([, type]) => type), ...['TicketRow', 'AgentLoad'].map(name => all.get(name)!)])
+  if (driver instanceof Mongo) await clearMongo(driver)
+  await syncSchema(space, [...types.map(([, type]) => type), ...['TicketRow', 'AgentLoad'].flatMap(name => all.get(name) ?? [])])
   for (const [name, type] of types) {
     const rows = Array.from({ length: ROWS }, (_, i) => MAKE[name]!(i))
     if (!(driver instanceof Mysql2Driver || driver instanceof Mongo)) {
@@ -396,6 +446,7 @@ export async function fill(driver: TDriver, space: any, models: TLoadedModels): 
   }
   // (they find the nearest rows only nearly, and not the same ones each time)
   if (postgres) await driver.exec(`DO $$ DECLARE name text; BEGIN FOR name IN SELECT indexname FROM pg_indexes WHERE indexdef LIKE '%USING hnsw%' AND schemaname = 'public' LOOP EXECUTE format('DROP INDEX %I', name); END LOOP; END $$`)
+  if (driver instanceof Mongo) await searchable(driver, space, types.map(([, type]) => type))
   // (update-only: an insert leaves it out)
   if (all.has('Review') && driver instanceof Mongo) {
     await driver.db.collection('reviews').updateMany({ $expr: { $gt: [{ $mod: ['$id', 3] }, 0] } }, [{ $set: { projectId: { $add: [1, { $mod: ['$id', 9] }] } } }])

@@ -7,6 +7,7 @@ import dev.atscript.query.FilterVisitor;
 import dev.atscript.query.Filters;
 import dev.atscript.query.RegExpValue;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -14,11 +15,16 @@ import java.util.Set;
 import java.util.regex.Matcher;
 import org.bson.BsonRegularExpression;
 import org.bson.Document;
+import org.bson.types.ObjectId;
 
 /** Makes the conditions of requests into what MongoDB is asked. */
 final class MongoFilter {
-  /** Some rows of a table: those that meet all of these parts. */
-  record Where(List<Part> parts) implements Condition {
+  /**
+   * Some rows of a table: those that meet all of these parts.
+   *
+   * @param first the stage that finds them, where one has to come before all others, or null
+   */
+  record Where(Document first, List<Part> parts) implements Condition {
     @Override
     public Condition and(Condition other) {
       if (other == Condition.ALL) {
@@ -26,7 +32,7 @@ final class MongoFilter {
       }
       List<Part> all = new ArrayList<>(parts);
       all.addAll(((Where) other).parts);
-      return new Where(all);
+      return new Where(first == null ? ((Where) other).first : first, all);
     }
   }
 
@@ -79,6 +85,8 @@ final class MongoFilter {
       java.util.regex.Pattern.compile("(?s)/(.+)/([gimsuy]*)");
   private static final java.util.regex.Pattern SPECIAL =
       java.util.regex.Pattern.compile("[\\\\^$.|?*+()\\[\\]{}]");
+  private static final Set<String> COMPARISONS =
+      Set.of("$eq", "$ne", "$gt", "$gte", "$lt", "$lte", "$in", "$nin");
   private static final Set<String> RANGES = Set.of("$gt", "$gte", "$lt", "$lte");
 
   /** Numbers the look-ups of a request. */
@@ -88,11 +96,12 @@ final class MongoFilter {
 
   static Where where(Map<String, Object> filter, ReadRules rules) {
     return new Where(
+        null,
         filter == null || filter.isEmpty() ? List.of() : List.of(new Part(filter, rules, null)));
   }
 
   static Where made(Document condition) {
-    return new Where(List.of(new Part(null, null, condition)));
+    return new Where(null, List.of(new Part(null, null, condition)));
   }
 
   /** A condition on groups. */
@@ -126,7 +135,8 @@ final class MongoFilter {
   }
 
   static Plan plan(AtTable table, Condition where) {
-    List<Part> parts = where == Condition.ALL ? List.of() : ((Where) where).parts;
+    List<Part> parts = parts(where);
+    Document first = where instanceof Where some ? some.first : null;
     MongoFilter filter = new MongoFilter();
     if (parts.stream().noneMatch(part -> relational(part.filter))) {
       Set<String> texts = new LinkedHashSet<>();
@@ -138,10 +148,82 @@ final class MongoFilter {
                 : Filters.walkFilter(part.filter, filter.new Visitor(table, part.rules, texts)));
       }
       Document match = and(all);
-      return new Plan(match, null, collation(texts));
+      return first == null
+          ? new Plan(match, null, collation(texts))
+          : new Plan(
+              null,
+              match.isEmpty() ? List.of(first) : List.of(first, new Document("$match", match)),
+              collation(texts));
     }
     // (one collation would be that of the related tables too: here each comparison has its own)
-    return new Plan(null, filter.stages(table, parts, true), null);
+    List<Document> stages = filter.stages(table, parts, true);
+    if (first != null) {
+      stages.add(0, first);
+    }
+    return new Plan(null, stages, null);
+  }
+
+  private static List<Part> parts(Condition where) {
+    return where == Condition.ALL ? List.of() : ((Where) where).parts;
+  }
+
+  /**
+   * What {@code $vectorSearch} can tell of a condition by itself, so that it looks for the nearest
+   * among the rows that meet it: comparisons of {@code fields} with plain values. Null for nothing.
+   */
+  static Document before(AtTable table, Condition where, List<AtColumn> fields) {
+    List<Document> out = new ArrayList<>();
+    for (Part part : parts(where)) {
+      for (Map<String, Object> one : conjuncts(part.filter, new ArrayList<>())) {
+        one.forEach(
+            (path, asked) -> {
+              AtColumn column = table.columns().get(path);
+              // (it compares texts as they are)
+              if (column != null && fields.contains(column) && way(column) == null) {
+                Document compared = compared(column, asked);
+                if (compared != null) {
+                  out.add(new Document(column.name(), compared));
+                }
+              }
+            });
+      }
+    }
+    return out.isEmpty() ? null : and(out);
+  }
+
+  private static Document compared(AtColumn column, Object asked) {
+    Map<String, Object> ops =
+        asked instanceof Map<?, ?> ? Values.object(asked) : Map.of("$eq", asked == null ? "" : asked);
+    Document out = new Document();
+    for (Map.Entry<String, Object> op : ops.entrySet()) {
+      Object value = COMPARISONS.contains(op.getKey()) ? op.getValue() : null;
+      if (asked == null || value == null || value instanceof List<?> list && list.contains(null)) {
+        return null;
+      }
+      Object stored = operand(column, op.getKey(), value);
+      List<?> all = stored instanceof List<?> list ? list : List.of(stored);
+      if (all.isEmpty() || !all.stream().allMatch(MongoFilter::plain)) {
+        return null;
+      }
+      out.append(op.getKey(), stored);
+    }
+    return out.isEmpty() ? null : out;
+  }
+
+  private static boolean plain(Object value) {
+    return value instanceof String
+        || value instanceof Boolean
+        || value instanceof Integer
+        || value instanceof Long
+        || value instanceof Double n && Double.isFinite(n)
+        || value instanceof Date
+        || value instanceof ObjectId;
+  }
+
+  /** How the texts of a field are compared, or null for as they are. */
+  private static String way(AtColumn column) {
+    Object collate = column.type() == null ? null : column.type().meta("db.column.collate");
+    return collate == null || collate.equals("binary") ? null : collate.toString();
   }
 
   private static Document collation(Set<String> texts) {
@@ -374,14 +456,17 @@ final class MongoFilter {
           default -> {}
         }
       }
-      throw RequestException.badRequest(
-          field,
+      String problem =
           "\"" + op + "\" on the " + way + " field \"" + field + "\" cannot be combined with"
               + " relational predicates on MongoDB (a pipeline with $lookup stages cannot apply a"
               + " per-field collation) — only $eq / $ne / $in / $nin / $regex / $exists on a"
-              + " 'nocase' field are supported there",
+              + " 'nocase' field are supported there";
+      throw RequestException.of(
+          400,
+          "Bad Request",
+          problem,
           "REL_FILTER_NOT_SUPPORTED",
-          null);
+          List.of(RequestException.entry(field, problem, null, null)));
     }
 
     private Object exact(Object value) {

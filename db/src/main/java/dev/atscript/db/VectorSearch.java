@@ -10,7 +10,7 @@ import java.util.function.Supplier;
 /** Finds the rows of a table whose meaning is nearest to a text, by {@code @db.search.vector}. */
 final class VectorSearch {
   /** How far two lists of numbers are apart. */
-  private enum Metric {
+  enum Metric {
     COSINE("<=>"),
     EUCLIDEAN("<->"),
     /** (the database gives the negative one, so that less is nearer) */
@@ -49,15 +49,33 @@ final class VectorSearch {
     }
   }
 
-  /** An index over the numbers of a field; {@code least} is the score rows need, or null. */
-  private record Index(
-      String name, String description, AtColumn column, Metric metric, Double least) {}
+  /**
+   * An index over the numbers of a field.
+   *
+   * @param least the score rows need, or null
+   * @param key its name in MongoDB, or null
+   * @param filters the fields whose conditions MongoDB looks at in the index
+   */
+  record Index(
+      String name,
+      String description,
+      AtColumn column,
+      Metric metric,
+      Double least,
+      String key,
+      List<AtColumn> filters) {}
 
-  private record Near(Index index, String vector, Double most) implements Ranking {
+  /** The rows nearest to {@code vector}; {@code least} is the score they need, or null. */
+  record Near(Index index, double[] vector, Double least) implements Ranking {
     @Override
     public Sql select(String columns, Sql from) {
+      StringBuilder numbers = new StringBuilder("[");
+      for (double n : vector) {
+        numbers.append(numbers.length() > 1 ? "," : "").append(JsValues.number(n));
+      }
+      Double most = least == null ? null : index.metric.most(least);
       List<Object> params = new ArrayList<>();
-      params.add(vector);
+      params.add(numbers.append(']').toString());
       params.addAll(from.params());
       String text =
           " FROM (SELECT " + columns + "(" + Sql.quote(index.column.name()) + " "
@@ -72,8 +90,11 @@ final class VectorSearch {
 
     @Override
     public void tell(Map<String, Object> row, Object distance) {
-      double score =
-          distance instanceof Number n ? index.metric.score(n.doubleValue()) : Double.NaN;
+      score(row, distance instanceof Number n ? index.metric.score(n.doubleValue()) : Double.NaN);
+    }
+
+    /** Tells a client the score of its row. */
+    void score(Map<String, Object> row, double score) {
       row.put("$score", Double.isFinite(score) ? Numbers.number(score) : null);
     }
   }
@@ -91,7 +112,10 @@ final class VectorSearch {
               (String) index.get("description"),
               table.columns().get((String) index.get("path")),
               Metric.of((String) index.get("similarity")),
-              index.get("threshold") instanceof Number n ? n.doubleValue() : null));
+              index.get("threshold") instanceof Number n ? n.doubleValue() : null,
+              (String) index.get("key"),
+              ((List<?>) index.getOrDefault("filters", List.of()))
+                  .stream().map(path -> table.columns().get((String) path)).toList()));
     }
   }
 
@@ -190,12 +214,6 @@ final class VectorSearch {
     String name = (String) controls.get("$vector");
     double[] vector =
         embedding.of((String) controls.get("$search"), table, name.isEmpty() ? null : name);
-    least = least == null ? index.least : least;
-    StringBuilder text = new StringBuilder("[");
-    for (double n : vector) {
-      text.append(text.length() > 1 ? "," : "").append(JsValues.number(n));
-    }
-    return new Near(
-        index, text.append(']').toString(), least == null ? null : index.metric.most(least));
+    return new Near(index, vector, least == null ? index.least : least);
   }
 }

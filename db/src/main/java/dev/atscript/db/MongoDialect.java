@@ -41,12 +41,14 @@ final class MongoDialect extends Dialect {
 
   @Override
   boolean vectors() {
-    return false;
+    return true;
   }
 
   @Override
   SearchIndex searchIndex(Map<String, Object> raw, AtTable table) {
-    return new MongoSearchIndex(raw, table);
+    return raw.containsKey("atlas")
+        ? new AtlasSearchIndex(raw, table)
+        : new MongoSearchIndex(raw, table);
   }
 
   // ── SQL ───────────────────────────────────────────────────────────────────

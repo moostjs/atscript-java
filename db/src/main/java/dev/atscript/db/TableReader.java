@@ -204,13 +204,14 @@ public final class TableReader {
     source.gate.values(request.filter);
     Ranking near = table.vectors().of(controls, embedding.get());
     Condition where = source.where(request.filter, rules);
+    List<Key> order = source.sorting.orderBy(controls);
     return count
-        ? (Object) source.count(where, near)
+        ? (Object) source.count(where, near, limit)
         : loaded(
             columns,
             relations.plan(table, request.with, rules),
             listed(request, rules, actionRules),
-            keys -> source.near(columns.columns(), keys, where, near, limit, started(skip)));
+            keys -> source.near(columns.columns(), keys, where, near, order, limit, started(skip)));
   }
 
   /** (nothing left out is not worth telling the database) */
@@ -246,13 +247,14 @@ public final class TableReader {
       source.gate.values(request.filter);
       Ranking near = table.vectors().of(controls, embedding.get());
       Condition around = source.where(request.filter, rules);
+      List<Key> order = source.sorting.orderBy(controls);
       List<Map<String, Object>> data =
           loaded(
               columns,
               relations.plan(table, request.with, rules),
               listed(request, rules, actionRules),
-              keys -> source.near(columns.columns(), keys, around, near, limit, started(skip)));
-      return page(data, page, limit, skip, () -> source.count(around, near));
+              keys -> source.near(columns.columns(), keys, around, near, order, limit, started(skip)));
+      return page(data, page, limit, skip, () -> source.count(around, near, skip + limit));
     }
     source.gate.values(request.filter);
     List<Map<String, Object>> data =
@@ -321,8 +323,8 @@ public final class TableReader {
             columns,
             relations.plan(table, request.with, rules),
             listed(request, rules, actionRules),
-            keys -> source.near(columns.columns(), keys, where, near, limit, skip));
-    return paged ? page(data, page, limit, skip, () -> source.count(where, near)) : data;
+            keys -> source.near(columns.columns(), keys, where, near, List.of(), limit, skip));
+    return paged ? page(data, page, limit, skip, () -> source.count(where, near, Long.MAX_VALUE)) : data;
   }
 
   /** {@code GET /one/<id>}: the row a single value addresses. {@code id} is decoded. */

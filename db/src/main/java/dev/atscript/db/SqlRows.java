@@ -121,12 +121,12 @@ final class SqlRows extends RowSource {
 
   @Override
   Found near(
-      List<AtColumn> shown, List<AtColumn> keys, Condition where, Ranking near, long limit,
-      Long skip) {
+      List<AtColumn> shown, List<AtColumn> keys, Condition where, Ranking near, List<Key> order,
+      long limit, Long skip) {
     List<AtColumn> columns = with(shown, with(keys, near.ties()));
-    StringBuilder order = new StringBuilder(Ranking.ORDER);
-    near.ties().forEach(tie -> order.append(", ").append(Sql.quote(tie.name())).append(" ASC"));
-    Sql page = near.select(names(columns) + ", ", rowsOf((Sql) where)).then(order + " LIMIT ?");
+    StringBuilder nearest = new StringBuilder(Ranking.ORDER);
+    near.ties().forEach(tie -> nearest.append(", ").append(Sql.quote(tie.name())).append(" ASC"));
+    Sql page = near.select(names(columns) + ", ", rowsOf((Sql) where)).then(nearest + " LIMIT ?");
     List<Object> params = new ArrayList<>(page.params());
     params.add(limit);
     if (skip != null) {
@@ -141,7 +141,7 @@ final class SqlRows extends RowSource {
   }
 
   @Override
-  long count(Condition where, Ranking near) {
+  long count(Condition where, Ranking near, long reach) {
     Sql rows = near.select("", rowsOf((Sql) where));
     return database.count(new Sql("SELECT COUNT(*) AS cnt" + rows.text(), rows.params()));
   }

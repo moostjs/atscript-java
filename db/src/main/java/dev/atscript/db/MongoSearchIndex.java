@@ -1,5 +1,6 @@
 package dev.atscript.db;
 
+import dev.atscript.db.MongoFilter.Where;
 import dev.atscript.db.SearchTerm.Range;
 import java.util.ArrayList;
 import java.util.List;
@@ -13,21 +14,21 @@ final class MongoSearchIndex extends SearchIndex {
   static final String SCORE = "__atscript_score";
 
   private static final Pattern NO_WORD = Pattern.compile("[^\\p{L}\\p{N}]+");
-  private static final Document BY_ID = new Document("$sort", new Document("_id", 1));
+  static final Document BY_ID = new Document("$sort", new Document("_id", 1));
 
   /**
    * What a term finds.
    *
    * @param order the stages that put the best rows first
    */
-  record MongoMatch(Document condition, List<Document> order) implements Match {}
+  record MongoMatch(Where condition, List<Document> order) implements Match {}
 
   MongoSearchIndex(Map<String, Object> raw, AtTable table) {
     super(raw, table);
   }
 
   @Override
-  Match match(String term, boolean ranked) {
+  Match match(String term, boolean ranked, String fuzzy) {
     List<Document> any = new ArrayList<>();
     List<Document> same = new ArrayList<>();
     if (!texts.isEmpty()) {
@@ -53,9 +54,10 @@ final class MongoSearchIndex extends SearchIndex {
                       new Document("$lte", List.of("$" + field, to)))));
     }
     return new MongoMatch(
-        any.isEmpty()
-            ? new Document("_id", new Document("$in", List.of()))
-            : any.size() == 1 ? any.get(0) : new Document("$or", any),
+        MongoFilter.made(
+            any.isEmpty()
+                ? new Document("_id", new Document("$in", List.of()))
+                : any.size() == 1 ? any.get(0) : new Document("$or", any)),
         texts.isEmpty() || !ranked ? List.of(BY_ID) : best(same));
   }
 

@@ -370,7 +370,7 @@ public final class AtTable {
 
   /** The column holding {@code path} inside its value, or null. */
   AtColumn columnAround(String path) {
-    for (int dot = path.lastIndexOf('.'); dot > 0; dot = path.lastIndexOf('.', dot - 1)) {
+    for (int dot = path.indexOf('.'); dot > 0; dot = path.indexOf('.', dot + 1)) {
       AtColumn column = columns.get(path.substring(0, dot));
       if (column != null) {
         return column;

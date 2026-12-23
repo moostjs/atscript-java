@@ -24,6 +24,9 @@ public final class MongoDatabase implements Database {
       Pattern.compile("time zone identifier:\\s*\"([^\"]*)\"");
   private static final int BAD_VALUE = 2;
 
+  /** The server has no Atlas Search. */
+  private static final int NO_SEARCH = 31082;
+
   /** Another transaction changes the same document. */
   private static final int WRITE_CONFLICT = 112;
 
@@ -83,6 +86,10 @@ public final class MongoDatabase implements Database {
     }
     if (BAD_SELECT.contains(code)) {
       return RequestException.invalidQuery("$select", own(message));
+    }
+    if (code == NO_SEARCH) {
+      return RequestException.unavailable(
+          "$search", "This MongoDB server has no Atlas Search", "SEARCH_NOT_SUPPORTED");
     }
     if (code == UNKNOWN_ZONE) {
       Matcher zone = ZONE.matcher(message);

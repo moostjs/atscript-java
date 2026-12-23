@@ -160,6 +160,40 @@ export interface TSearchIndexLayout {
   default?: 1
   text: Array<{ path: string; weight?: number }>
   integers: Array<{ path: string; prefix?: TPrefix }>
+  /** `@db.mongo.search.*`: an index of Atlas Search. */
+  atlas?: TAtlasLayout
+}
+
+export interface TVectorLayout {
+  name: string
+  path: string
+  description: string
+  similarity?: string
+  threshold?: number
+  /** The name of the index in MongoDB. */
+  key?: string
+  /** `@db.search.filter`: MongoDB looks for the nearest among the rows that meet conditions on these. */
+  filters?: string[]
+}
+
+/** What a request asks Atlas Search for. */
+export interface TAtlasLayout {
+  /** The name of the index in the database. */
+  index: string
+  /** Finds rows by all their fields: none is listed in `text`. */
+  every?: 1
+  /** How many letters of a word may differ. */
+  fuzzy?: number
+  /** A row needs one of these. */
+  any: TAtlasClause[]
+}
+
+export interface TAtlasClause {
+  op: 'text' | 'autocomplete'
+  /** Fields as stored; `*` for all but those in lists of objects. */
+  paths: string[]
+  /** The lists of objects the fields are in, the outermost first. */
+  in?: string[]
 }
 
 export interface TTableLayout {
@@ -194,7 +228,7 @@ export interface TTableLayout {
   writes?: TWriteLayout
   search?: TSearchIndexLayout[]
   /** `@db.search.vector`: the first one serves a search that names none. */
-  vectors?: Array<{ name: string; path: string; description: string; similarity?: string; threshold?: number }>
+  vectors?: TVectorLayout[]
   /** `@db.index.geo`: the first one serves a search that names none. */
   geo?: Array<{ name: string; path: string }>
   /** `@db.column.searchable`: what a search looks through where there is no index for it. */
@@ -345,7 +379,7 @@ function layoutOf(
     relationOf(table, name, relation, { db, rel, space }, nodeOf)
   )
   const stored = new Set(columns.map(column => column.path))
-  const search = searchIndexes(table, db)
+  const search = searchIndexes(table, columns, db)
   const searchable = searchableFields(table, columns, db)
   const vectors = table.dbAdapter
     .getSearchIndexes()
@@ -354,7 +388,10 @@ function layoutOf(
       const { metadata } = table.flatMap.get(path)
       const { similarity } = metadata.get('db.search.vector')
       const threshold = metadata.get('db.search.vector.threshold')
-      return { name, path, description, ...(similarity ? { similarity } : {}), ...(threshold === undefined ? {} : { threshold }) }
+      return {
+        name, path, description, ...(similarity ? { similarity } : {}), ...(threshold === undefined ? {} : { threshold }),
+        ...(documents ? atlasVectors(table.dbAdapter.getMongoSearchIndex(name), columns) : {}),
+      }
     })
   const geo = [...table.indexes.values()]
     .filter(index => index.type === 'geo')
@@ -408,7 +445,7 @@ function dialectOf(table: any): TTableLayout['dialect'] {
   throw new Error(`"${table.tableName}" is in a database Java cannot read: ${table.dbAdapter.constructor.name}`)
 }
 
-function searchIndexes(table: any, db: any): TSearchIndexLayout[] {
+function searchIndexes(table: any, columns: TColumnLayout[], db: any): TSearchIndexLayout[] {
   const adapter = table.dbAdapter
   const dialect = dialectOf(table)
   const sqlite = dialect === 'sqlite'
@@ -418,9 +455,9 @@ function searchIndexes(table: any, db: any): TSearchIndexLayout[] {
   return adapter
     .getSearchIndexes()
     .filter((info: any) => info.type !== 'vector')
-    // (those of `@db.mongo.search.*` need Atlas Search, which Java does not ask yet)
-    .filter((info: any) => dialect !== 'mongodb' || known.has(info.name))
     .map((info: any) => {
+      const atlas = dialect === 'mongodb' ? adapter.getMongoSearchIndex(info.name) : undefined
+      if (atlas && atlas.type !== 'text') return atlasIndex(adapter, info, atlas, columns)
       const index = known.get(named ? info.name : info.aliases[0])
       const fields = index.fields.map((field: any, i: number) => ({ ...field, path: info.fields[i] }))
       const { text, integer } = db.splitFulltextFields({ fields })
@@ -435,6 +472,75 @@ function searchIndexes(table: any, db: any): TSearchIndexLayout[] {
         integers: integer.map((f: any) => ({ path: f.path, ...(f.prefix ? { prefix: prefix(f.prefix) } : {}) })),
       }
     })
+}
+
+/** An index of Atlas Search. It finds rows by each whole number of `@db.index.fulltext` too. */
+function atlasIndex(adapter: any, info: any, index: any, columns: TColumnLayout[]): TSearchIndexLayout {
+  const integers = adapter.getIntegerSearchMembers(index).map(({ name, prefix }: any) => ({
+    path: pathOf(columns, name), ...(prefix ? { prefix: [prefix.min, prefix.max] as TPrefix } : {}),
+  }))
+  const numbers = new Set(integers.map(({ path }: any) => path))
+  const edits = index.fuzzy?.maxEdits
+  return {
+    name: info.name,
+    ...(info.aliases?.length ? { key: info.aliases[0] } : {}),
+    description: info.description,
+    ...(info.isDefault ? { default: 1 } : {}),
+    text: (info.fields ?? []).filter((path: string) => !numbers.has(path)).map((path: string) => ({ path })),
+    integers,
+    atlas: {
+      index: index.key,
+      ...(info.fields ? {} : { every: 1 as const }),
+      ...(edits === 1 || edits === 2 ? { fuzzy: edits } : {}),
+      any: atlasClauses(index),
+    },
+  }
+}
+
+const pathOf = (columns: TColumnLayout[], name: string) => columns.find(({ column }) => column === name)!.path
+
+/** (as `buildSearchStage` of the MongoDB adapter: `*` leads into objects, but into no list of them) */
+function atlasClauses(index: any): TAtlasClause[] {
+  const whole: string[] = []
+  const lists = new Map<string, { in: string[]; words: string[]; starts: string[] }>()
+  const walk = (fields: Record<string, any> = {}, before: string, inside: string[]) => {
+    for (const [name, mapping] of Object.entries(fields)) {
+      const path = before + name
+      const all = [mapping].flat()
+      const list = all.find(({ type }) => type === 'embeddedDocuments')
+      const object = all.find(({ type }) => type === 'document')
+      if (list?.fields) walk(list.fields, `${path}.`, [...inside, path])
+      else if (object?.fields) walk(object.fields, `${path}.`, inside)
+      else {
+        const starts = all.some(({ type }) => type === 'autocomplete')
+        if (inside.length === 0) {
+          if (starts) whole.push(path)
+          continue
+        }
+        const key = inside.join('>')
+        const of = lists.get(key) ?? { in: inside, words: [], starts: [] }
+        lists.set(key, of)
+        if (all.some(({ type }) => type === 'string')) of.words.push(path)
+        if (starts) of.starts.push(path)
+      }
+    }
+  }
+  walk(index.definition.mappings?.fields, '', [])
+  const out: TAtlasClause[] = []
+  if (index.strategy !== 'autocomplete') {
+    out.push({ op: 'text', paths: ['*'] })
+    for (const { in: at, words } of lists.values()) if (words.length > 0) out.push({ op: 'text', paths: words, in: at })
+  }
+  if (index.strategy !== 'text') {
+    for (const path of whole) out.push({ op: 'autocomplete', paths: [path] })
+    for (const { in: at, starts } of lists.values()) for (const path of starts) out.push({ op: 'autocomplete', paths: [path], in: at })
+  }
+  return out
+}
+
+function atlasVectors({ key, definition }: any, columns: TColumnLayout[]): Pick<TVectorLayout, 'key' | 'filters'> {
+  const filters = definition.fields.filter(({ type }: any) => type === 'filter').map(({ path }: any) => pathOf(columns, path))
+  return { key, ...(filters.length > 0 ? { filters } : {}) }
 }
 
 /** (made by schema sync: only what a search has to know of it) */

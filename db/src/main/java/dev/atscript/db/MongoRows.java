@@ -8,9 +8,11 @@ import com.mongodb.client.model.CollationStrength;
 import com.mongodb.client.model.CountOptions;
 import dev.atscript.db.GeoSearch.Near;
 import dev.atscript.db.MongoFilter.Plan;
+import dev.atscript.db.MongoFilter.Where;
 import dev.atscript.db.MongoOrder.By;
 import dev.atscript.db.MongoSearchIndex.MongoMatch;
 import dev.atscript.db.Sorting.Key;
+import dev.atscript.db.TextSearch.Excerpt;
 import dev.atscript.db.TextSearch.Search;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -25,6 +27,12 @@ import org.bson.Document;
 final class MongoRows extends RowSource {
   private static final String NUMBER = "__atscript_rn";
   private static final String DISTANCE = "__atscript_distance";
+  private static final String SCORE = MongoSearchIndex.SCORE;
+  private static final String MARKED = "__atscript_marked";
+  private static final String TEXT = "__atscript_text";
+
+  /** How many rows {@code $vectorSearch} looks at, at most. */
+  private static final int MOST_NEAR = 10_000;
 
   /** A field of the documents, with those inside of it by the names they are stored by. */
   private static final class Field {
@@ -84,7 +92,7 @@ final class MongoRows extends RowSource {
   Condition found(Search search, Condition where) {
     return search.match() == null
         ? where
-        : MongoFilter.made(((MongoMatch) search.match()).condition()).and(where);
+        : ((MongoMatch) search.match()).condition().and(where);
   }
 
   @Override
@@ -145,7 +153,7 @@ final class MongoRows extends RowSource {
           }
           List<Document> stages = new ArrayList<>(plan.stages());
           stages.add(new Document("$count", "count"));
-          Document count = pipeline(stages).first();
+          Document count = pipeline(stages).collation(collation(plan)).first();
           return count == null ? 0L : ((Number) count.get("count")).longValue();
         });
   }
@@ -209,18 +217,46 @@ final class MongoRows extends RowSource {
   @Override
   Found find(List<AtColumn> shown, List<AtColumn> keys, Page page, Long limit, Long skip) {
     Condition where = found(page.search(), page.where());
-    if (!page.best()) {
+    Excerpt excerpt = page.excerpt();
+    if (!page.best() && excerpt == null) {
       return find(shown, keys, where, page.order(), limit, skip);
     }
     List<AtColumn> columns = with(shown, keys);
     Plan plan = MongoFilter.plan(table, where);
     List<Document> stages = stages(plan);
-    stages.addAll(((MongoMatch) page.search().match()).order());
-    return found(shown, columns, run(plan, page(stages, columns, limit, skip)));
+    stages.addAll(
+        page.best()
+            ? ((MongoMatch) page.search().match()).order()
+            : MongoOrder.stages(by(page.order())));
+    if (excerpt == null) {
+      return found(shown, columns, run(plan, page(stages, columns, limit, skip)));
+    }
+    stages.set(0, AtlasSearchIndex.marking(stages.get(0), excerpt.column()));
+    Document more =
+        new Document(MARKED, new Document("$meta", "searchHighlights"))
+            .append(TEXT, "$" + excerpt.column().name());
+    List<Document> documents = run(plan, page(stages, columns, limit, skip, more));
+    Found found = found(shown, columns, documents);
+    for (int i = 0; i < documents.size(); i++) {
+      Document document = documents.get(i);
+      found
+          .rows()
+          .get(i)
+          .put(
+              "$snippet",
+              AtlasSearchIndex.excerpt(document.get(MARKED), document.get(TEXT), excerpt.size()));
+    }
+    return found;
   }
 
   private List<Document> page(
       List<Document> stages, List<AtColumn> columns, Long limit, Long skip) {
+    return page(stages, columns, limit, skip, null);
+  }
+
+  /** {@code more} is computed for the rows of the page only; may be null. */
+  private List<Document> page(
+      List<Document> stages, List<AtColumn> columns, Long limit, Long skip, Document more) {
     if (skip != null && skip > 0) {
       stages.add(new Document("$skip", skip));
     }
@@ -228,7 +264,13 @@ final class MongoRows extends RowSource {
       stages.add(new Document("$limit", limit));
     }
     Document fields = projection(columns);
+    if (more != null) {
+      stages.add(new Document("$addFields", more));
+    }
     if (fields != null) {
+      if (more != null) {
+        more.keySet().forEach(name -> fields.append(name, 1));
+      }
       stages.add(new Document("$project", fields));
     }
     return stages;
@@ -278,6 +320,51 @@ final class MongoRows extends RowSource {
     return found(shown, columns, run(plan, stages));
   }
 
+  /** The rows nearest in meaning, with their scores. */
+  private Plan nearest(Condition where, VectorSearch.Near near, long reach) {
+    if (reach > MOST_NEAR) {
+      throw RequestException.invalidQuery(
+          "$limit", "Vector search on MongoDB reaches the nearest " + MOST_NEAR + " rows only");
+    }
+    List<Double> vector = new ArrayList<>(near.vector().length);
+    for (double n : near.vector()) {
+      vector.add(n);
+    }
+    Document search =
+        new Document("index", near.index().key())
+            .append("path", near.index().column().name())
+            .append("queryVector", vector)
+            .append("numCandidates", Math.min(Math.max(reach * 10, 100), MOST_NEAR))
+            .append("limit", reach);
+    Document before = MongoFilter.before(table, where, near.index().filters());
+    if (before != null) {
+      search.append("filter", before);
+    }
+    Plan plan =
+        MongoFilter.plan(
+            table, new Where(new Document("$vectorSearch", search), List.of()).and(where));
+    List<Document> stages = stages(plan);
+    stages.add(
+        1,
+        new Document(
+            "$addFields",
+            new Document(SCORE, new Document("$meta", "vectorSearchScore"))));
+    if (near.least() != null) {
+      stages.add(
+          2, new Document("$match", new Document(SCORE, new Document("$gte", near.least()))));
+    }
+    return new Plan(null, stages, plan.collation());
+  }
+
+  /** The nearest rows of {@code where}. */
+  private Plan around(Condition where, Ranking near, long reach) {
+    if (near instanceof VectorSearch.Near meaning) {
+      return nearest(where, meaning, reach);
+    }
+    Plan plan = MongoFilter.plan(table, where);
+    return new Plan(null, around(plan, (Near) near), plan.collation());
+  }
+
   /** The rows by their distance: this has to be the first stage. */
   private List<Document> around(Plan plan, Near near) {
     List<Document> after = stages(plan);
@@ -306,9 +393,9 @@ final class MongoRows extends RowSource {
   }
 
   @Override
-  long count(Condition where, Ranking near) {
-    Plan plan = MongoFilter.plan(table, where);
-    List<Document> stages = around(plan, (Near) near);
+  long count(Condition where, Ranking near, long reach) {
+    Plan plan = around(where, near, reach);
+    List<Document> stages = stages(plan);
     stages.add(new Document("$count", "count"));
     List<Document> count = run(plan, stages);
     return count.isEmpty() ? 0 : ((Number) count.get(0).get("count")).longValue();
@@ -316,18 +403,27 @@ final class MongoRows extends RowSource {
 
   @Override
   Found near(
-      List<AtColumn> shown, List<AtColumn> keys, Condition where, Ranking near, long limit,
-      Long skip) {
+      List<AtColumn> shown, List<AtColumn> keys, Condition where, Ranking near, List<Key> order,
+      long limit, Long skip) {
     List<AtColumn> columns = with(shown, keys);
-    Plan plan = MongoFilter.plan(table, where);
-    List<Document> stages = page(around(plan, (Near) near), columns, limit, skip);
+    VectorSearch.Near meaning = near instanceof VectorSearch.Near one ? one : null;
+    long reach = (skip == null ? 0 : skip) + limit;
+    Plan plan = around(where, near, reach);
+    List<Document> stages = stages(plan);
+    stages.addAll(MongoOrder.stages(by(order)));
+    page(stages, columns, limit, skip);
     if (stages.get(stages.size() - 1).get("$project") instanceof Document fields) {
-      fields.append(DISTANCE, 1);
+      fields.append(meaning == null ? DISTANCE : SCORE, 1);
     }
     List<Document> documents = run(plan, stages);
     Found found = found(shown, columns, documents);
     for (int i = 0; i < documents.size(); i++) {
-      near.tell(found.rows().get(i), MongoValues.read(null, documents.get(i).get(DISTANCE)));
+      Map<String, Object> row = found.rows().get(i);
+      if (meaning == null) {
+        near.tell(row, MongoValues.read(null, documents.get(i).get(DISTANCE)));
+      } else {
+        meaning.score(row, ((Number) documents.get(i).get(SCORE)).doubleValue());
+      }
     }
     return found;
   }

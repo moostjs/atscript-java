@@ -116,7 +116,8 @@ abstract class RowSource {
 
   abstract long count(Condition where);
 
-  abstract long count(Condition where, Ranking near);
+  /** The number of rows {@link #near} gives; {@code reach} is how many it could at most. */
+  abstract long count(Condition where, Ranking near, long reach);
 
   /** The rows with the columns of {@code shown}. {@code keys} are read too, to join other rows by. */
   abstract Found find(
@@ -127,10 +128,14 @@ abstract class RowSource {
   abstract Found find(
       List<AtColumn> shown, List<AtColumn> keys, Page page, Long limit, Long skip);
 
-  /** The nearest rows, each told how near it is. */
+  /**
+   * The nearest rows, each told how near it is.
+   *
+   * @param order another one for these rows; SQL databases always give the nearest first
+   */
   abstract Found near(
-      List<AtColumn> shown, List<AtColumn> keys, Condition where, Ranking near, long limit,
-      Long skip);
+      List<AtColumn> shown, List<AtColumn> keys, Condition where, Ranking near, List<Key> order,
+      long limit, Long skip);
 
   /** As {@link #find}, with the limits for each group of rows that share the values of {@code by}. */
   abstract Found findOfEach(

@@ -6,7 +6,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
-import java.util.stream.Stream;
 
 /** A full-text index, with the whole numbers it finds rows by beside their text. */
 abstract class SearchIndex {
@@ -40,6 +39,9 @@ abstract class SearchIndex {
 
   final List<AtColumn> texts = new ArrayList<>();
 
+  /** All it finds rows by: also fields in lists of objects, which are no columns. */
+  final List<String> paths = new ArrayList<>();
+
   /** What a hit in each of {@link #texts} counts. */
   final List<Double> weights = new ArrayList<>();
 
@@ -56,14 +58,19 @@ abstract class SearchIndex {
     byDefault = raw.containsKey("default");
     for (Object entry : (List<?>) raw.get("text")) {
       Map<?, ?> member = (Map<?, ?>) entry;
-      texts.add(table.columns().get((String) member.get("path")));
-      weights.add(member.get("weight") instanceof java.lang.Number w ? w.doubleValue() : 1.0);
+      String path = (String) member.get("path");
+      paths.add(path);
+      AtColumn column = table.columns().get(path);
+      if (column != null) {
+        texts.add(column);
+        weights.add(member.get("weight") instanceof java.lang.Number w ? w.doubleValue() : 1.0);
+      }
     }
     for (Object entry : (List<?>) raw.get("integers")) {
       Map<?, ?> member = (Map<?, ?>) entry;
-      numbers.add(
-          new Member(
-              table.columns().get((String) member.get("path")), bounds(member.get("prefix"))));
+      String path = (String) member.get("path");
+      paths.add(path);
+      numbers.add(new Member(table.columns().get(path), bounds(member.get("prefix"))));
     }
     keyOrder =
         table.primaryKey().stream()
@@ -83,16 +90,26 @@ abstract class SearchIndex {
 
   /** Whether the request may read every field the index finds rows by. */
   final boolean visible(AtTable table, ReadRules rules) {
-    return Stream.concat(texts.stream(), numbers.stream().map(Member::column))
-        .allMatch(column -> !column.writeOnly() && table.visible(column.path(), rules));
+    return paths.stream()
+        .allMatch(path -> !table.gate().writeOnly(path) && table.visible(path, rules));
   }
 
-  final boolean hasText(AtColumn column) {
+  /** Whether there can be an excerpt of a field. */
+  boolean hasText(AtColumn column) {
     return texts.contains(column);
   }
 
-  /** What the term finds; {@code ranked}: whether how well it is met tells which rows are best. */
-  abstract Match match(String term, boolean ranked);
+  final boolean hasNumbers() {
+    return !numbers.isEmpty();
+  }
+
+  /**
+   * What the term finds.
+   *
+   * @param ranked whether how well it is met tells which rows are best
+   * @param fuzzy how many letters may differ, as the request says; null where it says nothing
+   */
+  abstract Match match(String term, boolean ranked, String fuzzy);
 
   /** Whether the database marks what is found in a text; the next three are for that. */
   boolean excerpts() {

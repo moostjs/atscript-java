@@ -47,7 +47,7 @@ final class SqliteSearchIndex extends SearchIndex {
   }
 
   @Override
-  Match match(String term, boolean ranked) {
+  Match match(String term, boolean ranked, String fuzzy) {
     List<Sql> same = numbers(term);
     if (texts.isEmpty()) {
       Sql condition = any(same);

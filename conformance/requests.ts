@@ -118,6 +118,23 @@ export function searchRequests(layout: TTableLayout): string[] {
   for (const more of ['$snippet=', '$snippet=:5', '$snippet', `$snippet=${text}&$count`, `$snippet=${text}&$limit=0`, `$snippet=${text}&$select=-${text}`, `$snippet=${text}&$sort=${last}`, `$snippet=${text}&$select=${text}`, `$snippet=${text}&$rank=false`, `$snippet=${text}&$actions=true`, `$snippet=${text}&${first}=json`, `$snippet=${text}&$select=${paths.map(p => `-${p}`).join(',')}`]) {
     for (const term of ['dry', ' ']) ask('query', term, undefined, `&${more}`)
   }
+  for (const { name } of (layout.search ?? []).filter(({ atlas }) => atlas)) {
+    for (const term of ['dty', 'cuogh', 'fevr nihgt', 'co', 'feve', '12', '39', '1', 'coughs']) {
+      for (const more of ['', '&$fuzzy=0', '&$fuzzy=1', '&$fuzzy=2', '&$fuzzy=3', '&$fuzzy=x', '&$fuzzy=', '&$fuzzy=1.5']) ask('query', term, name, more)
+      ask('query', term, name, '&$count&$fuzzy=2')
+      ask('pages', term, name, `&$size=3&$page=2&$fuzzy=1&${last}!=null`)
+      ask('query', term, name, `&$groupBy=${last}&$select=${last},count(*):n&$sort=${last}&$fuzzy=1`)
+    }
+    for (const path of paths) for (const size of [1, 3, 64]) ask('pages', 'dry cough', name, `&$snippet=${path}:${size}&${first}>5&$size=4`)
+  }
+  for (const { name } of layout.search ?? []) {
+    if (paths.includes('color')) {
+      for (const condition of ['color=red', 'color!=red', 'color>blue', 'color{red,BLUE}', 'color~=/^r/', '!(color=RED)&$count', 'color=red&$sort=color', '$sort=-color']) {
+        ask('query', 'dry cough', name, `&${condition}`)
+        ask('pages', 'dry cough', name, `&${condition}&$size=4&$page=2`)
+      }
+    }
+  }
   for (const { name } of layout.relations ?? []) {
     ask('query', 'dry', undefined, `&$with=${name}`)
     ask('pages', 'dry', undefined, `&$with=${name}&$snippet=${text}&$select=${text}`)
@@ -149,7 +166,20 @@ export function vectorRequests(layout: TTableLayout): string[] {
     for (const more of controls) out.push(`query?$search=dry&$vector=${name}&${more}`, `pages?$search=dry&$vector=${name}&${more}`)
     for (const more of ['$limit=2', '$limit=0', '$limit=x', '$limit=2&$skip=1', '$skip=0', '$skip=3', '$count', '$count&$limit=0', '$count&$limit=2', '$count&$threshold=0.9', '$count&$threshold=x', '$count&$select=nope']) out.push(`query?$search=dry&$vector=${name}&${more}`)
     for (const more of ['$page=2&$size=1', '$size=2', '$size=3', '$page=0', '$page=x', '$size=99999999999999999999']) out.push(`pages?$search=dry&$vector=${name}&${more}`)
+    if (layout.dialect === 'mongodb') for (const more of ['', '&$limit=5', '&$limit=5&$skip=3', `&$select=${first}`]) out.push(`query?$search=dry&$vector=${name}&$threshold=0&$sort=-${first}${more}`, `pages?$search=dry&$vector=${name}&$threshold=0&$sort=text&$size=4&$page=2`)
     out.push(`query?$vector=${name}`, `query?$vector=${name}&$search=`, `query?$vector=${name}&$search=%20`, `query?$vector=${name}&$search=12`, `query?$vector=${name}&$threshold=x`, `query?$vector=${name}&$search=&$snippet=text`, `one/1?$vector=${name}`)
+  }
+  // (MongoDB: conditions on these are part of the search)
+  for (const { name, filters } of layout.vectors.filter(({ filters }) => filters)) {
+    for (const path of filters!) {
+      const values = { level: ['draft', 'x'], stars: ['3', '0'], color: ['red', 'Blue'], open: ['true', 'false'], price: ['9', "'12.5'"] }[path]!
+      const conditions = ['=', '!=', '>', '>=', '<', '<='].map(op => `${path}${op}${values[0]}`)
+      conditions.push(`${path}{${values}}`, `${path}!{${values}}`, `${path}=null`, `${path}!=null`, `${path}~=/^r/i`, `!(${path}=${values[0]})`, `${path}=${values[0]}^${path}=${values[1]}`, `${path}=${values[0]}&${last}!=null`, `${path}!=${values[0]}&${path}!=${values[1]}`)
+      for (const condition of conditions) {
+        for (const more of ['', '&$limit=5', '&$count', '&$threshold=0', '&$threshold=0&$limit=5']) out.push(`query?$search=dry&$vector=${name}&${condition}${more}`)
+        out.push(`pages?$search=dry&$vector=${name}&${condition}&$threshold=0&$size=4&$page=2`)
+      }
+    }
   }
   out.push('query?$vector&$search=x', 'query?$search=x&$threshold=x', 'query?$search=x&$vector=1', 'query?$search=x&$vector=a&$vector=b', 'pages?$vector&$count')
   return [...new Set(out)]

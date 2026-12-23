@@ -57,6 +57,22 @@ record Snippet(String field, int size) {
         : List.of();
   }
 
+  /** A hit, marked. */
+  static String hit(String text) {
+    return START + text + END;
+  }
+
+  /** The excerpt of a marked part of a text; {@code before}, {@code after}: whether there is more. */
+  static List<Map<String, Object>> of(String marked, int size, boolean before, boolean after) {
+    if (marked.indexOf(START) < 0) {
+      return List.of();
+    }
+    String cut = clip(marked, size);
+    return ofClipped(
+        (before && cut.charAt(0) != CUT ? CUT + cut : cut)
+            + (after && cut.charAt(cut.length() - 1) != CUT ? CUT : ""));
+  }
+
   /** The same of a text the database has cut to the size. */
   static List<Map<String, Object>> ofClipped(Object marked) {
     if (!(marked instanceof String text) || text.indexOf(START) < 0) {

@@ -21,6 +21,7 @@ final class TextSearch {
    * The excerpt of a field, made by the database from the rows it returns.
    *
    * @param as the column it comes in
+   * @param query the term as an SQL database reads it, or null
    */
   record Excerpt(SearchIndex index, AtColumn column, AtColumn as, Sql query, int size) {}
 
@@ -166,7 +167,10 @@ final class TextSearch {
     return new Search(
         filter,
         index,
-        index.match(term, !Boolean.FALSE.equals(controls.get("$rank"))),
+        index.match(
+            term,
+            !Boolean.FALSE.equals(controls.get("$rank")),
+            (String) controls.get("$fuzzy")),
         false,
         SearchTerm.blank(term));
   }
@@ -241,6 +245,7 @@ final class TextSearch {
           "Field \"" + asked.field() + "\" is not a text field of search index \""
               + search.index.name + "\"");
     }
-    return new Excerpt(search.index, column, excerpt, ((SearchIndex.SqlMatch) search.match).query(), asked.size());
+    Sql query = search.match instanceof SearchIndex.SqlMatch match ? match.query() : null;
+    return new Excerpt(search.index, column, excerpt, query, asked.size());
   }
 }
