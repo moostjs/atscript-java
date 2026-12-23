@@ -1,10 +1,12 @@
 package dev.atscript.arbac;
 
+import dev.atscript.AtModel;
 import dev.atscript.AtNode;
 import dev.atscript.db.ActionRules;
 import dev.atscript.db.AtTable;
 import dev.atscript.db.ReadRules;
 import dev.atscript.db.RequestException;
+import dev.atscript.db.Rows;
 import dev.atscript.db.WriteRules;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -110,6 +112,15 @@ public final class Permissions<A> {
   /** What the request may write by an action, refusing it if nothing allows that. */
   public WriteRules writes(GovernedTable table, String action) {
     return new GrantedWrites(table.table(), require(table, action), this);
+  }
+
+  /**
+   * Rows as an endpoint of the application may work with them on behalf of the request: those the grant
+   * reaches, and what is written has to be in it too, with what it refers to. Which fields are
+   * written is up to the application, and so are the values of {@link Grant#set()}.
+   */
+  public <T extends AtModel> Rows<T> rows(Rows<T> all, Grant grant) {
+    return all.within(grant.filter(), new GrantedWrites(all.table(), grant, this, true));
   }
 
   /** Which actions the request may run. */

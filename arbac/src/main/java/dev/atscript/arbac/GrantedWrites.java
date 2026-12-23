@@ -23,7 +23,15 @@ final class GrantedWrites implements WriteRules {
   private final Permissions<?> permissions;
   private final ReadRules reads;
 
+  /** Whether the application says what is written: the grant is about which rows only. */
+  private final boolean own;
+
   GrantedWrites(AtTable view, Grant grant, Permissions<?> permissions) {
+    this(view, grant, permissions, false);
+  }
+
+  GrantedWrites(AtTable view, Grant grant, Permissions<?> permissions, boolean own) {
+    this.own = own;
     this.view = view;
     this.table = view.entry() == null ? view : view.entry();
     this.grant = grant;
@@ -50,6 +58,9 @@ final class GrantedWrites implements WriteRules {
             "ARBAC_NESTED_WRITE_NOT_ALLOWED",
             Map.of("relation", relation));
       }
+    }
+    if (own) {
+      return row;
     }
     boolean patch = action == WriteAction.UPDATE;
     Map<String, Object> out = row;

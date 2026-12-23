@@ -1,6 +1,8 @@
 package dev.atscript.arbac.spring;
 
+import dev.atscript.AtModel;
 import dev.atscript.arbac.Subject;
+import dev.atscript.arbac.UserTable;
 
 /**
  * Says who the current request is from. Without a bean of it that is the user of Spring Security: by
@@ -9,13 +11,8 @@ import dev.atscript.arbac.Subject;
  *
  * <pre>{@code
  * @Bean
- * CurrentSubject<Staff> currentSubject(Rows<Staff> staff) {
- *   return () -> {
- *     Authentication user = SecurityContextHolder.getContext().getAuthentication();
- *     return staff.first(Map.of("email", user.getName()))
- *         .map(one -> new Subject<>(one.id().toString(), one.roles(), () -> one))
- *         .orElse(null);
- *   };
+ * CurrentSubject<Staff> currentSubject(Database database) {
+ *   return CurrentSubject.in(new UserTable<>(Staff.TYPE, database));
  * }
  * }</pre>
  *
@@ -27,4 +24,13 @@ import dev.atscript.arbac.Subject;
 public interface CurrentSubject<A> {
   /** Null when nobody is signed in: the request is answered with 401. */
   Subject<A> get();
+
+  /** The user in a table with the name that Spring Security knows them by. */
+  static <T extends AtModel> CurrentSubject<T> in(UserTable<T> users) {
+    CurrentSubject<?> signedIn = new SecuritySubject();
+    return () -> {
+      Subject<?> user = signedIn.get();
+      return user == null ? null : users.find(user.id());
+    };
+  }
 }

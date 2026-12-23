@@ -16,7 +16,9 @@ dependencies {
 tasks.test {
   inputs.files(
       "../conformance/golden/arbac.json", "../conformance/golden/sqlite/arbac.json",
-      "../conformance/golden/sqlite/tables.db", "../conformance/golden/sqlite/graph.json")
+      "../conformance/golden/sqlite/tables.db", "../conformance/golden/sqlite/graph.json",
+      "../conformance/golden/users/answers.json", "../conformance/golden/users/graph.json",
+      "../conformance/golden/users/users.db")
   // Another recording of conformance/arbac-tables.ts: -Parbac.cases=/path
   providers.gradleProperty("arbac.cases").orNull?.let {
     inputs.file(it)

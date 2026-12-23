@@ -4,16 +4,23 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import dev.atscript.arbac.Arbac;
 import dev.atscript.arbac.Subject;
+import dev.atscript.arbac.UserTable;
+import dev.atscript.db.Database;
 import dev.atscript.db.ReadRules;
 import dev.atscript.spring.AtListController;
 import dev.atscript.spring.AtscriptAutoConfiguration;
 import java.util.List;
+import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
+import org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration;
+import org.springframework.boot.jdbc.autoconfigure.DataSourceTransactionManagerAutoConfiguration;
 import org.springframework.boot.test.context.FilteredClassLoader;
 import org.springframework.boot.test.context.runner.WebApplicationContextRunner;
 import org.springframework.boot.webmvc.autoconfigure.WebMvcAutoConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.authentication.TestingAuthenticationToken;
 import org.springframework.security.core.Authentication;
@@ -104,5 +111,38 @@ class ArbacAutoConfigurationTest {
               assertThat(subject.roles()).containsExactly("clerk");
               assertThat(subject.attributes().get()).isSameAs(user);
             });
+  }
+
+  /** (the rest of it is in UserTableTest) */
+  @Test
+  void theUserMayBeInATable() {
+    app.withBean(Arbac.class, () -> new Arbac<Served.Any>(List.of()))
+        .withConfiguration(
+            AutoConfigurations.of(
+                DataSourceAutoConfiguration.class,
+                DataSourceTransactionManagerAutoConfiguration.class))
+        .withBean(DataSource.class, Served::copy)
+        .withUserConfiguration(Clients.class)
+        .run(
+            context -> {
+              assertThat(context).hasNotFailed();
+              CurrentSubject<?> current = context.getBean(CurrentSubject.class);
+              assertThat(current.get()).isNull();
+              SecurityContextHolder.getContext()
+                  .setAuthentication(new TestingAuthenticationToken("2", "x", "ROLE_admin"));
+              Subject<?> subject = current.get();
+              assertThat(subject.id()).isEqualTo("2");
+              // (this model says nothing of roles, and those of the token do not count)
+              assertThat(subject.roles()).isEmpty();
+              assertThat(((Served.Any) subject.attributes().get()).toMap()).containsEntry("id", 2L);
+            });
+  }
+
+  @Configuration(proxyBeanMethods = false)
+  static class Clients {
+    @Bean
+    CurrentSubject<Served.Any> current(Database database) {
+      return CurrentSubject.in(new UserTable<>(Served.type("views.as#Agent"), database));
+    }
   }
 }

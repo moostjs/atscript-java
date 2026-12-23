@@ -1,11 +1,13 @@
 package dev.atscript.arbac.spring;
 
+import dev.atscript.AtModel;
 import dev.atscript.arbac.Arbac;
 import dev.atscript.arbac.GovernedTable;
 import dev.atscript.arbac.Grant;
 import dev.atscript.arbac.Permissions;
 import dev.atscript.arbac.Subject;
 import dev.atscript.db.RequestException;
+import dev.atscript.db.Rows;
 import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -17,7 +19,7 @@ import org.springframework.web.context.request.RequestContextHolder;
  *
  * <pre>{@code
  * Grant grant = access.require("reports", "export");
- * List<Order> rows = orders.find(grant.filter() == null ? Map.of() : grant.filter());
+ * List<Order> rows = access.rows(orders, grant).find(Map.of("status", "open"));
  * }</pre>
  *
  * <p>An endpoint that is governed gets the grant for itself as a parameter of type {@link Grant}.
@@ -70,6 +72,23 @@ public final class CurrentAccess<A> {
       throw Permissions.refused(new GovernedTable.Name(resource, action));
     }
     return grant;
+  }
+
+  /**
+   * Rows as an endpoint may work with them on behalf of the request: those the grant reaches, and what
+   * is written has to be in it too, or it is refused.
+   *
+   * <pre>{@code
+   * @PostMapping("/actions/archive")
+   * void archive(Grant grant) {
+   *   access.rows(orders, grant).updateMany(Map.of("status", "done"), Map.of("archived", true));
+   * }
+   * }</pre>
+   *
+   * <p>Which fields are written is up to the endpoint, and so are the values of {@link Grant#set()}.
+   */
+  public <T extends AtModel> Rows<T> rows(Rows<T> all, Grant grant) {
+    return permissions().rows(all, grant);
   }
 
   /** (the user is looked up once for a request, whatever it is about) */
