@@ -4,8 +4,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import dev.atscript.AtJson;
+import dev.atscript.db.Database;
+import dev.atscript.db.ReadRules;
+import dev.atscript.db.WriteAction;
+import dev.atscript.pilot.models.Customer;
 import dev.atscript.pilot.models.CustomerNote;
 import dev.atscript.spring.AtListController;
+import dev.atscript.spring.AtTableController;
 import java.nio.charset.StandardCharsets;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -25,7 +30,7 @@ import org.springframework.web.bind.annotation.RestController;
 /** The OpenAPI document springdoc makes of the app. (It asks nothing of the database.) */
 @SpringBootTest
 @AutoConfigureMockMvc
-@Import(OpenApiTest.ListOfNotesController.class)
+@Import({OpenApiTest.ListOfNotesController.class, OpenApiTest.GuardedController.class})
 class OpenApiTest {
   private static final String COMPONENTS = "#/components/schemas/";
 
@@ -34,6 +39,25 @@ class OpenApiTest {
   static class ListOfNotesController extends AtListController<CustomerNote> {
     ListOfNotesController() {
       super(CustomerNote.TYPE, List.of());
+    }
+  }
+
+  /** What it allows depends on the user, and there is none while the document is made. */
+  @RestController
+  @RequestMapping("/api/guarded")
+  static class GuardedController extends AtTableController<Customer> {
+    GuardedController(Database database) {
+      super(Customer.TYPE, database);
+    }
+
+    @Override
+    protected ReadRules rules() {
+      throw new IllegalStateException("Nobody is signed in");
+    }
+
+    @Override
+    protected Set<WriteAction> writable() {
+      throw new IllegalStateException("Nobody is signed in");
     }
   }
 
@@ -108,6 +132,13 @@ class OpenApiTest {
     assertThat(parameters("/api/customers/query")).contains("$select", "$with", "$groupBy", "$search");
     assertThat(parameters("/api/visits/query")).contains("$select").doesNotContain("$search");
     assertThat(parameters("/api/customers/one")).contains("id", "$select");
+  }
+
+  /** The document is one for all: it tells what there is, not what one user may do. */
+  @Test
+  void asksForNoUser() {
+    assertEquals(ref("Customer.Row"), answer("/api/guarded/one", "get", "200"));
+    assertThat(object(at("paths", "/api/guarded"))).containsKeys("post", "put", "patch", "delete");
   }
 
   @Test

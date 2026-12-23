@@ -61,6 +61,11 @@ public abstract class AtTableController<T extends AtModel> extends AtReadOnlyTab
 
   @Override
   protected Set<WriteAction> writable() {
+    return writes();
+  }
+
+  @Override
+  final Set<WriteAction> writes() {
     return EnumSet.allOf(WriteAction.class);
   }
 

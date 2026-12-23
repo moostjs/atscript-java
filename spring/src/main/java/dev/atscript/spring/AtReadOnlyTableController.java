@@ -257,13 +257,21 @@ public abstract class AtReadOnlyTableController<T extends AtModel> {
     return Set.of();
   }
 
-  /** What {@code /meta} would tell a client that may see and do everything. */
+  /** What there are endpoints for, whoever asks. */
+  Set<WriteAction> writes() {
+    return Set.of();
+  }
+
+  /**
+   * What {@code /meta} would tell a client that may see and do everything. (Nothing is asked that may
+   * depend on who is signed in.)
+   */
   Map<String, Object> facts() {
     return TableMeta.of(
         reader.table(),
         null,
         ReadRules.ALL,
-        writable(),
+        writes(),
         reader.actions().meta("", ReadRules.ALL, ActionRules.ALL),
         this::pathOf,
         embedding() != null);
