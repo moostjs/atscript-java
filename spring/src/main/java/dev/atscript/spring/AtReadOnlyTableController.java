@@ -12,6 +12,7 @@ import dev.atscript.db.ReadRules;
 import dev.atscript.db.TableActions;
 import dev.atscript.db.TableMeta;
 import dev.atscript.db.TableReader;
+import dev.atscript.db.Translation;
 import dev.atscript.db.WriteAction;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -62,6 +63,7 @@ public abstract class AtReadOnlyTableController<T extends AtModel> {
 
   private final Map<String, Served> forms = new ConcurrentHashMap<>();
   private TablePaths paths;
+  private Translating translating = new Translating(null);
   private Embedding embedding;
 
   /** Marks the method that describes a table. */
@@ -129,6 +131,16 @@ public abstract class AtReadOnlyTableController<T extends AtModel> {
     this.paths = paths;
   }
 
+  @Autowired(required = false)
+  void translate(Translating translating) {
+    this.translating = translating;
+  }
+
+  /** A text for the client, in its language. */
+  String told(String text) {
+    return translating.text(text);
+  }
+
   private String pathOf(String type) {
     return paths == null ? null : paths.of(type);
   }
@@ -159,13 +171,21 @@ public abstract class AtReadOnlyTableController<T extends AtModel> {
     String path = uri.substring(0, uri.length() - "/meta".length());
     ReadRules rules = rules();
     ActionRules actionRules = actionRules();
+    Translation translation = translating.current();
     return served(
         rules == ReadRules.ALL
                 && actionRules == ActionRules.ALL
                 && !varies(request)
                 && !reader.actions().offersOthers()
-            ? metas.computeIfAbsent(path, at -> describe(at, true, rules, actionRules))
-            : describe(path, !varies(request), rules, actionRules));
+            ? metas.computeIfAbsent(
+                key(path, translation),
+                key -> describe(path, true, rules, actionRules, translation))
+            : describe(path, !varies(request), rules, actionRules, translation));
+  }
+
+  /** What an answer is kept by: there is one for each language. */
+  static String key(String name, Translation translation) {
+    return translation == null ? name : name + "\n" + translation.language();
   }
 
   /** Whether the path the table is served at has variables. */
@@ -178,7 +198,11 @@ public abstract class AtReadOnlyTableController<T extends AtModel> {
   @GetMapping("/meta/form/{name}")
   public ResponseEntity<byte[]> form(@PathVariable("name") String name) {
     Object type = reader.actions().form(name, actionRules(), this::pathOf);
-    return served(forms.computeIfAbsent(name, key -> Served.of(json(type))));
+    Translation translation = translating.current();
+    return served(
+        forms.computeIfAbsent(
+            key(name, translation),
+            key -> Served.of(json(translation == null ? type : translation.form(type)))));
   }
 
   /** What a row can have now, asked by its id. */
@@ -201,7 +225,7 @@ public abstract class AtReadOnlyTableController<T extends AtModel> {
   public ResponseEntity<byte[]> runOffered(
       @PathVariable("name") String name, HttpServletRequest request, HttpServletResponse response)
       throws Exception {
-    EndpointRunner runner = new EndpointRunner(request, response);
+    EndpointRunner runner = new EndpointRunner(request, response, translating);
     Map<String, Object> out =
         reader.actions().runOffered(name, ActionSupport.body(request), rules(), runner);
     return out == null
@@ -235,17 +259,21 @@ public abstract class AtReadOnlyTableController<T extends AtModel> {
 
   /** {@code fixed}: whether others can refer to the table by its path. */
   private Served describe(
-      String path, boolean fixed, ReadRules rules, ActionRules actionRules) {
-    return Served.of(
-        json(
-            TableMeta.of(
-                reader.table(),
-                fixed ? path : null,
-                rules,
-                writable(),
-                reader.actions().meta(path, rules, actionRules),
-                this::pathOf,
-                embedding() != null)));
+      String path,
+      boolean fixed,
+      ReadRules rules,
+      ActionRules actionRules,
+      Translation translation) {
+    Map<String, Object> meta =
+        TableMeta.of(
+            reader.table(),
+            fixed ? path : null,
+            rules,
+            writable(),
+            reader.actions().meta(path, rules, actionRules),
+            this::pathOf,
+            embedding() != null);
+    return Served.of(json(translation == null ? meta : translation.meta(meta)));
   }
 
   @GetMapping("/query")

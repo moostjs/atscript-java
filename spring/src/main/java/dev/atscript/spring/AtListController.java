@@ -2,6 +2,7 @@ package dev.atscript.spring;
 
 import static dev.atscript.spring.AtReadOnlyTableController.answer;
 import static dev.atscript.spring.AtReadOnlyTableController.json;
+import static dev.atscript.spring.AtReadOnlyTableController.key;
 import static dev.atscript.spring.AtReadOnlyTableController.served;
 import static dev.atscript.spring.AtReadOnlyTableController.varies;
 
@@ -9,6 +10,7 @@ import dev.atscript.AtModel;
 import dev.atscript.AtType;
 import dev.atscript.db.ListReader;
 import dev.atscript.db.ReadRules;
+import dev.atscript.db.Translation;
 import dev.atscript.spring.AtReadOnlyTableController.Meta;
 import dev.atscript.spring.AtReadOnlyTableController.Served;
 import jakarta.servlet.http.HttpServletRequest;
@@ -45,6 +47,7 @@ public abstract class AtListController<T extends AtModel> {
   private final Map<String, Served> metas = new ConcurrentHashMap<>();
 
   private TablePaths paths;
+  private Translating translating = new Translating(null);
 
   protected AtListController(AtType<T> type, List<T> rows) {
     this.reader = new ListReader(type.node(), rows);
@@ -58,6 +61,11 @@ public abstract class AtListController<T extends AtModel> {
   @Autowired(required = false)
   void locate(TablePaths paths) {
     this.paths = paths;
+  }
+
+  @Autowired(required = false)
+  void translate(Translating translating) {
+    this.translating = translating;
   }
 
   /** The id of the model of a list, or null for a bean that serves none. */
@@ -74,14 +82,18 @@ public abstract class AtListController<T extends AtModel> {
     String uri = request.getRequestURI();
     String path = uri.substring(0, uri.length() - "/meta".length());
     ReadRules rules = rules();
+    Translation translation = translating.current();
     return served(
         rules == ReadRules.ALL && !varies(request)
-            ? metas.computeIfAbsent(path, at -> describe(at, rules))
-            : describe(varies(request) ? null : path, rules));
+            ? metas.computeIfAbsent(
+                key(path, translation), key -> describe(path, rules, translation))
+            : describe(varies(request) ? null : path, rules, translation));
   }
 
-  private Served describe(String path, ReadRules rules) {
-    return Served.of(json(reader.meta(path, rules, type -> paths == null ? null : paths.of(type))));
+  private Served describe(String path, ReadRules rules, Translation translation) {
+    Map<String, Object> meta =
+        reader.meta(path, rules, type -> paths == null ? null : paths.of(type));
+    return Served.of(json(translation == null ? meta : translation.meta(meta)));
   }
 
   @GetMapping("/query")

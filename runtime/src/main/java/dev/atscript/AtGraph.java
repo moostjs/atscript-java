@@ -1,5 +1,6 @@
 package dev.atscript;
 
+import dev.atscript.internal.UserTexts;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
@@ -128,6 +129,7 @@ public final class AtGraph {
               files.get(name.substring(0, mark)).get(name.substring(mark + 1)).served =
                   (String) type;
             });
+    UserTexts.add(object(graph.getOrDefault("texts", Map.of())));
     return new AtGraph(Collections.unmodifiableMap(files), nodes);
   }
 

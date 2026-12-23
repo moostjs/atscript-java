@@ -1,5 +1,6 @@
 package dev.atscript.spring;
 
+import dev.atscript.Translator;
 import dev.atscript.db.Database;
 import dev.atscript.db.FieldCipher;
 import dev.atscript.db.JdbcDatabase;
@@ -38,6 +39,11 @@ public class AtscriptAutoConfiguration {
   @Bean
   AtscriptJacksonModule atscriptJacksonModule() {
     return new AtscriptJacksonModule();
+  }
+
+  @Bean
+  Translating atscriptTranslating(ObjectProvider<Translator> translator) {
+    return new Translating(translator.getIfAvailable());
   }
 
   @Bean

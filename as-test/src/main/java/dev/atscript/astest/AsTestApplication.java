@@ -1,6 +1,11 @@
 package dev.atscript.astest;
 
+import dev.atscript.AtJson;
+import dev.atscript.Translator;
 import dev.atscript.db.FieldCipher;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
@@ -11,6 +16,15 @@ import org.springframework.context.annotation.Bean;
 public class AsTestApplication {
   public static void main(String[] args) {
     SpringApplication.run(AsTestApplication.class, args);
+  }
+
+  @Bean
+  @SuppressWarnings("unchecked")
+  Translator translator() throws IOException {
+    try (InputStream in = getClass().getResourceAsStream("/german.json")) {
+      String json = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+      return Translator.of("en", Map.of("de", (Map<String, String>) AtJson.parse(json)));
+    }
   }
 
   /** (the keys of {@code TEST_ENCRYPTION} there) */

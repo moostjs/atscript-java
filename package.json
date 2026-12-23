@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "corpus": "node conformance/export.ts && node conformance/normalize.ts && node conformance/query.ts && node conformance/db.ts && node conformance/search.ts && node conformance/lists.ts && node conformance/writes.ts && node conformance/actions.ts",
+    "corpus": "node conformance/export.ts && node conformance/normalize.ts && node conformance/query.ts && node conformance/db.ts && node conformance/search.ts && node conformance/lists.ts && node conformance/i18n.ts && node conformance/writes.ts && node conformance/actions.ts",
     "typecheck": "tsc -p tsconfig.json"
   },
   "devDependencies": {

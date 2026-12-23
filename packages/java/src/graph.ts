@@ -16,6 +16,7 @@ import { tsPlugin } from '@atscript/typescript'
 import { isAnnotatedType, type TAtscriptAnnotatedType } from '@atscript/typescript/utils'
 
 import { servedTypes, tableLayouts, type TDbRuntime, type TTableLayout } from './tables.ts'
+import { userTexts, type TUserTexts } from './texts.ts'
 
 export const GRAPH_VERSION = 1
 
@@ -58,6 +59,8 @@ export interface TGraph {
   tables?: Record<string, TTableLayout>
   /** The other object types as clients get them, each as JSON; only with a database. */
   served?: Record<string, string>
+  /** What of the metadata of all these is to be translated; only with a database. */
+  texts?: TUserTexts
 }
 
 export interface TLoadOptions {
@@ -257,7 +260,15 @@ export function dumpGraph(models: TLoadedModels, runtime?: TDbRuntime): TGraph {
       defs[index].cut = cut
     }
   }
-  return { $graph: GRAPH_VERSION, files, nodes, defs, ...(tables ? { tables, served: servedTypes(models, runtime!) } : {}) }
+  if (!tables) {
+    return { $graph: GRAPH_VERSION, files, nodes, defs }
+  }
+  const served = servedTypes(models, runtime!)
+  const texts = userTexts([
+    ...Object.values(tables).map(table => table.served),
+    ...Object.values(served).map(type => JSON.parse(type)),
+  ])
+  return { $graph: GRAPH_VERSION, files, nodes, defs, tables, served, texts }
 }
 
 /** The type an annotation value refers to: the type itself, or the getter generated for one. */

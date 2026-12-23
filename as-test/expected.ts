@@ -33,7 +33,6 @@ export const EXPECTED: Expected[] = [
     why: 'the rows of a client\'s query, for an endpoint of the application (`resolveQuery`)',
     tests: ['159.*', '160.8', '181.11', '181.17'],
   },
-  { kind: 'missing', why: 'texts in the language of the client', tests: ['170.1', '170.4', '170.5', '170.6', '170.7', '170.8', '170.9', '170.10', '170.11'] },
   {
     kind: 'missing',
     why: 'rules for the controls of a request: refuse some, switch off totals of totals, change a limit',

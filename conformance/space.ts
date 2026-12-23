@@ -1,4 +1,5 @@
 /** The models of a directory as the TypeScript server has them: tables of a PostgreSQL adapter. */
+import type { TAtscriptPlugin } from '@atscript/core'
 import * as db from '@atscript/db'
 import dbPlugin from '@atscript/db/plugin'
 import * as rel from '@atscript/db/rel'
@@ -25,8 +26,8 @@ export interface TOpened {
 }
 
 /** `driver`: a `PgDriver`, or one that records the statements. */
-export async function openTables(rootDir: string, driver: unknown, exclude?: string[]): Promise<TOpened> {
-  const models = await loadModels({ rootDir, exclude, plugins: [dbPlugin(), MongoPlugin(), PostgresPlugin()] })
+export async function openTables(rootDir: string, driver: unknown, exclude?: string[], plugins: TAtscriptPlugin[] = []): Promise<TOpened> {
+  const models = await loadModels({ rootDir, exclude, plugins: [dbPlugin(), MongoPlugin(), PostgresPlugin(), ...plugins] })
   const space = new db.DbSpace(() => new PostgresAdapter(driver as never), {
     encryption: { defaultKeyId: 'k', keys: { k: KEY } },
   } as never) as any

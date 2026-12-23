@@ -1,5 +1,6 @@
 package dev.atscript;
 
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -64,13 +65,18 @@ public final class Messages {
     FORMAT_CODES.put(text, code);
   }
 
+  /** The default templates of the built-in codes. */
+  public static Map<String, String> templates() {
+    return Collections.unmodifiableMap(TEMPLATES);
+  }
+
   /** The default template of a built-in code, or null. */
   public static String template(String code) {
     return TEMPLATES.get(code);
   }
 
   /** The code of a primitive's own format message ({@code string.email}), or null. */
-  static String formatCode(String message) {
+  public static String formatCode(String message) {
     return message == null ? null : FORMAT_CODES.get(message);
   }
 

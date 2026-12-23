@@ -25,12 +25,15 @@ final class EndpointRunner implements Runner {
 
   private final HttpServletRequest request;
   private final HttpServletResponse response;
+  private final Translating translating;
   private InnerResponse last;
   private Exception error;
 
-  EndpointRunner(HttpServletRequest request, HttpServletResponse response) {
+  EndpointRunner(
+      HttpServletRequest request, HttpServletResponse response, Translating translating) {
     this.request = request;
     this.response = response;
+    this.translating = translating;
   }
 
   @Override
@@ -113,6 +116,8 @@ final class EndpointRunner implements Runner {
     if (last.getContentType() != null) {
       out.contentType(MediaType.parseMediaType(last.getContentType()));
     }
-    return out.body(last.body());
+    Map<String, Object> body = object(last.body());
+    Map<String, Object> told = translating.error(body, request);
+    return out.body(told == body ? last.body() : AtReadOnlyTableController.json(told));
   }
 }

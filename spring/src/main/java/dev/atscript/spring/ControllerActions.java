@@ -78,15 +78,15 @@ final class ControllerActions {
   private static final Pattern VARIABLE =
       Pattern.compile("\\{(\\w+):(?:[^{}]|\\{[^{}]*\\})*\\}");
 
-  private final Object controller;
+  private final AtReadOnlyTableController<?> controller;
   private final Map<String, Function<ActionRow, String>> refusals = new HashMap<>();
   private final Set<String> refused = new HashSet<>();
 
-  private ControllerActions(Object controller) {
+  private ControllerActions(AtReadOnlyTableController<?> controller) {
     this.controller = controller;
   }
 
-  static List<TableAction> of(Object controller) {
+  static List<TableAction> of(AtReadOnlyTableController<?> controller) {
     return new ControllerActions(controller).read(ClassUtils.getUserClass(controller));
   }
 
@@ -154,7 +154,7 @@ final class ControllerActions {
         method,
         "a refusal takes an ActionRow and returns a String");
     ReflectionUtils.makeAccessible(method);
-    return row -> (String) ReflectionUtils.invokeMethod(method, controller, row);
+    return row -> controller.told((String) ReflectionUtils.invokeMethod(method, controller, row));
   }
 
   private TableAction action(Method method, AtAction from) {

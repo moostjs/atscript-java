@@ -104,5 +104,8 @@ final class PlainControllers {
 ${lines.join('\n')}}
 `
 )
+// The German texts of its translator
+const { I18N_DE } = await import(path.join(root, 'i18n.ts'))
+writeFileSync(path.join(out, 'resources/german.json'), JSON.stringify(I18N_DE))
 console.log(`${classes.size} tables, ${byHand.size} controllers by hand\nno models: ${refused.join('\n  ') || '-'}\nno controllers: ${missing.join(', ') || '-'}`)
 process.exit(0)
