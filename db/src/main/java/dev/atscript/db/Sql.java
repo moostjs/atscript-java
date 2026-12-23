@@ -4,7 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /** A statement with {@code ?} for each parameter. */
-public record Sql(String text, List<Object> params) {
+public record Sql(String text, List<Object> params) implements Condition {
   /** A parameter that is an SQL array. (A list is a JSON value.) */
   public record Array(List<Object> values) {}
 
@@ -27,6 +27,11 @@ public record Sql(String text, List<Object> params) {
   /** Both conditions, or the one there is. */
   Sql and(Sql other) {
     return other == ALWAYS ? this : this == ALWAYS ? other : join(List.of(this, other), " AND ", "", "");
+  }
+
+  @Override
+  public Condition and(Condition other) {
+    return other == ALWAYS ? this : and((Sql) other);
   }
 
   /** The statement with more text after it. */

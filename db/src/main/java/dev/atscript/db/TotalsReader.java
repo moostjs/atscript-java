@@ -1,7 +1,6 @@
 package dev.atscript.db;
 
 import dev.atscript.db.FieldGate.At;
-import dev.atscript.db.FilterSql.Operand;
 import dev.atscript.db.TextSearch.Search;
 import dev.atscript.db.TotalsLevel.Source;
 import dev.atscript.internal.JsValues;
@@ -202,30 +201,24 @@ final class TotalsReader {
             table.columns(table.primaryKey()).stream().map(AtColumn::name).toList());
     values(level);
     level.buckets.values().forEach(bucket -> source.checkZone(bucket.zone()));
-    TotalsSql sql =
-        new TotalsSql(
-            table.dialect(),
-            level,
-            new Sql(table.quoted(), List.of()),
-            search.within(source.where(search.filter(), rules)),
-            where -> FilterSql.condition(table, where));
+    Condition where = source.found(search, source.where(search.filter(), rules));
     if (!nested) {
-      return answer(sql, level, count, level.arithmetic());
+      return answer(where, level, null, count, level.arithmetic());
     }
-    return outer(controls, outer, level, sql.rows(), count);
+    return outer(controls, outer, where, level, count);
   }
 
   /** The totals of the rows another level gives. */
   private List<Map<String, Object>> outer(
       Map<String, Object> controls,
       Map<String, Object> resolved,
+      Condition where,
       TotalsLevel inner,
-      Sql rows,
       boolean count) {
-    conditions(controls, where -> {});
+    conditions(controls, filter -> {});
     page(controls);
     checkConditions("$having", controls.get("$having"));
-    conditions(controls, where -> check(where, inner));
+    conditions(controls, filter -> check(filter, inner));
     for (Object raw : list(resolved.get("buckets"))) {
       String field = (String) Values.object(raw).get("field");
       AtColumn held = inner.result(field).held();
@@ -251,40 +244,18 @@ final class TotalsReader {
             inner.groupBy.stream().map(key -> inner.result(key).column().name()).toList());
     values(level);
     level.buckets.values().forEach(bucket -> source.checkZone(bucket.zone()));
-    TotalsSql sql =
-        new TotalsSql(
-            table.dialect(),
-            level,
-            new Sql("(" + rows.text() + ") AS \"__as_inner\"", rows.params()),
-            Sql.ALWAYS,
-            where ->
-                FilterSql.condition(
-                    table.dialect(),
-                    where,
-                    name -> {
-                      AtColumn column = inner.result(name).column();
-                      return new Operand(column, Sql.quote(column.name()));
-                    }));
-    return answer(sql, level, count, inner.arithmetic() || level.arithmetic());
+    return answer(where, inner, level, count, inner.arithmetic() || level.arithmetic());
   }
 
   private List<Map<String, Object>> answer(
-      TotalsSql sql, TotalsLevel level, boolean count, boolean arithmetic) {
+      Condition where, TotalsLevel level, TotalsLevel outer, boolean count, boolean arithmetic) {
     try {
-      return answer(sql, level, count);
+      return source.totals(where, level, outer, count);
     } catch (RequestException e) {
       throw arithmetic && RequestException.OUT_OF_RANGE.equals(e.getMessage())
           ? refused("Arithmetic overflow")
           : e;
     }
-  }
-
-  private List<Map<String, Object>> answer(TotalsSql sql, TotalsLevel level, boolean count) {
-    if (count) {
-      Sql groups = sql.count();
-      return List.of(Map.of("count", groups == null ? 1L : source.number(groups)));
-    }
-    return source.read(level.columns(), sql.rows());
   }
 
   private String nulls(String name, String asked) {

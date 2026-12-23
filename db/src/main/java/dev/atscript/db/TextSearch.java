@@ -35,12 +35,7 @@ final class TextSearch {
    */
   record Search(
       Map<String, Object> filter, SearchIndex index, SearchIndex.Match match, boolean ignored,
-      boolean blank) {
-    /** The rows of {@code where} the index finds. */
-    Sql within(Sql where) {
-      return match == null ? where : where.and(match.condition());
-    }
-  }
+      boolean blank) {}
 
   private static final Pattern SPECIAL = Pattern.compile("[.*+?^${}()|\\[\\]\\\\/]");
 

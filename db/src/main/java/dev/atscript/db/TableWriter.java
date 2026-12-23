@@ -45,7 +45,7 @@ public final class TableWriter {
   }
 
   TableWriter(AtTable read, Database database, Clock clock, Supplier<String> uuids) {
-    this.view = read.entry() == null ? null : new RowSource(read, database);
+    this.view = read.entry() == null ? null : RowSource.of(read, database);
     AtTable table = view == null ? read : read.entry();
     String problem = RowWriter.problem(table, database);
     if (problem != null) {
@@ -304,7 +304,7 @@ public final class TableWriter {
   private long removeSeen(Map<String, Object> key, ReadRules reads) {
     List<AtColumn> id = view.table.columns(table.primaryKey());
     List<Map<String, Object>> seen =
-        view.find(id, List.of(), view.where(key, reads), "", 1L, null).rows();
+        view.find(id, List.of(), view.where(key, reads), List.of(), 1L, null).rows();
     if (seen.isEmpty()) {
       return 0;
     }

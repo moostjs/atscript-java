@@ -156,7 +156,7 @@ final class RowIds {
    * condition could make the database read many rows; null for no limit.
    */
   List<Map<String, Object>> find(
-      List<Map<String, Object>> ids, Sql within, List<AtColumn> columns, Long most) {
+      List<Map<String, Object>> ids, Condition within, List<AtColumn> columns, Long most) {
     Map<String, Map<String, Object>> distinct = new LinkedHashMap<>();
     Set<List<String>> shapes = new LinkedHashSet<>();
     List<String> texts = new ArrayList<>(ids.size());
@@ -177,9 +177,9 @@ final class RowIds {
           wanted.subList(from, Math.min(from + MAX_AT_ONCE, wanted.size()));
       Map<String, Object> filter = any(part, shapes);
       source.gate.values(filter);
-      Sql where = FilterSql.where(table, filter).and(within);
+      Condition where = source.where(filter, ReadRules.ALL, null).and(within);
       for (Map<String, Object> row :
-          source.find(all, List.of(), where, "", most, null).rows()) {
+          source.find(all, List.of(), where, List.of(), most, null).rows()) {
         for (List<String> shape : shapes) {
           found.putIfAbsent(text(key(row, shape)), row);
         }

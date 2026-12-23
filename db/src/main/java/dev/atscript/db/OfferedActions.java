@@ -176,7 +176,7 @@ final class OfferedActions {
     if (asked.isEmpty()) {
       return;
     }
-    Sql within = of.source.within(access.reads().scope());
+    Condition within = of.source.within(access.reads().scope());
     List<Map<String, Object>> shown = of.ids.find(asked, within, listed.columns(), null);
     List<Map<String, Object>> there = new ArrayList<>();
     List<RowActions.Listed> into = new ArrayList<>();
@@ -303,7 +303,7 @@ final class OfferedActions {
       (id.keySet().equals(Set.copyOf(paths)) ? rows : named).add(id);
     }
     if (!named.isEmpty()) {
-      rows.addAll(view.ids.find(named, Sql.ALWAYS, view.table.columns(paths), null));
+      rows.addAll(view.ids.find(named, Condition.ALL, view.table.columns(paths), null));
     }
     Set<String> out = new HashSet<>();
     for (Map<String, Object> row : rows) {

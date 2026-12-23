@@ -1,6 +1,6 @@
 package dev.atscript.db;
 
-import dev.atscript.db.RowSource.Rows;
+import dev.atscript.db.SqlRows.Rows;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;

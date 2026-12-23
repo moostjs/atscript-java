@@ -19,7 +19,7 @@ abstract class SearchIndex {
    * @param best the rows with the best ones first
    * @param query the term as the database reads it, or null for an index without text
    */
-  record Match(Sql condition, RowSource.Rows best, Sql query) {}
+  record Match(Sql condition, SqlRows.Rows best, Sql query) {}
 
   final String name;
 
@@ -141,7 +141,7 @@ abstract class SearchIndex {
   }
 
   /** The rows of {@code found}, those with the number of the term first. */
-  final RowSource.Rows ordered(Sql joined, Sql found, List<Sql> same, Sql rank) {
+  final SqlRows.Rows ordered(Sql joined, Sql found, List<Sql> same, Sql rank) {
     List<Sql> order = new ArrayList<>();
     if (rank != null) {
       if (!same.isEmpty()) {
@@ -152,7 +152,7 @@ abstract class SearchIndex {
     if (!keyOrder.isEmpty()) {
       order.add(new Sql(keyOrder, List.of()));
     }
-    return new RowSource.Rows(
+    return new SqlRows.Rows(
         joined, found, order.isEmpty() ? Sql.NOTHING : Sql.join(order, ", ", " ORDER BY ", ""));
   }
 }

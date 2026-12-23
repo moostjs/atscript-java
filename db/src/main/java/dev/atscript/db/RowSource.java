@@ -1,6 +1,8 @@
 package dev.atscript.db;
 
+import dev.atscript.db.Sorting.Key;
 import dev.atscript.db.TextSearch.Excerpt;
+import dev.atscript.db.TextSearch.Search;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -8,10 +10,7 @@ import java.util.Map;
 import java.util.Set;
 
 /** Reads rows of one table. */
-final class RowSource {
-  /** Numbers the related rows of each row; not shown. */
-  private static final String NUMBER = Sql.quote("__atscript_rn");
-
+abstract class RowSource {
   /** Rows for clients, with the cells they were made of: one for each of {@code columns}. */
   record Found(
       AtTable table, List<AtColumn> columns, List<Object[]> cells, List<Map<String, Object>> rows) {
@@ -46,183 +45,98 @@ final class RowSource {
   }
 
   /**
-   * Rows of the table, in an order.
+   * The rows of a request.
    *
-   * @param joined what stands beside the table in the statement, {@link Sql#NOTHING} for nothing
+   * @param where the condition, but for what is searched for
+   * @param best whether the best rows of the search come first, whatever {@code order} says
+   * @param excerpt null for none
    */
-  record Rows(Sql joined, Sql where, Sql order) {
-    /** The same rows, those of another condition only. */
-    Rows of(Sql scope) {
-      return new Rows(joined, scope.and(where), order);
-    }
-  }
+  record Page(Search search, Condition where, List<Key> order, boolean best, Excerpt excerpt) {}
 
   final AtTable table;
   final FieldGate gate;
   final Selection selection;
   final Sorting sorting;
-  private final Database database;
-  private final String from;
 
-  RowSource(AtTable table, Database database) {
+  RowSource(AtTable table) {
     this.table = table;
-    this.database = database;
     this.gate = table.gate();
     this.selection = new Selection(table);
     this.sorting = new Sorting(table);
-    this.from = " FROM " + table.quoted() + " WHERE ";
   }
 
+  static RowSource of(AtTable table, Database database) {
+    return new SqlRows(table, database);
+  }
+
+  // ── Conditions ────────────────────────────────────────────────────────────
+
   /** The condition of a client, within the rows the rules show. */
-  Sql where(Map<String, Object> filter, ReadRules rules) {
+  final Condition where(Map<String, Object> filter, ReadRules rules) {
     Map<String, Object> scope = rules.scope();
     if (scope != null) {
       gate.values(scope);
     }
-    return FilterSql.where(table, filter, rules, scope);
+    return where(filter, rules, scope);
   }
 
   /** A condition of the application itself, which sees all; null for none. */
-  Sql within(Map<String, Object> scope) {
+  final Condition within(Map<String, Object> scope) {
     if (scope == null || scope.isEmpty()) {
-      return Sql.ALWAYS;
+      return Condition.ALL;
     }
     gate.values(scope);
-    return FilterSql.where(table, scope);
+    return where(scope, ReadRules.ALL, null);
   }
 
-  long count(Sql where) {
-    return database.count(
-        new Sql("SELECT COUNT(*) as cnt" + from + where.text(), where.params()));
-  }
+  /**
+   * The rows that meet the filter of a client and {@code scope}. The rules say which related rows
+   * the filter of the client sees; {@code scope} is one of them and sees all.
+   */
+  abstract Condition where(Map<String, Object> filter, ReadRules rules, Map<String, Object> scope);
+
+  /** The rows of {@code where} that a search finds. */
+  abstract Condition found(Search search, Condition where);
+
+  /** The rows that hold one of {@code keys}, each the values of {@code columns}, as stored. */
+  abstract Condition matching(List<AtColumn> columns, List<List<Object>> keys);
+
+  // ── Rows ──────────────────────────────────────────────────────────────────
+
+  abstract long count(Condition where);
+
+  abstract long count(Condition where, Ranking near);
 
   /** The rows with the columns of {@code shown}. {@code keys} are read too, to join other rows by. */
-  Found find(
-      List<AtColumn> shown, List<AtColumn> keys, Sql where, String orderBy, Long limit, Long skip) {
-    List<AtColumn> columns = with(shown, keys);
-    return found(
-        shown,
-        columns,
-        page(names(columns), new Rows(Sql.NOTHING, where, new Sql(orderBy, List.of())), limit, skip));
-  }
+  abstract Found find(
+      List<AtColumn> shown, List<AtColumn> keys, Condition where, List<Key> order, Long limit,
+      Long skip);
 
-  /** As {@link #find}, with an excerpt of a field in each row as {@code $snippet}. */
-  Found find(
-      List<AtColumn> shown, List<AtColumn> keys, Rows rows, Long limit, Long skip,
-      Excerpt excerpt) {
-    List<AtColumn> columns = with(shown, keys);
-    if (excerpt == null) {
-      return found(shown, columns, page(names(columns), rows, limit, skip));
-    }
-    SearchIndex index = excerpt.index();
-    Sql page = page(index.withSource(columns, excerpt.column()), rows, limit, skip);
-    Found found =
-        found(shown, columns, index.excerpts(columns, page, excerpt), List.of(excerpt.as()));
-    for (int i = 0; i < found.rows.size(); i++) {
-      Object marked = found.cells.get(i)[columns.size()];
-      found.rows.get(i).put("$snippet", index.told(marked, excerpt.size()));
-    }
-    return found;
-  }
+  /** As the other one, with an excerpt of a field in each row as {@code $snippet}. */
+  abstract Found find(
+      List<AtColumn> shown, List<AtColumn> keys, Page page, Long limit, Long skip);
 
   /** The nearest rows, each told how near it is. */
-  Found near(
-      List<AtColumn> shown, List<AtColumn> keys, Sql where, Ranking near, long limit, Long skip) {
-    List<AtColumn> columns = with(shown, with(keys, near.ties()));
-    StringBuilder order = new StringBuilder(Ranking.ORDER);
-    near.ties().forEach(tie -> order.append(", ").append(Sql.quote(tie.name())).append(" ASC"));
-    Sql page = near.select(names(columns) + ", ", rowsOf(where)).then(order + " LIMIT ?");
-    List<Object> params = new ArrayList<>(page.params());
-    params.add(limit);
-    if (skip != null) {
-      params.add(skip);
-    }
-    String text = "SELECT *" + page.text() + (skip == null ? "" : " OFFSET ?");
-    Found found = found(shown, columns, new Sql(text, params), List.of(Ranking.COLUMN));
-    for (int i = 0; i < found.rows.size(); i++) {
-      near.tell(found.rows.get(i), found.cells.get(i)[columns.size()]);
-    }
-    return found;
-  }
-
-  long count(Sql where, Ranking near) {
-    Sql rows = near.select("", rowsOf(where));
-    return database.count(new Sql("SELECT COUNT(*) AS cnt" + rows.text(), rows.params()));
-  }
-
-  private Sql rowsOf(Sql where) {
-    return new Sql(from + where.text(), where.params());
-  }
-
-  /** The rows of a statement of its own, which gives {@code columns}. */
-  List<Map<String, Object>> read(List<AtColumn> columns, Sql sql) {
-    return found(columns, columns, sql).rows();
-  }
-
-  void checkZone(String zone) {
-    table.dialect().checkZone(database, zone);
-  }
-
-  /** The number a statement gives. */
-  long number(Sql sql) {
-    return database.count(sql);
-  }
-
-  private Sql page(String names, Rows rows, Long limit, Long skip) {
-    StringBuilder text =
-        new StringBuilder("SELECT ").append(names).append(" FROM ").append(table.quoted());
-    text.append(rows.joined.text()).append(" WHERE ").append(rows.where.text());
-    text.append(rows.order.text());
-    List<Object> params = new ArrayList<>(rows.joined.params());
-    params.addAll(rows.where.params());
-    params.addAll(rows.order.params());
-    if (limit != null) {
-      text.append(" LIMIT ?");
-      params.add(limit);
-    }
-    if (skip != null) {
-      text.append(" OFFSET ?");
-      params.add(skip);
-    }
-    return new Sql(text.toString(), params);
-  }
+  abstract Found near(
+      List<AtColumn> shown, List<AtColumn> keys, Condition where, Ranking near, long limit,
+      Long skip);
 
   /** As {@link #find}, with the limits for each group of rows that share the values of {@code by}. */
-  Found findOfEach(
-      List<AtColumn> by, List<AtColumn> shown, List<AtColumn> keys, Sql where, String orderBy,
-      Long limit, Long skip) {
-    List<AtColumn> columns = with(shown, keys);
-    String text =
-        "SELECT * FROM (" + select(columns) + ", ROW_NUMBER() OVER (PARTITION BY " + names(by)
-            + orderBy + ") AS " + NUMBER + from + where.text() + ") AS \"__atscript_p\" WHERE "
-            + NUMBER + " > ?";
-    List<Object> params = new ArrayList<>(where.params());
-    long after = skip == null ? 0 : skip;
-    params.add(after);
-    if (limit != null) {
-      text += " AND " + NUMBER + " <= ?";
-      params.add(after + limit);
-    }
-    return found(shown, columns, new Sql(text + " ORDER BY " + NUMBER, params));
-  }
+  abstract Found findOfEach(
+      List<AtColumn> by, List<AtColumn> shown, List<AtColumn> keys, Condition where,
+      List<Key> order, Long limit, Long skip);
 
-  private Found found(List<AtColumn> shown, List<AtColumn> columns, Sql sql) {
-    return found(shown, columns, sql, List.of());
-  }
+  // ── Totals ────────────────────────────────────────────────────────────────
 
-  /** {@code more}: what the statement gives after the columns, for the caller. */
-  private Found found(List<AtColumn> shown, List<AtColumn> columns, Sql sql, List<AtColumn> more) {
-    List<AtColumn> all = with(columns, more);
-    List<Object[]> cells = database.select(sql, all);
-    if (table.sealed()) {
-      database.cipher().open(table, all, cells);
-    }
-    return new Found(
-        table,
-        columns,
-        cells,
-        cells.isEmpty() ? List.of() : RowPlan.rows(new RowPlan(table, columns, shown.size()), cells));
-  }
+  /** Refuses a time zone the database does not know. */
+  abstract void checkZone(String zone);
+
+  /**
+   * The totals of the rows of {@code where}, or with {@code count} their number; of these again
+   * those of {@code outer}, unless it is null.
+   */
+  abstract List<Map<String, Object>> totals(
+      Condition where, TotalsLevel level, TotalsLevel outer, boolean count);
 
   static List<AtColumn> with(List<AtColumn> shown, List<AtColumn> keys) {
     Set<AtColumn> known = new HashSet<>(shown);
@@ -234,13 +148,5 @@ final class RowSource {
       }
     }
     return out == null ? shown : out;
-  }
-
-  private static StringBuilder select(List<AtColumn> columns) {
-    return new StringBuilder("SELECT ").append(names(columns));
-  }
-
-  private static String names(List<AtColumn> columns) {
-    return RowSql.names(columns);
   }
 }

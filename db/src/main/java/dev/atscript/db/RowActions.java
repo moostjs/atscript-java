@@ -29,8 +29,8 @@ final class RowActions {
   /** The condition of each action that has one; the same object for equal ones. */
   private final Map<TableAction, Map<String, Object>> scopes = new LinkedHashMap<>();
 
-  private final Map<Map<String, Object>, Sql> conditions = new LinkedHashMap<>();
-  private final Sql within;
+  private final Map<Map<String, Object>, Condition> conditions = new LinkedHashMap<>();
+  private final Condition within;
 
   /** What other tables add, for the rows of theirs that these show. */
   private final List<OfferedActions> offered;
@@ -53,7 +53,7 @@ final class RowActions {
         scopes.put(action, known.computeIfAbsent(scope, key -> key));
       }
     }
-    this.within = scopes.isEmpty() ? Sql.ALWAYS : source.within(reads.scope());
+    this.within = scopes.isEmpty() ? Condition.ALL : source.within(reads.scope());
     known.keySet().forEach(scope -> conditions.put(scope, source.within(scope)));
     Set<AtColumn> needed = new LinkedHashSet<>();
     if (!scopes.isEmpty() || actions.stream().anyMatch(action -> action.refuse != null)) {
@@ -115,7 +115,7 @@ final class RowActions {
   }
 
   /** Whether each row meets a condition. One without an id is not known to. */
-  private boolean[] inside(List<Map<String, Object>> rows, Sql condition) {
+  private boolean[] inside(List<Map<String, Object>> rows, Condition condition) {
     boolean[] out = new boolean[rows.size()];
     List<String> key = table.preferredId();
     List<Map<String, Object>> asked = new ArrayList<>();

@@ -68,7 +68,7 @@ final class SqliteSearchIndex extends SearchIndex {
   }
 
   /** (the words are looked up once, not for each row that has them) */
-  private RowSource.Rows best(Sql query, List<Sql> same) {
+  private SqlRows.Rows best(Sql query, List<Sql> same) {
     if (same.isEmpty()) {
       return ordered(
           new Sql(

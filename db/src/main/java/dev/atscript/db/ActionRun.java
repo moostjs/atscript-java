@@ -29,9 +29,9 @@ public final class ActionRun {
   private final boolean skips;
 
   /** The rows of this request, and of those the ones this action is for. */
-  private final Sql overlay;
+  private final Condition overlay;
 
-  private final Sql scope;
+  private final Condition scope;
 
   /** The rows a query named; null when the client sent ids. */
   private QueryRows query;
@@ -58,8 +58,8 @@ public final class ActionRun {
     this.body = body;
     this.reads = reads;
     boolean table = action.level == TableAction.Level.TABLE;
-    this.overlay = table ? Sql.ALWAYS : on.source.within(reads.scope());
-    this.scope = table ? Sql.ALWAYS : on.source.within(scope);
+    this.overlay = table ? Condition.ALL : on.source.within(reads.scope());
+    this.scope = table ? Condition.ALL : on.source.within(scope);
   }
 
   ActionRun prepare() {
@@ -136,7 +136,7 @@ public final class ActionRun {
 
   /** Whether some ids may name rows this action cannot have. */
   private boolean checks() {
-    return action.refuse != null || action.loads || overlay != Sql.ALWAYS || scope != Sql.ALWAYS;
+    return action.refuse != null || action.loads || overlay != Condition.ALL || scope != Condition.ALL;
   }
 
   /** The ids as the client named them. */
@@ -192,7 +192,7 @@ public final class ActionRun {
       read.addAll(on.table.columns(List.copyOf(id.keySet())));
       Map<String, Object> found =
           on.first(
-              FilterSql.where(on.table, id).and(overlay).and(scope), List.copyOf(read));
+              on.source.where(id, ReadRules.ALL, null).and(overlay).and(scope), List.copyOf(read));
       if (found == null) {
         throw RequestException.notFound();
       }
@@ -300,7 +300,7 @@ public final class ActionRun {
             ? on.ids.find(ids, scope.and(overlay), columns, null)
             : query.load(ids, columns);
     // (of a row that is gone it matters whether the query or the action leaves it out)
-    boolean apart = query != null && scope != Sql.ALWAYS && !found.stream().allMatch(Objects::isNull);
+    boolean apart = query != null && scope != Condition.ALL && !found.stream().allMatch(Objects::isNull);
     List<Map<String, Object>> inside = apart ? on.ids.find(ids, scope, List.of(), null) : found;
     for (int i = 0; i < ids.size(); i++) {
       Map<String, Object> id = ids.get(i);

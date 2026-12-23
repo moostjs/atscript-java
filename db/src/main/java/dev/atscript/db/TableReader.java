@@ -9,7 +9,8 @@ import dev.atscript.db.GeoSearch.Point;
 import dev.atscript.db.HostFields.Selected;
 import dev.atscript.db.RelationReader.Load;
 import dev.atscript.db.TextSearch.Excerpt;
-import dev.atscript.db.RowSource.Rows;
+import dev.atscript.db.RowSource.Page;
+import dev.atscript.db.Sorting.Key;
 import dev.atscript.db.TextSearch.Search;
 import dev.atscript.internal.JsValues;
 import dev.atscript.query.QuerySyntaxException;
@@ -179,11 +180,9 @@ public final class TableReader {
     source.gate.values(request.filter);
     return rows(
         columns,
-        found,
-        ordered(found, controls, source.sorting.orderBy(controls), rules),
+        page(found, controls, source.sorting.orderBy(controls), excerpt, rules),
         limit,
         skip,
-        excerpt,
         relations.plan(table, request.with, rules),
         listed(request, rules, actionRules));
   }
@@ -201,7 +200,7 @@ public final class TableReader {
     table.search().excerpt(none, controls);
     source.gate.values(request.filter);
     Ranking near = table.vectors().of(controls, embedding.get());
-    Sql where = source.where(request.filter, rules);
+    Condition where = source.where(request.filter, rules);
     return count
         ? (Object) source.count(where, near)
         : loaded(
@@ -243,7 +242,7 @@ public final class TableReader {
     if (VectorSearch.asked(controls)) {
       source.gate.values(request.filter);
       Ranking near = table.vectors().of(controls, embedding.get());
-      Sql around = source.where(request.filter, rules);
+      Condition around = source.where(request.filter, rules);
       List<Map<String, Object>> data =
           loaded(
               columns,
@@ -256,11 +255,9 @@ public final class TableReader {
     List<Map<String, Object>> data =
         rows(
             columns,
-            found,
-            ordered(found, controls, source.sorting.pageOrder(controls), rules),
+            page(found, controls, source.sorting.pageOrder(controls), excerpt, rules),
             limit,
             skip,
-            excerpt,
             relations.plan(table, request.with, rules),
             listed(request, rules, actionRules));
     return page(
@@ -315,7 +312,7 @@ public final class TableReader {
     long limit = paged ? safe("$limit", size) : asked == null ? DEFAULT_LIMIT : asked;
     Long skip = paged ? Long.valueOf(safe("$skip", (page - 1) * size)) : row(controls, "$skip");
     source.gate.values(request.filter);
-    Sql where = source.where(request.filter, rules);
+    Condition where = source.where(request.filter, rules);
     List<Map<String, Object>> data =
         loaded(
             columns,
@@ -387,10 +384,8 @@ public final class TableReader {
       List<Map<String, Object>> found =
           rows(
               columns,
-              none,
-              new Rows(Sql.NOTHING, source.where(key, rules), Sql.NOTHING),
+              new Page(none, source.where(key, rules), List.of(), false, null),
               1L,
-              null,
               null,
               with,
               listed);
@@ -558,36 +553,34 @@ public final class TableReader {
         : out;
   }
 
-  private Sql where(Search search, ReadRules rules) {
-    return search.within(source.where(search.filter(), rules));
+  private Condition where(Search search, ReadRules rules) {
+    return source.found(search, source.where(search.filter(), rules));
   }
 
-  /** {@code otherwise} is the order where the best rows of a search are not to come first. */
-  private Rows ordered(
-      Search search, Map<String, Object> controls, String otherwise, ReadRules rules) {
-    return search.match() == null
-            || controls.get("$sort") instanceof Map<?, ?> sort && !sort.isEmpty()
-        ? new Rows(Sql.NOTHING, where(search, rules), new Sql(otherwise, List.of()))
-        : search.match().best().of(source.where(search.filter(), rules));
+  /** {@code order} is that where the best rows of a search are not to come first. */
+  private Page page(
+      Search search,
+      Map<String, Object> controls,
+      List<Key> order,
+      Excerpt excerpt,
+      ReadRules rules) {
+    boolean sorted = controls.get("$sort") instanceof Map<?, ?> sort && !sort.isEmpty();
+    return new Page(
+        search,
+        source.where(search.filter(), rules),
+        order,
+        search.match() != null && !sorted,
+        excerpt);
   }
 
   private List<Map<String, Object>> rows(
-      Selected columns,
-      Search search,
-      Rows rows,
-      Long limit,
-      Long skip,
-      Excerpt excerpt,
-      List<Load> with,
-      RowActions listed) {
+      Selected columns, Page page, Long limit, Long skip, List<Load> with, RowActions listed) {
     return loaded(
         columns,
         with,
         listed,
         keys ->
-            search.blank()
-                ? null
-                : source.find(columns.columns(), keys, rows, limit, skip, excerpt));
+            page.search().blank() ? null : source.find(columns.columns(), keys, page, limit, skip));
   }
 
   /** The rows {@code read} gives for the columns it is to read too, and what belongs to them. */

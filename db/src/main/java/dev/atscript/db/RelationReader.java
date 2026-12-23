@@ -3,6 +3,7 @@ package dev.atscript.db;
 import dev.atscript.db.AtTable.Relation;
 import dev.atscript.db.AtTable.Via;
 import dev.atscript.db.RowSource.Found;
+import dev.atscript.db.Sorting.Key;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -21,7 +22,7 @@ final class RelationReader {
       Relation relation,
       RowSource source,
       Map<String, Object> filter,
-      String orderBy,
+      List<Key> order,
       Long limit,
       Long skip,
       List<AtColumn> shown,
@@ -37,7 +38,7 @@ final class RelationReader {
 
   RowSource source(AtTable table) {
     RowSource known = sources.get(table);
-    return known != null ? known : sources.computeIfAbsent(table, t -> new RowSource(t, database));
+    return known != null ? known : sources.computeIfAbsent(table, t -> RowSource.of(t, database));
   }
 
   // ── Checks ────────────────────────────────────────────────────────────────
@@ -183,14 +184,14 @@ final class RelationReader {
   private Map<List<Object>, List<Map<String, Object>>> joined(List<List<Object>> keys, Load load) {
     RowSource source = load.source;
     List<AtColumn> remote = source.table.columns(load.relation.remote());
-    Sql where = where(remote, distinct(keys), load);
+    Condition where = where(remote, distinct(keys), load);
     List<AtColumn> also = new ArrayList<>(remote);
     also.addAll(keys(source.table, load.with));
     Found found =
         load.limit == null && load.skip == null
-            ? source.find(load.shown, also, where, load.orderBy, null, null)
+            ? source.find(load.shown, also, where, load.order, null, null)
             : source.findOfEach(
-                remote, load.shown, also, where, load.orderBy, load.limit, load.skip);
+                remote, load.shown, also, where, load.order, load.limit, load.skip);
     load(found, load.with);
     Map<List<Object>, List<Map<String, Object>>> out = new HashMap<>();
     int[] at = found.at(remote);
@@ -217,9 +218,10 @@ final class RelationReader {
             .find(
                 List.of(),
                 both,
-                FilterSql.matching(between.dialect(), here, distinct(keys))
-                    .and(FilterSql.where(between, via.filter())),
-                "",
+                source(between)
+                    .matching(here, distinct(keys))
+                    .and(source(between).where(via.filter(), ReadRules.ALL, null)),
+                List.of(),
                 null,
                 null);
     List<List<Object>> from = keysOf(links, via.local());
@@ -233,9 +235,9 @@ final class RelationReader {
     List<AtColumn> also = new ArrayList<>(remote);
     also.addAll(keys(source.table, load.with));
     Found found =
-        source.find(load.shown, also, where(remote, wanted, load), load.orderBy, null, null);
+        source.find(load.shown, also, where(remote, wanted, load), load.order, null, null);
     Map<List<Object>, List<Integer>> groups =
-        load.orderBy.isEmpty()
+        load.order.isEmpty()
             ? inOrderOfLinks(from, to, keysOf(found, load.relation.remote()))
             : inOrderOfRows(from, to, keysOf(found, load.relation.remote()));
     if (load.limit != null || load.skip != null) {
@@ -295,8 +297,9 @@ final class RelationReader {
     return out;
   }
 
-  private static Sql where(List<AtColumn> remote, List<List<Object>> keys, Load load) {
-    return FilterSql.matching(load.source.table.dialect(), remote, keys)
+  private static Condition where(List<AtColumn> remote, List<List<Object>> keys, Load load) {
+    return load.source
+        .matching(remote, keys)
         .and(load.source.where(load.filter, load.rules));
   }
 

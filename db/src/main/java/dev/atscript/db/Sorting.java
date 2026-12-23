@@ -7,8 +7,15 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
-/** The ORDER BY of a checked {@code $sort}. */
+/** The order a checked {@code $sort} asks for. */
 final class Sorting {
+  /**
+   * A column rows are ordered by.
+   *
+   * @param nullsFirst null where the database may decide
+   */
+  record Key(AtColumn column, boolean descending, Boolean nullsFirst) {}
+
   private final AtTable table;
   private final List<List<String>> total;
 
@@ -17,10 +24,10 @@ final class Sorting {
     this.total = table.unique();
   }
 
-  /** {@code " ORDER BY …"}, or an empty text when no order is asked for. */
-  String orderBy(Map<String, Object> controls) {
+  /** Empty when no order is asked for. */
+  List<Key> orderBy(Map<String, Object> controls) {
     if (!(controls.get("$sort") instanceof Map<?, ?> given) || given.isEmpty()) {
-      return "";
+      return List.of();
     }
     Map<AtColumn, Boolean> descending = new LinkedHashMap<>();
     boolean last = false;
@@ -36,22 +43,20 @@ final class Sorting {
       }
     }
     Map<?, ?> nulls = controls.get("$nulls") instanceof Map<?, ?> asked ? asked : Map.of();
-    return " ORDER BY "
-        + descending.entrySet().stream()
-            .map(key -> order(key.getKey(), key.getValue(), nulls.get(key.getKey().path())))
-            .collect(Collectors.joining(", "));
+    return descending.entrySet().stream()
+        .map(key -> order(key.getKey(), key.getValue(), nulls.get(key.getKey().path())))
+        .toList();
   }
 
   /** As {@link #orderBy}; by the primary key when no order is asked for. */
-  String pageOrder(Map<String, Object> controls) {
+  List<Key> pageOrder(Map<String, Object> controls) {
     if (controls.get("$sort") instanceof Map<?, ?> given && !given.isEmpty()
         || table.primaryKey().isEmpty()) {
       return orderBy(controls);
     }
-    return " ORDER BY "
-        + table.primaryKey().stream()
-            .map(path -> order(table.columns().get(path), false, null))
-            .collect(Collectors.joining(", "));
+    return table.primaryKey().stream()
+        .map(path -> order(table.columns().get(path), false, null))
+        .toList();
   }
 
   private boolean isTotal(Collection<AtColumn> columns) {
@@ -64,12 +69,11 @@ final class Sorting {
     return table.view() || column.optional() || column.partial() || column.derived();
   }
 
-  private String order(AtColumn column, boolean descending, Object asked) {
-    String key = Sql.quote(column.name());
+  private Key order(AtColumn column, boolean descending, Object asked) {
     Object nulls = asked == null ? column.type().meta("db.sort.nulls") : asked;
-    if (nulls == null || !nullable(table, column)) {
-      return key + (descending ? " DESC" : " ASC");
-    }
-    return table.dialect().order(key, descending, nulls.equals("first"));
+    return new Key(
+        column,
+        descending,
+        nulls == null || !nullable(table, column) ? null : nulls.equals("first"));
   }
 }

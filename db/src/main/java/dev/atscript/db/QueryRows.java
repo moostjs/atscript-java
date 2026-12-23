@@ -27,12 +27,12 @@ final class QueryRows {
       int most,
       int maxExcluded,
       ReadRules reads,
-      Sql within,
+      Condition within,
       List<String> key,
       List<String> named) {}
 
   private final RowIds ids;
-  private final Sql condition;
+  private final Condition condition;
   private final List<Map<String, Object>> found;
   private final Long most;
   private final boolean dryRun;
@@ -42,7 +42,7 @@ final class QueryRows {
 
   private QueryRows(
       RowIds ids,
-      Sql condition,
+      Condition condition,
       List<Map<String, Object>> found,
       Long most,
       boolean dryRun,
@@ -78,15 +78,17 @@ final class QueryRows {
     if (others != null) {
       on.source.gate.values(others);
     }
-    Sql condition =
-        search.within(
-            FilterSql.where(table, search.filter(), ask.reads, null)
+    Condition condition =
+        on.source.found(
+            search,
+            on.source
+                .where(search.filter(), ask.reads, null)
                 .and(ask.within)
-                .and(FilterSql.where(table, others)));
+                .and(on.source.where(others, ReadRules.ALL, null)));
     List<AtColumn> columns = table.columns(ask.key);
     Map<String, Object> sort = new LinkedHashMap<>();
     ask.key.forEach(field -> sort.put(field, 1));
-    String order = on.source.sorting.orderBy(Map.of("$sort", sort));
+    List<Sorting.Key> order = on.source.sorting.orderBy(Map.of("$sort", sort));
     List<Map<String, Object>> rows =
         search.blank()
             ? List.of()
@@ -179,6 +181,6 @@ final class QueryRows {
     if (first && known.containsAll(columns)) {
       return some;
     }
-    return ids.find(some, first ? Sql.ALWAYS : condition, columns, most);
+    return ids.find(some, first ? Condition.ALL : condition, columns, most);
   }
 }

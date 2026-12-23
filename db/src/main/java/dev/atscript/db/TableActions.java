@@ -273,8 +273,8 @@ public final class TableActions {
     return row == null ? RowActions.Listed.none() : listed.of(List.of(row)).get(0);
   }
 
-  Map<String, Object> first(Sql where, List<AtColumn> columns) {
-    List<Map<String, Object>> rows = source.find(columns, List.of(), where, "", 1L, null).rows();
+  Map<String, Object> first(Condition where, List<AtColumn> columns) {
+    List<Map<String, Object>> rows = source.find(columns, List.of(), where, List.of(), 1L, null).rows();
     return rows.isEmpty() ? null : rows.get(0);
   }
 
