@@ -1,16 +1,18 @@
 <script setup lang="ts">
-import { AsFilters, AsTable, AsTableActions, AsTableRoot, createDefaultCellTypes } from '@atscript/vue-table'
+import { AsFilters, AsPresetPicker, AsTable, AsTableActions, AsTableRoot, createDefaultCellTypes } from '@atscript/vue-table'
 
 import Pager from './Pager.vue'
 import Search from './Search.vue'
 
 // The table as it is used with a Node server: only the address is Java's.
 const types = createDefaultCellTypes()
+const preset = { url: '/api/presets', app: 'pilot', tableKey: 'customers' }
 </script>
 
 <template>
   <main class="h-screen p-$l flex flex-col gap-$m">
-    <AsTableRoot url="/api/customers" :types="types" :limit="25">
+    <AsTableRoot url="/api/customers" :types="types" :limit="25" :preset="preset">
+      <AsPresetPicker />
       <Search />
       <AsFilters :filter-fields="['name', 'level', 'stays']" />
       <AsTableActions />

@@ -29,3 +29,9 @@ export interface Object {
 
 export type Level = 'low' | 'high'
 export interface Empty {}
+
+export interface Levels {
+    level: 'low' | 'high'
+    many?: ('x' | 'y')[]
+    inside?: { mode: 'on' | 'off' }
+}

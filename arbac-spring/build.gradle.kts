@@ -17,5 +17,6 @@ dependencies {
 tasks.test {
   inputs.files(
       "../conformance/golden/sqlite/arbac.json", "../conformance/golden/sqlite/tables.db",
-      "../conformance/golden/sqlite/graph.json", "../conformance/golden/lists.json")
+      "../conformance/golden/sqlite/graph.json", "../conformance/golden/lists.json",
+      "../conformance/golden/presets/graph.json", "../conformance/golden/presets/presets.db")
 }

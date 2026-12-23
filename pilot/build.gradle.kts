@@ -9,6 +9,7 @@ val generated = layout.buildDirectory.dir("generated/atscript")
 val generateModels by tasks.registering(Exec::class) {
   inputs.dir("src/main/atscript")
   inputs.dir("../packages/java/src")
+  inputs.dir("../packages/java/models")
   inputs.files("atscript.config.mjs", "../pnpm-lock.yaml")
   outputs.dir(generated)
   val out = generated.get().asFile

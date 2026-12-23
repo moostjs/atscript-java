@@ -600,7 +600,7 @@ class Renderer {
       `    throw new #IllegalArgumentException("Not a ${name}: " + value);`,
       '  }',
       '',
-      `  static #Object json(${name} item) {`,
+      `  public static #Object json(${name} item) {`,
       '    return item == null ? null : item.value;',
       '  }',
     ].flatMap(line => line.split('\n'))

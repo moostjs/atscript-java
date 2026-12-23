@@ -133,6 +133,52 @@ try {
   assert.deepEqual(asked.filter(a => a.status !== 200), [])
   console.log('table served by Java')
 
+  // ── Presets ───────────────────────────────────────────────────────────────
+  const presets = new Client('/api/presets', { baseUrl: process.env.SERVER_URL })
+  const mine = { filter: { app: 'pilot', tableKey: 'customers' } }
+  const clear = async () => {
+    for (const { id } of await presets.query(mine)) await presets.remove(id)
+  }
+  await clear()
+  await after(() => page.reload())
+  await rows.first().waitFor()
+  const picker = page.locator('.as-preset-picker-trigger')
+  await page.getByRole('columnheader', { name: 'Stays' }).getByRole('button').click()
+  await after(() => page.getByRole('menuitem', { name: /desc/i }).click())
+  await picker.click()
+  await page.getByRole('menuitem', { name: /Save as/i }).click()
+  await page.locator('.as-preset-picker-popover-input').fill('Most stays')
+  await shot('12-preset')
+  await page.locator('.as-preset-picker-popover-save').click()
+  await picker.getByText('Most stays').waitFor()
+  const [kept] = await presets.query(mine)
+  assert.deepEqual([kept.user, kept.label, kept.data.content.sorters], ['guest', 'Most stays', [{ field: 'stays', direction: 'desc' }]])
+
+  await after(() => page.reload())
+  await rows.first().waitFor()
+  assert.notDeepEqual(new Set(await column(9)), new Set(['40']))
+  await picker.click()
+  await after(() => page.getByRole('menuitem', { name: /Most stays/ }).click())
+  assert.deepEqual(new Set(await column(9)), new Set(['40']))
+
+  // (the one to start with)
+  await picker.click()
+  await page.getByRole('menuitem', { name: /Manage/i }).click()
+  const manager = page.getByRole('dialog')
+  await manager.locator('[class*="row"]', { hasText: 'Most stays' }).getByRole('button').first().click()
+  await shot('13-presets')
+  await manager.locator('.as-preset-dialog-footer button').last().click()
+  await manager.waitFor({ state: 'hidden' })
+  await after(() => page.reload())
+  await rows.first().waitFor()
+  await picker.getByText('Most stays').waitFor()
+  assert.deepEqual(new Set(await column(9)), new Set(['40']))
+  await assert.rejects(presets.query({ filter: { app: 'pilot' } }), { status: 400 })
+  await clear()
+  await after(() => page.reload())
+  await rows.first().waitFor()
+  console.log('presets kept by Java')
+
   // ── Actions, by hand ──────────────────────────────────────────────────────
   const customers = new Client('/api/customers', { baseUrl: process.env.SERVER_URL })
   const ran = []
@@ -356,8 +402,10 @@ try {
   const [again] = await visits.query({ filter: { customerId: basic.id }, controls: { $actions: true, $limit: 1 } })
   assert.equal(again.$disabledReasons.promote, 'Is gold already')
   await customers.update({ id: basic.id, level: 'basic' })
-  const early = { filter: { customerId: { $lt: 200 }, room: 'quiet' } }
-  const theirs = await customers.query({ filter: { id: { $lt: 200 }, visits: { $some: { room: 'quiet' } } }, controls: { $select: ['newsletter'] } })
+  // (each seeding goes on counting)
+  const [lowest] = await customers.query({ filter: {}, controls: { $sort: { id: 1 }, $limit: 1, $select: ['id'] } })
+  const early = { filter: { customerId: { $lt: lowest.id + 200 }, room: 'quiet' } }
+  const theirs = await customers.query({ filter: { id: { $lt: lowest.id + 200 }, visits: { $some: { room: 'quiet' } } }, controls: { $select: ['newsletter'] } })
   const readers = theirs.filter(customer => customer.newsletter).map(({ id }) => ({ id, newsletter: true }))
   const { matched: quietStays } = await visits.countActionTarget('unsubscribe', early)
   const stopped = await visits.actionOnQuery('unsubscribe', { ...early, expectCount: quietStays })

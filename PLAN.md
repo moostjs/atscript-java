@@ -13,21 +13,31 @@ writing, relations, totals, search, places, vectors, encryption), actions, `/met
 translation, JSON Schema and OpenAPI, typed table access for application code, the Spring Boot
 starter.
 
+Access control (ARBAC): the recorded answers of the TypeScript controllers match for every role.
+Search on MongoDB with Atlas Search and `$vectorSearch`. Saved table presets, for the unchanged Vue
+table.
+
 ## Next
 
 | | Stage | Why here | Done when |
 |---|---|---|---|
-| 1 | **Access control** (ARBAC) | Rows, fields, relations and actions per role; the UI follows. Spring has nothing like it. | The recorded answers of the TypeScript controllers match for every role |
-| 2 | **Search on MongoDB** with Atlas Search and `$vectorSearch` | The last gap in the database layer; needs nothing else | The search and vector tests of as-test pass on MongoDB |
-| 3 | **Saved table presets** | Small. Needs to know who is signed in, which stage 1 settles | Presets work in the unchanged Vue table |
-| | **First release** | Maven Central, java.atscript.dev, Gradle and Maven plugins | An application can start from the public documentation alone |
-| 4 | **Workflows** | Forms in several steps; the login flows run on them | The unchanged Vue workflow component runs against Java |
-| 5 | **Sign-in** (aooth): login, second factor, invitations, recovery, change of password, sign-up | The largest part, and the one where a mistake costs most | The browser tests of aooth pass against Java, and someone other than its author has reviewed it |
-| 6 | **OData** services as a table | Separate product with its own releases; its TypeScript version is still a preview | Decided when stage 5 is done and the TypeScript API is stable |
+| 1 | **First release** | Maven Central, java.atscript.dev, Gradle and Maven plugins | An application can start from the public documentation alone |
+| 2 | **Workflows** | Forms in several steps; the login flows run on them | The unchanged Vue workflow component runs against Java |
+| 3 | **Sign-in** (aooth): login, second factor, invitations, recovery, change of password, sign-up | The largest part, and the one where a mistake costs most | The browser tests of aooth pass against Java, and someone other than its author has reviewed it |
+| 4 | **OData** services as a table | Separate product with its own releases; its TypeScript version is still a preview | Decided when stage 3 is done and the TypeScript API is stable |
 
 Schema sync stays in Node (`asc db sync`): it is a build step, not part of a running application.
 
-## 1. Access control
+## 1. First release
+
+- Maven Central, under `dev.atscript`: the runtime, the query language, the tables, access control
+  and the two Spring Boot starters. npm: `@atscript/java`, the generator and the models it brings.
+- A Gradle and a Maven plugin that generate the classes, so that an application writes no build code.
+- java.atscript.dev: from an empty Spring Boot application to a table in the browser, then a page
+  for each subject of the wiki.
+- An example application that uses only what is published.
+
+## Access control, as it is
 
 ### Modules
 
@@ -73,7 +83,7 @@ A scope can hold: `filter` and `check` for rows, a projection, `allowedFields` a
   compared.
 - The security regressions of aooth, ported case by case.
 
-## 4. Workflows
+## 2. Workflows
 
 A workflow is a list of steps with conditions and loops. It stops when it needs input and goes on
 with the next request. Its state is kept in an encrypted token or in a store. The form of a step is
@@ -83,7 +93,7 @@ exchange is that of `@atscript/moost-wf`.
 Only the state a client may see leaves the server unencrypted, a token works once where the step
 says so, and it expires.
 
-## 5. Sign-in
+## 3. Sign-in
 
 Built on Spring Security, not beside it.
 
@@ -103,4 +113,4 @@ In this order, each usable by itself:
 6. Being the login server of other applications.
 
 Until then a Java application can use a TypeScript aooth server as its OpenID Connect provider. This
-has to be tried and documented in stage 1.
+is tried and documented.
