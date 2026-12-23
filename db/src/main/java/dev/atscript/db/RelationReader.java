@@ -110,6 +110,18 @@ final class RelationReader {
     return out;
   }
 
+  /** {@link #plan} for the application itself: whole rows, with what clients never get. */
+  List<Load> whole(AtTable table, List<With> entries) {
+    return plan(table, entries, ReadRules.ALL).stream().map(RelationReader::whole).toList();
+  }
+
+  private static Load whole(Load load) {
+    return new Load(
+        load.relation, load.source, load.filter, load.order, load.limit, load.skip,
+        List.copyOf(load.source.table.columns().values()), load.rules,
+        load.with.stream().map(RelationReader::whole).toList());
+  }
+
   private void check(AtTable table, With entry) {
     Relation relation = table.relationNamed(entry.name());
     RowSource source = source(table.related(relation));

@@ -44,6 +44,7 @@ public final class Rows<T extends AtModel> {
   private final AtTable table;
   private final Database database;
   private final Clock clock;
+  private final RelationReader relations;
   private final RowSource source;
 
   /** Null for a view. */
@@ -51,14 +52,35 @@ public final class Rows<T extends AtModel> {
 
   private final RowWriter writer;
 
+  /** The condition the rows meet that there are, or null. */
+  private final Map<String, Object> scope;
+
+  private final WriteRules writes;
+
   private Rows(AtType<T> type, Database database, Clock clock, Supplier<String> uuids) {
     this.type = type;
     this.table = AtTable.of(type.node());
     this.database = database;
     this.clock = clock;
-    this.source = RowSource.of(table, database);
+    this.relations = new RelationReader(database);
+    this.source = relations.source(table);
     this.writer = table.view() ? null : new RowWriters(database, clock, uuids).of(table);
     this.requests = table.view() ? null : new TableWriter(table, database, clock, uuids);
+    this.scope = null;
+    this.writes = WriteRules.ALL;
+  }
+
+  private Rows(Rows<T> all, Map<String, Object> scope, WriteRules writes) {
+    this.type = all.type;
+    this.table = all.table;
+    this.database = all.database;
+    this.clock = all.clock;
+    this.relations = all.relations;
+    this.source = all.source;
+    this.writer = all.writer;
+    this.requests = all.requests;
+    this.scope = scope;
+    this.writes = writes;
   }
 
   /**
@@ -69,9 +91,30 @@ public final class Rows<T extends AtModel> {
     return new Rows<>(type, database, Clock.systemUTC(), () -> UUID.randomUUID().toString());
   }
 
+  public AtTable table() {
+    return table;
+  }
+
+  /**
+   * The same rows for work on behalf of someone who may not see or change them all. Rows outside {@code
+   * scope} do not exist, and {@code writes} are asked as for a request of a client, so that what is
+   * refused there is refused here. Which fields there are is not limited: the application is to know
+   * what it names.
+   *
+   * <p>{@link #updateMany} finds the rows first and changes them by their keys.
+   *
+   * @param scope a filter, or null for all rows
+   */
+  public Rows<T> within(Map<String, Object> scope, WriteRules writes) {
+    if (this.scope != null || this.writes != WriteRules.ALL) {
+      throw new IllegalStateException("These rows are limited already");
+    }
+    return new Rows<>(this, scope, writes);
+  }
+
   // ── Reads ─────────────────────────────────────────────────────────────────
 
-  /** The rows that meet a filter, {@code Map.of()} for all. Related rows are not loaded. */
+  /** The rows that meet a filter, {@code Map.of()} for all. */
   public List<T> find(Map<String, Object> filter) {
     return find(filter, Take.ALL);
   }
@@ -85,12 +128,26 @@ public final class Rows<T extends AtModel> {
       }
       shown.add(column);
     }
-    return source
-        .find(shown, List.of(), where(filter), order(take), take.limit, take.skip)
-        .rows()
-        .stream()
-        .map(type::bind)
-        .toList();
+    List<RelationReader.Load> with = related(take);
+    RowSource.Found found =
+        source.find(
+            shown, RelationReader.keys(table, with), where(filter), order(take), take.limit,
+            take.skip);
+    relations.load(found, with);
+    return found.rows().stream().map(type::bind).toList();
+  }
+
+  private List<RelationReader.Load> related(Take take) {
+    if (take.with.isEmpty()) {
+      return List.of();
+    }
+    List<With> with =
+        With.of(
+            take.with.stream()
+                .map(name -> Map.of("name", name, "filter", Map.of(), "controls", Map.of()))
+                .toList());
+    RelationReader.checkNames(table, with, ReadRules.ALL);
+    return relations.whole(table, with);
   }
 
   /** The first row that meets a filter: {@code Map.of("id", 7)}. */
@@ -102,9 +159,38 @@ public final class Rows<T extends AtModel> {
     return source.count(where(filter));
   }
 
+  /**
+   * The filter for rows by a text that is to be the value of a field, as an id from a URL or a token:
+   * {@code "7"} for a number 7. Empty where it can be no value of that field, so that no row has it.
+   */
+  public Optional<Map<String, Object>> filterOf(String field, String text) {
+    if (!table.columns().containsKey(field)) {
+      throw RequestException.unknownField(field);
+    }
+    return new RowKeys(table).key(List.of(field), Map.of(field, text)).stream().findFirst();
+  }
+
   private Condition where(Map<String, Object> filter) {
     table.gate().own(filter);
-    return filter.isEmpty() ? Condition.ALL : source.where(filter, ReadRules.ALL, null);
+    Condition asked = filter.isEmpty() ? Condition.ALL : source.where(filter, ReadRules.ALL, null);
+    return scope == null ? asked : source.within(scope).and(asked);
+  }
+
+  /** What the writes for clients ask, too. */
+  private ReadRules reads() {
+    return scope == null
+        ? ReadRules.ALL
+        : new ReadRules() {
+          @Override
+          public Map<String, Object> scope() {
+            return scope;
+          }
+
+          @Override
+          public ReadRules related(String relation) {
+            return ALL;
+          }
+        };
   }
 
   private List<Sorting.Key> order(Take take) {
@@ -125,7 +211,7 @@ public final class Rows<T extends AtModel> {
    * or null without one. What the row leaves out gets its default.
    */
   public Object insert(Map<String, Object> row) {
-    return requests().insert(row, null, ReadRules.ALL, WriteRules.ALL).get("insertedId");
+    return requests().insert(row, null, reads(), writes).get("insertedId");
   }
 
   /** Stores new rows and gives their ids. */
@@ -133,7 +219,7 @@ public final class Rows<T extends AtModel> {
     return rows.isEmpty()
         ? List.of()
         : (List<?>)
-            requests().insert(rows, null, ReadRules.ALL, WriteRules.ALL).get("insertedIds");
+            requests().insert(rows, null, reads(), writes).get("insertedIds");
   }
 
   /**
@@ -143,12 +229,12 @@ public final class Rows<T extends AtModel> {
    * @throws RequestException with status 409 when it has another version
    */
   public Changed replace(T row) {
-    return changed(requests().replace(row.toMap(), ReadRules.ALL, WriteRules.ALL));
+    return changed(requests().replace(row.toMap(), reads(), writes));
   }
 
   /** Changes some fields of the row the patch names by its key: {@code {"id": 7, "status": "late"}}. */
   public Changed update(Map<String, Object> patch) {
-    return changed(requests().update(patch, ReadRules.ALL, WriteRules.ALL));
+    return changed(requests().update(patch, reads(), writes));
   }
 
   /** Applies a patch to all rows that meet a filter; operators count for each row by itself. */
@@ -166,6 +252,9 @@ public final class Rows<T extends AtModel> {
    */
   public Changed updateMany(Map<String, Object> filter, Map<String, Object> patch, Take take) {
     requests();
+    if (writes != WriteRules.ALL) {
+      return database.transaction(() -> updateEach(filter, patch, take));
+    }
     RowWriter.Some some = some(filter, take);
     Level level = new Level(ReadRules.ALL, 0, clock.millis());
     RowWriter.Item item = writer.prepareMany(Values.object(Values.copy(patch)), level);
@@ -179,6 +268,33 @@ public final class Rows<T extends AtModel> {
     return new Changed(out.count(), out.modified());
   }
 
+  private Changed updateEach(Map<String, Object> filter, Map<String, Object> patch, Take take) {
+    requireKey();
+    some(filter, take);
+    for (String field : table.primaryKey()) {
+      if (patch.containsKey(field)) {
+        throw RequestException.invalidQuery(field, "A patch of many rows cannot name their key");
+      }
+    }
+    List<Map<String, Object>> patches =
+        source
+            .find(
+                table.columns(table.primaryKey()), List.of(), where(filter), order(take), take.limit,
+                null)
+            .rows()
+            .stream()
+            .map(
+                key -> {
+                  Map<String, Object> one = new LinkedHashMap<>(patch);
+                  one.putAll(key);
+                  return one;
+                })
+            .toList();
+    return patches.isEmpty()
+        ? new Changed(0, 0)
+        : changed(requests().update(patches, reads(), writes));
+  }
+
   /** Removes all rows that meet a filter, and gives how many. */
   public long removeMany(Map<String, Object> filter) {
     return removeMany(filter, Take.ALL);
@@ -187,6 +303,7 @@ public final class Rows<T extends AtModel> {
   /** Removes some rows of a filter at a time: 0 says that none is left. */
   public long removeMany(Map<String, Object> filter, Take take) {
     requests();
+    writes.allow(WriteAction.REMOVE);
     RowWriter.Some some = some(filter, take);
     return some.limit() == null
         ? writer.removeMany(some)
@@ -211,6 +328,9 @@ public final class Rows<T extends AtModel> {
 
   private Changed touch(List<Map<String, Object>> keys, boolean all) {
     requests();
+    if (scope != null || writes != WriteRules.ALL) {
+      throw new UnsupportedOperationException("Rows within a scope cannot be touched");
+    }
     if (writer.version() == null) {
       throw new UnsupportedOperationException(table.name() + " has no @db.column.version");
     }
@@ -265,6 +385,9 @@ public final class Rows<T extends AtModel> {
   }
 
   private RowWriter.Some some(Map<String, Object> filter, Take take) {
+    if (!take.with.isEmpty()) {
+      throw new IllegalArgumentException("A write loads no related rows");
+    }
     if (take.skip != null) {
       throw new IllegalArgumentException("A write cannot skip rows");
     }
@@ -275,7 +398,11 @@ public final class Rows<T extends AtModel> {
       requireKey();
     }
     table.gate().own(filter);
-    return new RowWriter.Some(filter, order(take), take.limit);
+    if (scope != null) {
+      table.gate().scope(scope);
+    }
+    return new RowWriter.Some(
+        scope == null ? filter : Map.of("$and", List.of(scope, filter)), order(take), take.limit);
   }
 
   private void requireKey() {
