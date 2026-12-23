@@ -13,7 +13,7 @@ import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** The WHERE clause of a checked filter, for PostgreSQL. */
+/** The WHERE clause of a checked filter. */
 final class FilterSql implements FilterVisitor<FilterSql.Part> {
   /**
    * A condition. {@code column} is set for {@code column = value} and {@code column IN (…)}: several
@@ -26,6 +26,10 @@ final class FilterSql implements FilterVisitor<FilterSql.Part> {
 
   private static final Pattern REGEX = Pattern.compile("/(.+)/([gimsuy]*)");
 
+  /** As many conditions are joined at once: databases limit how deep a list of them nests. */
+  private static final int WIDTH = 100;
+
+  private final Dialect dialect;
   private final AtTable table;
   private final ReadRules rules;
 
@@ -50,16 +54,18 @@ final class FilterSql implements FilterVisitor<FilterSql.Part> {
   }
 
   private FilterSql(AtTable table, ReadRules rules, String alias, int[] aliases) {
-    this(table, rules, alias, aliases, null, Use.ROWS);
+    this(table.dialect(), table, rules, alias, aliases, null, Use.ROWS);
   }
 
   private FilterSql(
+      Dialect dialect,
       AtTable table,
       ReadRules rules,
       String alias,
       int[] aliases,
       Function<String, Operand> operands,
       Use use) {
+    this.dialect = dialect;
     this.operands = operands;
     this.use = use;
     this.table = table;
@@ -69,23 +75,25 @@ final class FilterSql implements FilterVisitor<FilterSql.Part> {
   }
 
   /** The condition on groups. */
-  static Sql having(Map<String, Object> filter, Function<String, Operand> operands) {
-    return where(null, filter, operands, Use.GROUPS);
+  static Sql having(
+      Dialect dialect, Map<String, Object> filter, Function<String, Operand> operands) {
+    return where(dialect, null, filter, operands, Use.GROUPS);
   }
 
   /** The condition on the rows a function takes, which are not those of a table. */
-  static Sql condition(Map<String, Object> filter, Function<String, Operand> operands) {
-    return where(null, filter, operands, Use.CONDITION);
+  static Sql condition(
+      Dialect dialect, Map<String, Object> filter, Function<String, Operand> operands) {
+    return where(dialect, null, filter, operands, Use.CONDITION);
   }
 
   /** The condition on the rows of a table a function takes. */
   static Sql condition(AtTable table, Map<String, Object> filter) {
-    return where(table, filter, null, Use.CONDITION);
+    return where(table.dialect(), table, filter, null, Use.CONDITION);
   }
 
   private static Sql where(
-      AtTable table, Map<String, Object> filter, Function<String, Operand> operands, Use use) {
-    FilterSql visitor = new FilterSql(table, ReadRules.ALL, null, new int[1], operands, use);
+      Dialect dialect, AtTable table, Map<String, Object> filter, Function<String, Operand> operands, Use use) {
+    FilterSql visitor = new FilterSql(dialect, table, ReadRules.ALL, null, new int[1], operands, use);
     return Filters.walkFilter(filter, visitor).sql();
   }
 
@@ -120,15 +128,12 @@ final class FilterSql implements FilterVisitor<FilterSql.Part> {
   }
 
   /** The rows that hold one of {@code keys}, each the values of {@code columns}, as stored. */
-  static Sql matching(List<AtColumn> columns, List<List<Object>> keys) {
+  static Sql matching(Dialect dialect, List<AtColumn> columns, List<List<Object>> keys) {
     if (columns.size() == 1) {
       AtColumn column = columns.get(0);
       List<Object> values = new ArrayList<>(keys.size());
       keys.forEach(key -> values.add(column.kinds().convert(key.get(0))));
-      // (one array: the same statement for any number of keys)
-      return new Sql(
-          Sql.quote(column.name()) + " = ANY(" + column.arrayPlaceholder() + ")",
-          List.of(new Sql.Array(values)));
+      return dialect.oneOf(column, values);
     }
     List<Sql> rows = new ArrayList<>(keys.size());
     for (List<Object> key : keys) {
@@ -235,7 +240,7 @@ final class FilterSql implements FilterVisitor<FilterSql.Part> {
       case "$exists" ->
           plain(new Sql(name + ((Boolean) value ? " IS NOT NULL" : " IS NULL"), List.of()));
       case "$regex" -> plain(regex(column, name, value));
-      case "$geoWithin" -> plain(GeoSearch.within(name, value));
+      case "$geoWithin" -> plain(GeoSearch.within(dialect, name, value));
       default -> throw new IllegalArgumentException("Unsupported filter operator: " + op);
     };
   }
@@ -278,7 +283,7 @@ final class FilterSql implements FilterVisitor<FilterSql.Part> {
     return new Sql(text.append(")").toString(), params);
   }
 
-  private static Sql regex(AtColumn column, String name, Object value) {
+  private Sql regex(AtColumn column, String name, Object value) {
     String source;
     String flags;
     if (value instanceof RegExpValue regex) {
@@ -290,9 +295,8 @@ final class FilterSql implements FilterVisitor<FilterSql.Part> {
       source = delimited ? parts.group(1) : (String) value;
       flags = delimited ? parts.group(2) : "";
     }
-    String text =
-        column.kinds().integerText() ? "CAST(CAST(" + name + " AS BIGINT) AS TEXT)" : name;
-    return new Sql(text + (flags.contains("i") ? " ~* ?" : " ~ ?"), List.of(source));
+    String text = column.kinds().integerText() ? dialect.digits(name) : name;
+    return dialect.matches(text, source, flags);
   }
 
   /** An object kept as columns is null when all of them are. */
@@ -311,7 +315,7 @@ final class FilterSql implements FilterVisitor<FilterSql.Part> {
     return plain(
         parts.isEmpty()
             ? Sql.ALWAYS
-            : Sql.join(parts.stream().map(Part::sql).toList(), " AND ", "", ""));
+            : join(parts, " AND ", "", ""));
   }
 
   @Override
@@ -319,7 +323,20 @@ final class FilterSql implements FilterVisitor<FilterSql.Part> {
     return plain(
         parts.isEmpty()
             ? Sql.NEVER
-            : Sql.join(merge(parts).stream().map(Part::sql).toList(), " OR ", "(", ")"));
+            : join(merge(parts), " OR ", "(", ")"));
+  }
+
+  private static Sql join(List<Part> parts, String separator, String before, String after) {
+    List<Sql> all = parts.stream().map(Part::sql).toList();
+    while (all.size() > WIDTH) {
+      List<Sql> groups = new ArrayList<>();
+      for (int from = 0; from < all.size(); from += WIDTH) {
+        int to = Math.min(all.size(), from + WIDTH);
+        groups.add(Sql.join(all.subList(from, to), separator, "(", ")"));
+      }
+      all = groups;
+    }
+    return Sql.join(all, separator, before, after);
   }
 
   private List<Part> merge(List<Part> parts) {

@@ -17,21 +17,11 @@ import java.util.function.Function;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
-/** The statements of a {@link TotalsLevel}, for PostgreSQL. */
+/** The statements of a {@link TotalsLevel}. */
 final class TotalsSql {
-  /** Times a calendar is reckoned with; others are in no bucket. */
-  private static final String FROM_TIME = "86400000";
-  private static final String TO_TIME = "32503680000000";
-
   private static final Pattern ZONE = Pattern.compile("[A-Za-z0-9_+\\-/]+");
 
-  /** The types whose values have a least one, so that MIN can tell any of equal ones. */
-  private static final Pattern ORDERED =
-      Pattern.compile(
-          "(?:smallint|int2|integer|int|int4|bigint|int8|real|float4|double precision|float8"
-              + "|numeric|decimal|money|text|varchar|character varying|char|character|bpchar|date"
-              + "|time|timetz|timestamp|timestamptz|interval)\\b.*");
-
+  private final Dialect dialect;
   private final TotalsLevel level;
   private final Sql from;
   private final Sql where;
@@ -48,7 +38,12 @@ final class TotalsSql {
    * @param conditions writes a condition on them
    */
   TotalsSql(
-      TotalsLevel level, Sql from, Sql where, Function<Map<String, Object>, Sql> conditions) {
+      Dialect dialect,
+      TotalsLevel level,
+      Sql from,
+      Sql where,
+      Function<Map<String, Object>, Sql> conditions) {
+    this.dialect = dialect;
     this.level = level;
     this.from = from;
     this.where = where;
@@ -68,7 +63,7 @@ final class TotalsSql {
       made.put(one.alias(), filtered(one, one.fn().toUpperCase(java.util.Locale.ROOT) + "(" + of + ")"));
     }
     for (int i = 0; i < level.picks.size(); i++) {
-      made.put(level.picks.get(i).alias(), any(pick(i), level.computed.get(level.picks.get(i).alias())));
+      made.put(level.picks.get(i).alias(), dialect.any(pick(i), level.computed.get(level.picks.get(i).alias()).held()));
     }
     for (Computed one : level.expressions) {
       made.put(
@@ -105,7 +100,7 @@ final class TotalsSql {
       params.add(level.limit);
     }
     if (level.skip != null) {
-      text.append(level.limit == null ? " LIMIT ALL" : "").append(" OFFSET ?");
+      text.append(level.limit == null ? dialect.unlimited() : "").append(" OFFSET ?");
       params.add(level.skip);
     }
     return new Sql(text.toString(), params);
@@ -224,6 +219,7 @@ final class TotalsSql {
     }
     Sql out =
         FilterSql.having(
+            dialect,
             level.having,
             name ->
                 new Operand(
@@ -253,15 +249,14 @@ final class TotalsSql {
   }
 
   /** Without a word on them, rows without a value come first, and last in a descending order. */
-  private static String order(List<Order> keys, boolean reverse) {
+  private String order(List<Order> keys, boolean reverse) {
     List<String> out = new ArrayList<>();
     for (Order key : keys) {
       boolean descending = key.descending() != reverse;
       boolean first = key.nulls() == null ? !descending : key.nulls().equals("first") != reverse;
-      // (PostgreSQL puts them after every value by itself)
       out.add(
           Sql.quote(key.column()) + (descending ? " DESC" : " ASC")
-              + (first == descending ? "" : first ? " NULLS FIRST" : " NULLS LAST"));
+              + dialect.nulls(descending, first));
     }
     return String.join(", ", out);
   }
@@ -280,40 +275,25 @@ final class TotalsSql {
       case "countDistinct" ->
           of.size() == 1
               ? "COUNT(DISTINCT " + of.get(0) + ")"
-              // (a list with a missing value is no combination, and is not counted)
-              : "COUNT(DISTINCT CASE WHEN "
-                  + of.stream().map(name -> name + " IS NOT NULL").collect(Collectors.joining(" AND "))
-                  + " THEN (" + String.join(", ", of) + ") END)";
+              : dialect.countDistinct(of);
       case "sum" -> "SUM(" + of.get(0) + ")";
       case "avg" -> "AVG(" + of.get(0) + ")";
       default -> {
         boolean least = one.fn().equals("min");
         AtColumn held = level.computed.get(one.alias()).held();
         boolean yes = held != null && held.design().equals("boolean");
-        yield (yes ? least ? "BOOL_AND" : "BOOL_OR" : least ? "MIN" : "MAX") + "(" + of.get(0) + ")";
+        yield dialect.extreme(least, yes, of.get(0));
       }
     };
   }
 
-  /** Any of the values of a column that is the same in the whole group. */
-  private static String any(String column, Source source) {
-    String type =
-        source.held() == null ? "" : source.held().sqlType().trim().toLowerCase(java.util.Locale.ROOT);
-    if (type.startsWith("bool") && !type.endsWith("[]")) {
-      return "BOOL_AND(" + column + ")";
-    }
-    return type.endsWith("[]") || ORDERED.matcher(type).matches()
-        ? "MIN(" + column + ")"
-        : "(ARRAY_AGG(" + column + "))[1]";
-  }
-
   /** Arithmetic in floating point, whatever the types of the columns; nothing over zero. */
-  private static String expression(Object expr, Function<String, String> names) {
+  private String expression(Object expr, Function<String, String> names) {
     if (expr instanceof Number n) {
-      return number(JsValues.number(n.doubleValue()));
+      return dialect.floating(JsValues.number(n.doubleValue()));
     }
     if (expr instanceof String name) {
-      return number(names.apply(name));
+      return dialect.floating(names.apply(name));
     }
     Map<String, Object> node = Values.object(expr);
     String op = (String) node.get("$op");
@@ -330,37 +310,12 @@ final class TotalsSql {
         : "(" + args.get(0) + " " + op + " " + args.get(1) + ")";
   }
 
-  private static String number(String text) {
-    return "CAST(" + text + " AS DOUBLE PRECISION)";
-  }
-
   // ── Calendar ──────────────────────────────────────────────────────────────
 
-  /**
-   * The first day of the bucket in its time zone ({@code 2024-02-26}), or the hour. The zone is
-   * written into the text: with a parameter the groups would not be those of the column.
-   */
-  private static String bucket(Bucket bucket) {
+  private String bucket(Bucket bucket) {
     if (!ZONE.matcher(bucket.zone()).matches()) {
       throw RequestException.invalidQuery("$select", "Unknown time zone \"" + bucket.zone() + "\"");
     }
-    String column = Sql.quote(bucket.of().name());
-    String time =
-        "(to_timestamp(" + column + "::double precision / 1000) AT TIME ZONE '" + bucket.zone() + "')";
-    String day = time + "::date";
-    String start =
-        switch (bucket.unit()) {
-          case "hour" -> time;
-          case "day" -> day;
-          case "week" ->
-              "(" + day + " - ((EXTRACT(ISODOW FROM " + day + ")::int - " + bucket.weekStart()
-                  + " + 7) % 7))";
-          case "month", "quarter", "year" ->
-              "date_trunc('" + bucket.unit() + "', " + day + "::timestamp)";
-          default -> throw new IllegalArgumentException("Unknown unit: " + bucket.unit());
-        };
-    String format = bucket.unit().equals("hour") ? "YYYY-MM-DD\"T\"HH24\":00\"" : "YYYY-MM-DD";
-    return "CASE WHEN " + column + " >= " + FROM_TIME + " AND " + column + " < " + TO_TIME
-        + " THEN to_char(" + start + "::timestamp, '" + format + "') END";
+    return dialect.bucket(Sql.quote(bucket.of().name()), bucket);
   }
 }

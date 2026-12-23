@@ -10,6 +10,7 @@ dependencies {
 }
 
 tasks.test {
+  maxParallelForks = 4
   inputs.dir("../conformance/golden/tables")
   inputs.file("../conformance/golden/search.json")
   // Another export of conformance/db.ts: -Ptables.dir=/path

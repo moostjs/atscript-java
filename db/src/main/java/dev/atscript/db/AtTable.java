@@ -59,6 +59,7 @@ public final class AtTable {
 
   private final AtNode type;
   private final Map<String, Object> layout;
+  private final Dialect dialect;
   private final Map<String, AtColumn> columns;
   private final Map<String, Empty> objects;
   private final List<RowId> rowIds;
@@ -81,11 +82,12 @@ public final class AtTable {
     this.type = type;
     this.known = known;
     this.layout = type.layout();
+    this.dialect = Dialect.of((String) layout.get("dialect"));
     boolean manualFilters = "manual".equals(type.meta("db.table.filterable"));
     boolean manualSorts = "manual".equals(type.meta("db.table.sortable"));
     Map<String, AtColumn> columns = new LinkedHashMap<>();
     for (Object raw : list("columns")) {
-      AtColumn column = new AtColumn(object(raw), manualFilters, manualSorts);
+      AtColumn column = new AtColumn(object(raw), dialect, manualFilters, manualSorts);
       columns.put(column.path(), column);
     }
     Map<String, Empty> objects = new LinkedHashMap<>();
@@ -177,6 +179,11 @@ public final class AtTable {
 
   public AtNode type() {
     return type;
+  }
+
+  /** The database the table is in. */
+  Dialect dialect() {
+    return dialect;
   }
 
   public String name() {

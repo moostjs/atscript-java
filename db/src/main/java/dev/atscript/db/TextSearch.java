@@ -66,6 +66,7 @@ final class TextSearch {
                 Map.of(
                     "path", "$snippet", "column", "$snippet", "design", "string", "sql", "TEXT",
                     "node", table.columns().values().iterator().next().type()),
+                table.dialect(),
                 false,
                 false);
   }

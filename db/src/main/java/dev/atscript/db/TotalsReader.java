@@ -203,6 +203,7 @@ final class TotalsReader {
     values(level);
     TotalsSql sql =
         new TotalsSql(
+            table.dialect(),
             level,
             new Sql(table.quoted(), List.of()),
             search.within(source.where(search.filter(), rules)),
@@ -250,11 +251,13 @@ final class TotalsReader {
     values(level);
     TotalsSql sql =
         new TotalsSql(
+            table.dialect(),
             level,
             new Sql("(" + rows.text() + ") AS \"__as_inner\"", rows.params()),
             Sql.ALWAYS,
             where ->
                 FilterSql.condition(
+                    table.dialect(),
                     where,
                     name -> {
                       AtColumn column = inner.result(name).column();

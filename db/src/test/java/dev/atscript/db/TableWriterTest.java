@@ -300,6 +300,7 @@ class TableWriterTest {
               Map.of(
                   "path", "line", "column", "line", "design", "string", "sql", "TEXT", "node",
                   AtGraph.load(TableReader.class, "controls.json").type("controls.as", "OneControls")),
+              PostgresDialect.INSTANCE,
               false,
               false));
 

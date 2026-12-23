@@ -10,13 +10,7 @@ final class GeoSearch {
   record Index(String name, AtColumn column) {}
 
   /** A point as clients write it: longitude, then latitude. */
-  record Point(double lng, double lat) {
-    static final String SQL = "ST_SetSRID(ST_MakePoint(?, ?), 4326)::geography";
-
-    List<Object> params() {
-      return List.of(lng, lat);
-    }
-  }
+  record Point(double lng, double lat) {}
 
   /**
    * The rows asked for: within some meters of a point, and not nearer than others.
@@ -25,20 +19,16 @@ final class GeoSearch {
    * @param least null for none
    * @param ties the primary key, so that a row is on one page only
    */
-  record Near(AtColumn column, Point point, Double most, Double least, List<AtColumn> ties)
+  record Near(
+      Dialect dialect, AtColumn column, Point point, Double most, Double least, List<AtColumn> ties)
       implements Ranking {
-    /** The database rounds a distance it tells, but not one it looks up: a millimeter is enough. */
-    private static final double ROUNDED = 0.001;
-
     @Override
     public Sql select(String columns, Sql from) {
       String name = Sql.quote(column.name());
-      Sql rows =
-          new Sql("ST_Distance(" + name + ", " + Point.SQL + ") AS " + DISTANCE, point.params());
-      rows = Sql.join(List.of(rows, from), "", "SELECT " + columns, "");
+      Sql distance = dialect.distance(name, point).then(" AS " + DISTANCE);
+      Sql rows = Sql.join(List.of(distance, from), "", "SELECT " + columns, "");
       if (most != null) {
-        // (says nothing new, but the database can look it up in the index)
-        rows = rows.and(within(name, point, most + ROUNDED));
+        rows = rows.and(dialect.around(name, point, most));
       }
       List<Object> params = new ArrayList<>(rows.params());
       String text = " FROM (" + rows.text() + ") AS \"_g\" WHERE " + DISTANCE + " IS NOT NULL";
@@ -175,17 +165,11 @@ final class GeoSearch {
   }
 
   /** The condition that a point is in a checked circle. */
-  static Sql within(String name, Object operand) {
+  static Sql within(Dialect dialect, String name, Object operand) {
     Map<String, Object> circle = Values.object(operand);
-    return within(
+    return dialect.within(
         name,
         point((List<?>) circle.get("center")),
         ((Number) circle.get("radius")).doubleValue());
-  }
-
-  private static Sql within(String name, Point point, double meters) {
-    List<Object> params = new ArrayList<>(point.params());
-    params.add(meters);
-    return new Sql("ST_DWithin(" + name + ", " + Point.SQL + ", ?)", params);
   }
 }

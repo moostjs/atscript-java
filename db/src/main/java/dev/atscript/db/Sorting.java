@@ -70,8 +70,6 @@ final class Sorting {
     if (nulls == null || !nullable(table, column)) {
       return key;
     }
-    // (PostgreSQL puts NULL after every value; naming its own order would keep an index unused)
-    boolean first = nulls.equals("first");
-    return first == descending ? key : key + (first ? " NULLS FIRST" : " NULLS LAST");
+    return key + table.dialect().nulls(descending, nulls.equals("first"));
   }
 }

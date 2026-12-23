@@ -217,7 +217,7 @@ final class RelationReader {
             .find(
                 List.of(),
                 both,
-                FilterSql.matching(here, distinct(keys))
+                FilterSql.matching(between.dialect(), here, distinct(keys))
                     .and(FilterSql.where(between, via.filter())),
                 "",
                 null,
@@ -296,7 +296,8 @@ final class RelationReader {
   }
 
   private static Sql where(List<AtColumn> remote, List<List<Object>> keys, Load load) {
-    return FilterSql.matching(remote, keys).and(load.source.where(load.filter, load.rules));
+    return FilterSql.matching(load.source.table.dialect(), remote, keys)
+        .and(load.source.where(load.filter, load.rules));
   }
 
   private static Map<String, Object> both(Map<String, Object> one, Map<String, Object> other) {

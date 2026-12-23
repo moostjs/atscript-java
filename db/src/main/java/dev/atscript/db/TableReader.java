@@ -295,6 +295,7 @@ public final class TableReader {
     String index = controls.get("$index") instanceof String name && !name.isEmpty() ? name : null;
     Near near =
         new Near(
+            table.dialect(),
             table.geo().index(index, rules).column(),
             center,
             most,

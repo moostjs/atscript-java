@@ -20,9 +20,6 @@ public final class AtColumn {
 
   private static final Set<String> TIMES = Set.of("timestamp", "created", "updated");
 
-  private static final Set<String> NARROW_INTEGERS =
-      Set.of("SMALLINT", "INT2", "SMALLSERIAL", "INTEGER", "INT", "INT4", "SERIAL");
-
   private final String path;
   private final String name;
   private final String design;
@@ -41,7 +38,8 @@ public final class AtColumn {
   private final boolean point;
   private final boolean vector;
 
-  AtColumn(Map<String, Object> raw, boolean manualFilters, boolean manualSorts) {
+  AtColumn(
+      Map<String, Object> raw, Dialect dialect, boolean manualFilters, boolean manualSorts) {
     this.raw = raw;
     path = (String) raw.get("path");
     name = (String) raw.get("column");
@@ -71,7 +69,7 @@ public final class AtColumn {
     json = sql.equals("json") || sql.equals("jsonb");
     text = raw.containsKey("text");
     vector = type.meta("db.search.vector") != null;
-    narrow = NARROW_INTEGERS.contains(sqlType.trim().toUpperCase(Locale.ROOT));
+    narrow = dialect.narrow(sqlType);
   }
 
   /** A column of a query itself: a total, an expression. It is no field and has no {@link #type}. */
