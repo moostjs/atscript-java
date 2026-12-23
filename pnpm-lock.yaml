@@ -83,6 +83,10 @@ importers:
 
   packages/java:
     dependencies:
+      '@atscript/db':
+        specifier: ^0.1.242
+        version: 0.1.242(@atscript/core@0.2.51)(@atscript/typescript@0.2.51)(@uniqu/core@0.6.1)
+    devDependencies:
       '@atscript/core':
         specifier: 0.2.51
         version: 0.2.51

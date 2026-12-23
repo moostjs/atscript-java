@@ -1,16 +1,59 @@
 {
   "name": "@atscript/java",
   "version": "0.1.0",
-  "private": true,
-  "description": "Java code generation for Atscript models",
+  "description": "Generates Java classes from Atscript models, for the dev.atscript libraries and Spring Boot",
+  "keywords": [
+    "atscript",
+    "codegen",
+    "java",
+    "spring-boot"
+  ],
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/moostjs/atscript-java.git",
+    "directory": "packages/java"
+  },
+  "bin": {
+    "atscript-java": "./dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "models"
+  ],
   "type": "module",
+  "sideEffects": false,
+  "types": "./dist/index.d.ts",
   "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
     "./presets.as": "./models/presets.as",
     "./package.json": "./package.json"
   },
-  "dependencies": {
+  "publishConfig": {
+    "access": "public"
+  },
+  "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.build.json && chmod +x dist/cli.js",
+    "prepack": "pnpm build"
+  },
+  "devDependencies": {
     "@atscript/core": "0.2.51",
     "@atscript/typescript": "0.2.51"
+  },
+  "peerDependencies": {
+    "@atscript/core": "^0.2.51",
+    "@atscript/typescript": "^0.2.51",
+    "@atscript/db": "^0.1.242"
+  },
+  "peerDependenciesMeta": {
+    "@atscript/db": {
+      "optional": true
+    }
+  },
+  "engines": {
+    "node": ">=22"
   }
 }

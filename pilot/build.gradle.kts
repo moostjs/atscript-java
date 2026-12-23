@@ -2,27 +2,18 @@
 plugins {
   java
   id("org.springframework.boot")
+  id("dev.atscript")
 }
 
-val generated = layout.buildDirectory.dir("generated/atscript")
+atscript {
+  packageName = "dev.atscript.pilot.models"
+  // (an application has it in its node_modules)
+  generator = file("../packages/java/src/cli.ts")
+}
 
-val generateModels by tasks.registering(Exec::class) {
-  inputs.dir("src/main/atscript")
+tasks.generateAtscript {
   inputs.dir("../packages/java/src")
   inputs.dir("../packages/java/models")
-  inputs.files("atscript.config.mjs", "../pnpm-lock.yaml")
-  outputs.dir(generated)
-  val out = generated.get().asFile
-  commandLine(
-      "node", "../packages/java/src/cli.ts",
-      "--package", "dev.atscript.pilot.models",
-      "--out", "$out/java",
-      "--resources", "$out/resources")
-}
-
-sourceSets.main {
-  java.srcDir(files(generated.map { it.dir("java") }).builtBy(generateModels))
-  resources.srcDir(files(generated.map { it.dir("resources") }).builtBy(generateModels))
 }
 
 dependencies {

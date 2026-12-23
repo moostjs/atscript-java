@@ -21,3 +21,6 @@ subprojects {
     tasks.withType<Test>().configureEach { useJUnitPlatform() }
   }
 }
+
+// (a build of its own, so that the pilot can be built with it)
+tasks.register("build") { dependsOn(gradle.includedBuild("gradle-plugin").task(":build")) }

@@ -1,3 +1,6 @@
+// (the pilot is built with it, as any application)
+pluginManagement { includeBuild("gradle-plugin") }
+
 rootProject.name = "atscript-java"
 
 include("runtime")
