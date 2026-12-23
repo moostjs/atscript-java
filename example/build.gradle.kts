@@ -4,9 +4,9 @@ plugins {
   id("dev.atscript") version "0.1.0"
 }
 
-java { toolchain { languageVersion = JavaLanguageVersion.of(21) } }
-
 repositories { mavenCentral() }
+
+tasks.withType<JavaCompile> { options.release = 17 }
 
 atscript { packageName = "com.example.shop.models" }
 

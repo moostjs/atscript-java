@@ -1,0 +1,99 @@
+import { defineConfig } from 'vitepress'
+import llmstxtPlugin from 'vitepress-plugin-llmstxt'
+
+import { atscriptGrammar } from './grammar'
+
+const TITLE = 'Atscript for Java'
+const DESCRIPTION =
+  'Java records, validation, database tables and REST endpoints for Spring Boot, from the Atscript models your UI uses'
+
+const sidebar = [
+  {
+    text: 'Getting Started',
+    items: [
+      { text: 'Overview', link: '/guide/' },
+      { text: 'Quick Start', link: '/guide/quick-start' },
+      { text: 'Setup', link: '/guide/setup' },
+    ],
+  },
+  {
+    text: 'Models',
+    items: [
+      { text: 'Records and Validation', link: '/models/' },
+      { text: 'JSON Schema and OpenAPI', link: '/models/openapi' },
+    ],
+  },
+  {
+    text: 'Tables',
+    items: [
+      { text: 'Overview', link: '/tables/' },
+      { text: 'Table Controllers', link: '/tables/controllers' },
+      { text: 'Actions', link: '/tables/actions' },
+      { text: 'Saved Table Presets', link: '/tables/presets' },
+      { text: 'Tables in Your Own Code', link: '/tables/rows' },
+      { text: 'Databases', link: '/tables/databases' },
+    ],
+  },
+  {
+    text: 'Access Control',
+    items: [
+      { text: 'Roles', link: '/access/' },
+      { text: 'Roles and Scopes in Detail', link: '/access/roles' },
+      { text: 'Rules Written by Hand', link: '/access/rules' },
+      { text: 'Sign-In with an aooth Server', link: '/access/sign-in' },
+    ],
+  },
+]
+
+export default defineConfig({
+  sitemap: { hostname: 'https://java.atscript.dev' },
+  // One address per page for search engines: the same as in the sitemap.
+  transformHead: ({ pageData }) => {
+    if (pageData.isNotFound) return []
+    const path = pageData.relativePath.replace(/(^|\/)index\.md$/, '$1').replace(/\.md$/, '')
+    return [['link', { rel: 'canonical', href: `https://java.atscript.dev/${path}` }]]
+  },
+  title: TITLE,
+  description: DESCRIPTION,
+  lang: 'en-US',
+  lastUpdated: true,
+  cleanUrls: true,
+  vite: { plugins: [llmstxtPlugin({ hostname: 'java.atscript.dev' })] },
+  head: [
+    ['link', { rel: 'icon', href: '/logo.svg' }],
+    ['meta', { name: 'theme-color', content: '#471AEC' }],
+    ['meta', { property: 'og:type', content: 'website' }],
+    ['meta', { property: 'og:title', content: TITLE }],
+    ['meta', { property: 'og:description', content: DESCRIPTION }],
+    ['script', { async: '', src: 'https://scripts.simpleanalyticscdn.com/latest.js' }],
+  ],
+  markdown: {
+    theme: { light: 'github-light', dark: 'github-dark' },
+    languages: ['java', 'kotlin', 'xml', 'typescript', 'javascript', 'vue', 'json', 'yaml', 'bash', atscriptGrammar as any],
+  },
+  themeConfig: {
+    logo: '/logo.svg',
+    siteTitle: TITLE,
+    nav: [
+      { text: 'Guide', link: '/guide/quick-start' },
+      { text: 'Tables', link: '/tables/' },
+      { text: 'Access Control', link: '/access/' },
+      {
+        text: 'Ecosystem',
+        items: [
+          { text: 'Atscript', link: 'https://atscript.dev' },
+          { text: 'Atscript DB', link: 'https://db.atscript.dev' },
+          { text: 'Atscript UI', link: 'https://ui.atscript.dev' },
+        ],
+      },
+    ],
+    sidebar,
+    socialLinks: [{ icon: 'github', link: 'https://github.com/moostjs/atscript-java' }],
+    search: { provider: 'local' },
+    editLink: {
+      pattern: 'https://github.com/moostjs/atscript-java/edit/main/docs/:path',
+      text: 'Edit this page on GitHub',
+    },
+    footer: { message: 'Released under the MIT License.' },
+  },
+})

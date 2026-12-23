@@ -1,0 +1,62 @@
+---
+outline: deep
+---
+
+# Databases
+
+Atscript tables in Java run on PostgreSQL, SQLite, MySQL and MongoDB with the same models and the same HTTP answers. The adapter named in `atscript.config` when the Java classes are generated must be the one of the database the app uses.
+
+## What each database needs
+
+| Database | Spring dependency | Address |
+| --- | --- | --- |
+| PostgreSQL | `spring-boot-starter-jdbc` | `spring.datasource.url` |
+| SQLite | `spring-boot-starter-jdbc`, `org.xerial:sqlite-jdbc` | `jdbc:sqlite:app.db?foreign_keys=true&transaction_mode=IMMEDIATE` |
+| MySQL | `spring-boot-starter-jdbc`, `com.mysql:mysql-connector-j` | `spring.datasource.url` |
+| MongoDB | `spring-boot-starter-mongodb` | `spring.mongodb.uri`, with a database name |
+
+The PostgreSQL driver comes with `atscript-db`. The two parameters of the SQLite address are required: without foreign keys the library refuses the connection.
+
+## Search by database
+
+| | PostgreSQL | SQLite | MySQL | MongoDB |
+| --- | --- | --- | --- | --- |
+| Text search (`@db.index.fulltext`) | yes | yes | yes | yes |
+| Search near a point (`@db.index.geo`) | with PostGIS | yes | yes | yes |
+| Atlas Search (`@db.mongo.search.*`) | – | – | – | with Atlas |
+| Vector search (`@db.search.vector`) | with pgvector | no | no | with Atlas |
+
+`/meta` tells clients which of them a table has. Vector search needs an `Embedding` bean, which turns the search text into a vector.
+
+## Atlas Search and vector search on MongoDB
+
+Both need MongoDB Atlas, or the local Atlas image `mongodb/mongodb-atlas-local`. `asc db sync` creates the search indexes. On any other MongoDB server such a query is answered with 501 `SEARCH_NOT_SUPPORTED`; everything else works there.
+
+- A table with several search indexes takes `$index=<name>`. `$fuzzy` allows typing mistakes, as the index says by default.
+- Atlas updates its indexes a moment after a write, so a new row is not found at once.
+- A vector search looks at 10,000 nearest rows at most: `$skip` and `$limit` together may not be more, else the answer is 400.
+- `$sort` on a vector search reorders the rows it found.
+
+## Transactions
+
+A write request is stored as a whole or not at all, with its related rows. `database.transaction(() -> …)` does the same for application code; on SQL databases `@Transactional` works too.
+
+On MongoDB, transactions need a replica set; on a standalone server every write stands alone. MongoDB may run a transaction's work again after a conflict, so the work passed to `database.transaction` must do nothing outside the database that may not happen twice.
+
+## Encrypted fields
+
+`@db.encrypted` fields need a `FieldCipher` bean with 32-byte keys. Values are sealed with AES-256-GCM in the same format the TypeScript server uses, so both can share a database.
+
+```java
+@Bean
+FieldCipher cipher(@Value("${app.key}") String key) {
+  return new FieldCipher("k1", Map.of("k1", key));
+}
+```
+
+New values get the key named first; keep older keys in the map while values sealed with them exist. `readingPlainValues()` accepts values stored before the field was encrypted.
+
+## See also
+
+- [Setup](/guide/setup)
+- [Overview](/guide/)
