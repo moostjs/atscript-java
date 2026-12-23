@@ -7,16 +7,19 @@ import dev.atscript.db.FieldCipher;
 import dev.atscript.db.JdbcDatabase;
 import dev.atscript.db.MongoDatabase;
 import dev.atscript.db.Transactions;
+import io.swagger.v3.core.converter.ModelConverter;
 import jakarta.servlet.ServletContext;
 import java.util.function.Supplier;
 import javax.sql.DataSource;
 import org.apache.tomcat.util.buf.EncodedSolidusHandling;
+import org.springdoc.core.customizers.GlobalOperationComponentsCustomizer;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.config.ConfigurableListableBeanFactory;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.boot.mongodb.autoconfigure.MongoConnectionDetails;
 import org.springframework.boot.tomcat.servlet.TomcatServletWebServerFactory;
@@ -108,6 +111,28 @@ public class AtscriptAutoConfiguration {
             "spring.mongodb.uri names no database: mongodb://<host>/<database>");
       }
       return new MongoDatabase(client, name, cipher.getIfAvailable());
+    }
+  }
+
+  /**
+   * The models and the endpoints of tables in the OpenAPI document of an app that has springdoc. (A
+   * document of OpenAPI 3.0 cannot hold JSON Schemas: such an app gets what springdoc knows.)
+   */
+  @Configuration(proxyBeanMethods = false)
+  @ConditionalOnClass({GlobalOperationComponentsCustomizer.class, ModelConverter.class})
+  @ConditionalOnProperty(
+      name = "springdoc.api-docs.version",
+      havingValue = "openapi_3_1",
+      matchIfMissing = true)
+  static class OpenApi {
+    @Bean
+    OpenApiSchemas atscriptOpenApiSchemas() {
+      return new OpenApiSchemas();
+    }
+
+    @Bean
+    OpenApiTables atscriptOpenApiTables(OpenApiSchemas schemas) {
+      return new OpenApiTables(schemas);
     }
   }
 

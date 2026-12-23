@@ -18,6 +18,7 @@ import { MoostHttp } from '@moostjs/event-http'
 import { Inherit, Moost } from 'moost'
 
 import { dumpGraph, loadModels } from '../packages/java/src/graph.ts'
+import { jsonSchemas } from '../packages/java/src/schemas.ts'
 import type { TTableLayout } from '../packages/java/src/tables.ts'
 import { aggregateRequests } from './aggregate-requests.ts'
 import { fill, liveRequests } from './fill.ts'
@@ -273,6 +274,7 @@ mkdirSync(args.out, { recursive: true })
 const write = (file: string, data: unknown) =>
   writeFileSync(path.join(args.out, file), `${JSON.stringify(data)}\n`)
 write('graph.json', graph)
+if (!args.database) write('schemas.json', jsonSchemas(models))
 write('meta.json', meta)
 write('reads.json', { bodies: [...bodies.keys()], tables: reads })
 write('totals.json', { bodies: [...groupedBodies.keys()], tables: grouped })

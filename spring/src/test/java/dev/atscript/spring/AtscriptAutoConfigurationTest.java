@@ -77,6 +77,16 @@ class AtscriptAutoConfigurationTest {
         .run(context -> assertThat(context).hasNotFailed().doesNotHaveBean(Database.class));
   }
 
+  /** (a document of OpenAPI 3.0 cannot hold the schemas) */
+  @Test
+  void describesTheApiWhereTheAppDoes() {
+    app.run(context -> assertThat(context).hasSingleBean(OpenApiTables.class));
+    app.withPropertyValues("springdoc.api-docs.version=openapi_3_0")
+        .run(context -> assertThat(context).hasNotFailed().doesNotHaveBean(OpenApiTables.class));
+    app.withClassLoader(new FilteredClassLoader("org.springdoc", "io.swagger"))
+        .run(context -> assertThat(context).hasNotFailed().doesNotHaveBean("atscriptOpenApiTables"));
+  }
+
   @Test
   void staysOutOfOtherApps() {
     new ApplicationContextRunner()

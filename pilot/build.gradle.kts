@@ -28,6 +28,8 @@ dependencies {
   implementation(platform(org.springframework.boot.gradle.plugin.SpringBootPlugin.BOM_COORDINATES))
   implementation(project(":atscript-spring-boot-starter"))
   implementation("org.springframework.boot:spring-boot-starter-jdbc")
+  // (describes the API at /v3/api-docs, and shows it at /swagger-ui.html)
+  implementation("org.springdoc:springdoc-openapi-starter-webmvc-ui:3.3.0")
   testImplementation("org.springframework.boot:spring-boot-starter-webmvc-test")
 }
 

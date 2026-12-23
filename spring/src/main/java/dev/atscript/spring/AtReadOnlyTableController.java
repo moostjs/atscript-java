@@ -257,6 +257,18 @@ public abstract class AtReadOnlyTableController<T extends AtModel> {
     return Set.of();
   }
 
+  /** What {@code /meta} would tell a client that may see and do everything. */
+  Map<String, Object> facts() {
+    return TableMeta.of(
+        reader.table(),
+        null,
+        ReadRules.ALL,
+        writable(),
+        reader.actions().meta("", ReadRules.ALL, ActionRules.ALL),
+        this::pathOf,
+        embedding() != null);
+  }
+
   /** {@code fixed}: whether others can refer to the table by its path. */
   private Served describe(
       String path,

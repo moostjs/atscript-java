@@ -68,12 +68,18 @@ public abstract class AtListController<T extends AtModel> {
     this.translating = translating;
   }
 
-  /** The id of the model of a list, or null for a bean that serves none. */
-  static String typeOf(Object bean) {
+  /** The rows of a list, or null for a bean that serves none. */
+  static ListReader of(Object bean) {
     Object target = AopProxyUtils.getSingletonTarget(bean);
     return (target == null ? bean : target) instanceof AtListController<?> list
-        ? list.reader.type().id()
+        ? list.reader
         : null;
+  }
+
+  /** The id of the model of a list, or null for a bean that serves none. */
+  static String typeOf(Object bean) {
+    ListReader list = of(bean);
+    return list == null ? null : list.type().id();
   }
 
   @Meta

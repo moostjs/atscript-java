@@ -13,7 +13,16 @@ dependencies {
   compileOnly("org.mongodb:mongodb-driver-sync:5.13.0")
   testImplementation("org.mongodb:mongodb-driver-sync:5.13.0")
   testRuntimeOnly("com.mysql:mysql-connector-j:26.10.0")
+  testImplementation("com.networknt:json-schema-validator:3.0.9")
   testImplementation("com.zaxxer:HikariCP:7.0.2")
+}
+
+// (schemas are read from resources)
+sourceSets.test {
+  resources {
+    srcDir("../conformance/golden")
+    include("tables/graph.json", "tables/schemas.json")
+  }
 }
 
 tasks.test {

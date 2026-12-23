@@ -13,8 +13,11 @@ dependencies {
   // (or spring-boot-starter-mongodb)
   compileOnly("org.springframework.boot:spring-boot-mongodb")
   compileOnly("org.mongodb:mongodb-driver-sync")
+  // (an app that describes its API has it: springdoc-openapi-starter-webmvc-ui, or -api)
+  compileOnly("org.springdoc:springdoc-openapi-starter-webmvc-api:3.3.0")
   compileOnly("org.springframework.security:spring-security-core")
   testImplementation("org.springframework.boot:spring-boot-starter-jdbc")
   testImplementation("org.springframework.boot:spring-boot-starter-mongodb")
+  testImplementation("org.springdoc:springdoc-openapi-starter-webmvc-api:3.3.0")
   testImplementation("org.springframework.boot:spring-boot-starter-test")
 }
