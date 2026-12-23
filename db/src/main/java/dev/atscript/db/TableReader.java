@@ -145,7 +145,7 @@ public final class TableReader {
 
   /** {@link #query(String, ReadRules)}, listing the actions these rules allow. */
   public Object query(String query, ReadRules rules, ActionRules actionRules) {
-    return query(parsed(query), rules, actionRules);
+    return query(parsed(query, rules), rules, actionRules);
   }
 
   Object query(Map<String, Object> parsed, ReadRules rules, ActionRules actionRules) {
@@ -228,7 +228,7 @@ public final class TableReader {
 
   /** {@link #pages(String, ReadRules)}, listing the actions these rules allow. */
   public Map<String, Object> pages(String query, ReadRules rules, ActionRules actionRules) {
-    Map<String, Object> parsed = parsed(query);
+    Map<String, Object> parsed = parsed(query, rules);
     totals.refuse(Values.object(parsed.get("controls")));
     Request request = checked(parsed, PAGES, QueryKind.PAGES, rules);
     check(request, rules);
@@ -286,7 +286,7 @@ public final class TableReader {
    * $distance} in meters. A List; with {@code $page} or {@code $size} as {@link #pages}.
    */
   public Object geo(String query, ReadRules rules, ActionRules actionRules) {
-    Map<String, Object> parsed = parsed(query);
+    Map<String, Object> parsed = parsed(query, rules);
     Map<String, Object> controls = Values.object(parsed.get("controls"));
     Point center = GeoSearch.center(controls.get("$center"));
     Double most = GeoSearch.meters(controls, "$maxDistance");
@@ -412,7 +412,7 @@ public final class TableReader {
 
   /** The controls of a request for one row. Groups are nothing it knows, whatever is asked of them. */
   private Request ofOne(OneQuery parts, ReadRules rules) {
-    Map<String, Object> parsed = parsed(parts.controls());
+    Map<String, Object> parsed = parsed(parts.controls(), rules);
     Map<String, Object> controls = Values.object(parsed.get("controls"));
     totals.check(controls);
     return checked(parsed, ONE, QueryKind.ONE, rules);
@@ -427,10 +427,37 @@ public final class TableReader {
     return (Map<String, Set<String>>) parsed.get("insights");
   }
 
-  private static Request checked(
+  private Request checked(
       Map<String, Object> parsed, Validator validator, QueryKind kind, ReadRules rules) {
     Request out = checked(parsed, validator);
     allow(kind, out.controls, rules);
+    allowRelated(table, out.with, rules);
+    return out;
+  }
+
+  private static void allowRelated(AtTable table, List<With> with, ReadRules rules) {
+    if (rules == ReadRules.ALL) {
+      return;
+    }
+    for (With entry : with) {
+      AtTable.Relation relation = table.relationNamed(entry.name());
+      if (relation != null && table.visible(entry.name(), rules)) {
+        ReadRules inside = rules.related(entry.name());
+        allow(QueryKind.RELATED, entry.controls(), inside);
+        allowRelated(table.related(relation), entry.with(), inside);
+      }
+    }
+  }
+
+  /** A query, once the rules have seen the relations it uses. */
+  private Map<String, Object> parsed(String query, ReadRules rules) {
+    Map<String, Object> out = parsed(query);
+    if (rules != ReadRules.ALL) {
+      UsedRelations uses = new UsedRelations();
+      uses.with(With.of(Values.object(out.get("controls")).get("$with")));
+      uses.filter(Values.object(out.get("filter")));
+      uses.tell(table, rules);
+    }
     return out;
   }
 

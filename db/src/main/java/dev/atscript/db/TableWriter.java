@@ -89,7 +89,10 @@ public final class TableWriter {
     Level level = new Level(reads, 0, clock.millis());
     writer.prepareInsert(rows, level, ignore);
     boolean single =
-        writes.check() == null && (!ignore || rows.size() < 2) && !writer.checks().in(rows);
+        writes.check() == null
+            && writes.guard() == null
+            && (!ignore || rows.size() < 2)
+            && !writer.checks().in(rows);
     Supplier<List<Object>> insert =
         () -> {
           // (writing changes the rows, and may have to start again)
@@ -97,6 +100,7 @@ public final class TableWriter {
               single || !store.repeats()
                   ? rows
                   : rows.stream().map(row -> Values.object(Values.copy(row))).toList();
+          guard(writes, WriteAction.INSERT, rows, List.of(), ignore);
           List<Object> ids = writer.insert(fresh, level, ignore).ids();
           check(writes, WriteAction.INSERT, filters(ids));
           return ids;
@@ -203,7 +207,7 @@ public final class TableWriter {
     if (view != null) {
       out.forEach(row -> row.keySet().removeAll(view.table.own()));
     }
-    if (reads != ReadRules.ALL) {
+    if (reads != ReadRules.ALL && !writes.takesHidden()) {
       out.forEach(row -> refuseHidden(row, "", reads));
     }
     if (writes != WriteRules.ALL) {
@@ -287,9 +291,11 @@ public final class TableWriter {
       boolean several,
       Function<List<RowWriter.Item>, RowWriter.Changed> write) {
     boolean nested = writer.checks().in(items.stream().map(item -> item.row).toList());
-    boolean together = several || nested || writes.check() != null;
+    boolean together =
+        several || nested || writes.check() != null || writes.guard() != null;
     Supplier<RowWriter.Changed> run =
         () -> {
+          guard(writes, action, rowsOf(items), items, false);
           RowWriter.Changed changed =
               write.apply(
                   together && store.repeats()
@@ -336,6 +342,67 @@ public final class TableWriter {
     Map<String, Object> both = new LinkedHashMap<>(key);
     both.putAll(seen.get(0));
     return writer.remove(both, ReadRules.ALL);
+  }
+
+  // ── Before the write ──────────────────────────────────────────────────────
+
+  private static List<Map<String, Object>> rowsOf(List<RowWriter.Item> items) {
+    return items.stream().map(item -> item.row).toList();
+  }
+
+  private void guard(
+      WriteRules writes,
+      WriteAction action,
+      List<Map<String, Object>> rows,
+      List<RowWriter.Item> items,
+      boolean ignores) {
+    WriteRules.Guard guard = writes.guard();
+    if (guard == null) {
+      return;
+    }
+    List<Map<String, Object>> keys = items.stream().map(item -> item.key).distinct().toList();
+    guard.check(
+        new WriteRules.Writing() {
+          @Override
+          public WriteAction action() {
+            return action;
+          }
+
+          @Override
+          public List<Map<String, Object>> rows() {
+            return rows;
+          }
+
+          @Override
+          public boolean ignoresConflicts() {
+            return ignores;
+          }
+
+          @Override
+          public int targets() {
+            return keys.size();
+          }
+
+          @Override
+          public long matching(Map<String, Object> condition) {
+            table.gate().scope(condition);
+            return counted(keys, condition);
+          }
+
+          @Override
+          public List<WriteRules.Referred> referred() {
+            return writer.referred(rows, items);
+          }
+        });
+  }
+
+  /** How many of the rows with some keys meet a condition. */
+  private long counted(List<Map<String, Object>> keys, Map<String, Object> condition) {
+    if (keys.isEmpty()) {
+      return 0;
+    }
+    Map<String, Object> any = keys.size() == 1 ? keys.get(0) : Map.of("$or", keys);
+    return store.count(condition.isEmpty() ? any : Map.of("$and", List.of(any, condition)));
   }
 
   // ── After the write ───────────────────────────────────────────────────────

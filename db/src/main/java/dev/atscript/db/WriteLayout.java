@@ -12,12 +12,14 @@ final class WriteLayout {
   record Default(String path, Object value, String function) {}
 
   /**
-   * @param to the columns of the target, where the database does not tell which key is wrong; or its
-   *     fields, where the application has to look for the row
-   * @param table the target, for the application to look; else null
+   * @param refers the fields of the target
+   * @param to its columns, where the database does not tell which key is wrong
+   * @param type the type of the target, or null if the models do not have it
+   * @param looked whether the application has to look for the row
    */
   record ForeignKey(
-      List<String> fields, List<String> columns, String target, List<String> to, AtNode table) {}
+      List<String> fields, List<String> columns, String target, List<String> refers,
+      List<String> to, AtNode type, boolean looked) {}
 
   /**
    * Rows of another table that refer to those of this one by {@code to}, where it is up to the
@@ -78,8 +80,10 @@ final class WriteLayout {
                         strings(f, "fields"),
                         strings(f, "columns"),
                         (String) f.get("target"),
+                        strings(f, "refers"),
                         strings(f, "to"),
-                        (AtNode) f.get("table")))
+                        (AtNode) f.get("table"),
+                        f.containsKey("looked")))
             .toList();
     references =
         list("references").stream()

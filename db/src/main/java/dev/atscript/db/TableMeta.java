@@ -71,6 +71,33 @@ public final class TableMeta {
       List<Map<String, Object>> actions,
       UnaryOperator<String> paths,
       boolean vectors) {
+    return of(table, httpPath, rules, rules, writes, actions, paths, vectors);
+  }
+
+  /**
+   * The same with all fields, for one who takes out what is hidden: {@code rules} are only asked what
+   * can be searched.
+   */
+  public static Map<String, Object> whole(
+      AtTable table,
+      String httpPath,
+      ReadRules rules,
+      Set<WriteAction> writes,
+      List<Map<String, Object>> actions,
+      UnaryOperator<String> paths,
+      boolean vectors) {
+    return of(table, httpPath, ReadRules.ALL, rules, writes, actions, paths, vectors);
+  }
+
+  private static Map<String, Object> of(
+      AtTable table,
+      String httpPath,
+      ReadRules shown,
+      ReadRules rules,
+      Set<WriteAction> writes,
+      List<Map<String, Object>> actions,
+      UnaryOperator<String> paths,
+      boolean vectors) {
     Map<String, Object> out = new LinkedHashMap<>();
     TextSearch search = table.search();
     out.put("searchable", search.available(rules));
@@ -84,9 +111,9 @@ public final class TableMeta {
     out.put("searchIndexes", indexes);
     out.put("primaryKeys", table.primaryKey());
     out.put("preferredId", table.preferredId());
-    out.put("relations", relations(table, rules));
-    out.put("fields", fields(table, rules));
-    out.put("type", type(table, httpPath, rules, paths));
+    out.put("relations", relations(table, shown));
+    out.put("fields", fields(table, shown));
+    out.put("type", type(table, httpPath, shown, paths));
     out.put("actions", actions);
     Map<String, Object> crud = new LinkedHashMap<>();
     Set<String> without = search.without(rules);

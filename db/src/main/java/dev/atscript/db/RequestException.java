@@ -57,6 +57,30 @@ public final class RequestException extends RuntimeException {
     return new RequestException(400, message, body);
   }
 
+  /** A 401: it is not known who asks. */
+  public static RequestException unauthorized(String message, String code) {
+    Map<String, Object> body = new LinkedHashMap<>();
+    body.put("message", message);
+    body.put("code", code);
+    body.put("statusCode", 401);
+    body.put("error", "Unauthorized");
+    return new RequestException(401, message, body);
+  }
+
+  /** A 403. {@code code} and {@code params} as for {@link #badRequest}. */
+  public static RequestException forbidden(
+      String message, String code, Map<String, Object> params) {
+    Map<String, Object> body = new LinkedHashMap<>();
+    body.put("message", message);
+    body.put("code", code);
+    if (params != null) {
+      body.put("params", params);
+    }
+    body.put("statusCode", 403);
+    body.put("error", "Forbidden");
+    return new RequestException(403, message, body);
+  }
+
   /** A 400 about several things: entries of {@code path}, {@code message} and perhaps {@code code}. */
   static RequestException invalidQuery(List<Map<String, Object>> issues) {
     List<Map<String, Object>> errors = new ArrayList<>();

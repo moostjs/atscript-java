@@ -61,7 +61,7 @@ final class RowActions {
     }
     for (TableAction action : actions) {
       if (action.refuse != null) {
-        needed.addAll(TableActions.columns(table, action.fields, reads));
+        needed.addAll(TableActions.columns(table, action, reads, rules));
       }
     }
     this.columns = List.copyOf(needed);

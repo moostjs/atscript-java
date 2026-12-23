@@ -93,6 +93,11 @@ public final class TableActions {
     return ofRows;
   }
 
+  /** The names of the table's own actions for rows. */
+  public List<String> names() {
+    return ofRows.stream().map(action -> action.name).toList();
+  }
+
   private void checkField(TableAction action, String path) {
     AtColumn around = table.columnAround(path);
     AtColumn column = table.columns().getOrDefault(path, around);
@@ -122,6 +127,17 @@ public final class TableActions {
     if (!met) {
       throw new IllegalArgumentException("Action \"" + action.name + "\" " + problem);
     }
+  }
+
+  /** The columns of the fields an action asks for, as far as it may see them. */
+  static List<AtColumn> columns(
+      AtTable table, TableAction action, ReadRules reads, ActionRules rules) {
+    return columns(
+        table,
+        rules == ActionRules.ALL
+            ? action.fields
+            : action.fields.stream().filter(path -> rules.visible(action.name, path)).toList(),
+        reads);
   }
 
   /** The columns of fields that the rules show. */
@@ -161,7 +177,8 @@ public final class TableActions {
    *
    * @param paths as for {@link TableMeta#of(AtTable, String, ReadRules, Set, List, UnaryOperator)}
    */
-  public Object form(String name, ActionRules rules, UnaryOperator<String> paths) {
+  @SuppressWarnings("unchecked")
+  public Map<String, Object> form(String name, ActionRules rules, UnaryOperator<String> paths) {
     AtNode type = forms.get(name);
     if (type == null
         || actions.values().stream()
@@ -172,8 +189,13 @@ public final class TableActions {
                         && rules.allows(action.name))) {
       throw RequestException.notFound();
     }
-    return TableMeta.located(
+    return (Map<String, Object>) TableMeta.located(
         type.layout() != null ? type.layout().get("served") : AtJson.parse(type.served()), paths);
+  }
+
+  /** The model of a form, or null. */
+  public AtNode formType(String name) {
+    return forms.get(name);
   }
 
   /** What tells the actions of rows in a list; null when there are none to tell. */
@@ -314,7 +336,7 @@ public final class TableActions {
     if (!rules.allows(name)) {
       throw RequestException.forbiddenAction(name);
     }
-    return new ActionRun(this, action, body, reads, rules.scope(name), skips).prepare();
+    return new ActionRun(this, action, body, reads, rules, skips).prepare();
   }
 
   /**

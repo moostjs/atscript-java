@@ -4,6 +4,7 @@ import dev.atscript.AtNode;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -194,6 +195,11 @@ public final class AtTable {
     return type;
   }
 
+  /** Whether the database takes texts in this column for equal only if they are the same. */
+  public boolean exactTexts(AtColumn column) {
+    return dialect.exactTexts() && column.type().meta("db.column.collate") == null;
+  }
+
   /** The database the table is in. */
   Dialect dialect() {
     return dialect;
@@ -276,7 +282,7 @@ public final class AtTable {
   }
 
   /** Whether the model has a field at {@code path}, stored or not. */
-  boolean exists(String path) {
+  public boolean exists(String path) {
     if (columns.containsKey(path)
         || objects.containsKey(path)
         || inside.contains(path)
@@ -292,8 +298,17 @@ public final class AtTable {
             && related(relation).exists(path.substring(relation.name().length() + 1));
   }
 
+  /** The fields that are computed from others, so that nobody writes them. */
+  public Set<String> computed() {
+    Set<String> out = new HashSet<>(host.names());
+    columns.values().stream()
+        .filter(column -> column.derived() || column.computed())
+        .forEach(column -> out.add(column.path()));
+    return out;
+  }
+
   /** Whether the rules show the field and what it is computed from. */
-  boolean visible(String path, ReadRules rules) {
+  public boolean visible(String path, ReadRules rules) {
     if (rules == ReadRules.ALL) {
       return true;
     }
@@ -316,7 +331,7 @@ public final class AtTable {
   }
 
   /** The relation at {@code path} or around it, or null. */
-  Relation relation(String path) {
+  public Relation relation(String path) {
     for (Relation relation : relations) {
       if (path.startsWith(relation.name())
           && (path.length() == relation.name().length()
@@ -425,9 +440,40 @@ public final class AtTable {
   }
 
   /** The fields a view that writes to a table has beside those of the table. */
-  Set<String> own() {
+  public Set<String> own() {
     Map<String, Object> entry = object(layout.get("entry"));
     return entry == null ? Set.of() : Set.copyOf(strings(entry.get("own")));
+  }
+
+  /** The fields an insert, or else a change of a row, never sets: {@code @db.writable}. */
+  public Set<String> neverSet(WriteAction action) {
+    return action == WriteAction.INSERT ? writes.updateOnly : writes.createOnly;
+  }
+
+  /** Whether a patch changes the object at {@code path} field by field, not as a whole. */
+  public boolean merges(String path) {
+    return writes.merge.contains(path);
+  }
+
+  /** The fields by which rows refer to others, for each foreign key. */
+  public List<List<String>> foreignKeys() {
+    return writes.foreignKeys.stream().map(WriteLayout.ForeignKey::fields).toList();
+  }
+
+  /**
+   * The path of the field around {@code path} that is stored as one value, such as a list or
+   * {@code @db.json}, or null. Rows show it whole or not at all.
+   */
+  public String storedIn(String path) {
+    AtColumn column = dialect.documents() ? null : columnAround(path);
+    return column == null ? null : column.path();
+  }
+
+  /** The paths of the fields right in an object, none for another field. */
+  public List<String> fieldsIn(String path) {
+    return pathsBelow(path)
+        .filter(at -> at.indexOf('.', path.length() + 1) < 0 && storedIn(at) == null)
+        .toList();
   }
 
   /** The paths of fields inside of the one at {@code path}. */

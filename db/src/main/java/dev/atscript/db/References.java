@@ -39,10 +39,10 @@ final class References {
    */
   void check(List<Map<String, Object>> rows, Set<AtTable> coming) {
     for (ForeignKey key : table.writes().foreignKeys) {
-      if (key.table() == null) {
+      if (!key.looked()) {
         continue;
       }
-      AtTable target = table.linked(key.table());
+      AtTable target = table.linked(key.type());
       if (coming.contains(target)) {
         continue;
       }
@@ -56,7 +56,7 @@ final class References {
       List<List<Object>> all = List.copyOf(wanted.values());
       for (int from = 0; from < all.size(); from += MAX_KEYS) {
         List<List<Object>> some = all.subList(from, Math.min(all.size(), from + MAX_KEYS));
-        if (writers.of(target).count(any(key.to(), some)) < some.size()) {
+        if (writers.of(target).count(any(key.refers(), some)) < some.size()) {
           throw new ConstraintViolation(
               ConstraintViolation.Kind.MISSING_TARGET, null, key.columns(), null, null);
         }
@@ -64,7 +64,7 @@ final class References {
     }
   }
 
-  private static Object value(Map<String, Object> row, String field) {
+  static Object value(Map<String, Object> row, String field) {
     return row.containsKey(field) ? row.get(field) : Values.at(row, field);
   }
 

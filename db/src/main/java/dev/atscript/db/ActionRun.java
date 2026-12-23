@@ -24,6 +24,7 @@ public final class ActionRun {
   final TableAction action;
   private final Object body;
   private final ReadRules reads;
+  private final ActionRules rules;
 
   /** Whether rows that cannot have the action are left out, even when none is left. */
   private final boolean skips;
@@ -54,17 +55,18 @@ public final class ActionRun {
       TableAction action,
       Object body,
       ReadRules reads,
-      Map<String, Object> scope,
+      ActionRules rules,
       boolean skips) {
     this.skips = skips;
     this.on = on;
     this.action = action;
     this.body = body;
     this.reads = reads;
+    this.rules = rules;
     boolean table = action.level == TableAction.Level.TABLE;
     this.seen = table ? null : reads.scope();
     this.overlay = table ? Condition.ALL : on.source.within(seen);
-    this.scope = table ? Condition.ALL : on.source.within(scope);
+    this.scope = table ? Condition.ALL : on.source.within(rules.scope(action.name));
   }
 
   ActionRun prepare() {
@@ -317,7 +319,7 @@ public final class ActionRun {
     Set<AtColumn> out =
         new LinkedHashSet<>(
             TableActions.columns(on.table, on.table.preferredId(), ReadRules.ALL));
-    out.addAll(TableActions.columns(on.table, action.fields, reads));
+    out.addAll(TableActions.columns(on.table, action, reads, rules));
     return List.copyOf(out);
   }
 

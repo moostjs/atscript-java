@@ -10,6 +10,8 @@ public enum QueryKind {
   ONE,
   /** {@code GET /geo}. */
   GEO,
+  /** What {@code $with} says of a relation it loads. */
+  RELATED,
   /** The inner level of totals of totals, {@code $from}; the outer one is a {@link #QUERY}. */
   NESTED
 }

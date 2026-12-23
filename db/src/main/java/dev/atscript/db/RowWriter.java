@@ -100,9 +100,11 @@ final class RowWriter {
   private final Map<WriteMode, Rule> rules = new EnumMap<>(WriteMode.class);
   private final RelatedChecks checks;
   private final RelatedRows related;
+  private final RowWriters writers;
 
   RowWriter(AtTable table, RowWriters writers) {
     this.table = table;
+    this.writers = writers;
     this.values = new ServerValues(table, writers.uuids);
     this.layout = table.writes();
     this.keys = new RowKeys(table);
@@ -627,6 +629,74 @@ final class RowWriter {
     Map<String, Map<String, Object>> out = new HashMap<>();
     rows.forEach(row -> out.putIfAbsent(RelatedEntries.text(row, key), row));
     return out;
+  }
+
+  /** What rows, or the changes of rows, refer to by the fields they set. */
+  List<WriteRules.Referred> referred(List<Map<String, Object>> rows, List<Item> items) {
+    List<WriteRules.Referred> out = new ArrayList<>();
+    for (WriteLayout.ForeignKey key : layout.foreignKeys) {
+      Map<String, List<Object>> values = new LinkedHashMap<>();
+      for (int i = 0; i < rows.size(); i++) {
+        Map<String, Object> row = rows.get(i);
+        long set = key.fields().stream().filter(field -> Values.has(row, field)).count();
+        if (set == 0) {
+          continue;
+        }
+        Map<String, Object> rest = Map.of();
+        if (set < key.fields().size() && i < items.size()) {
+          List<Map<String, Object>> found =
+              find(key.fields(), items.get(i).filter, ReadRules.ALL, true);
+          rest = found.isEmpty() ? Map.of() : found.get(0);
+        }
+        List<Object> value = new ArrayList<>();
+        for (String field : key.fields()) {
+          value.add(Values.has(row, field) ? Values.at(row, field) : rest.get(field));
+        }
+        if (!value.contains(null)) {
+          values.putIfAbsent(Values.canonical(value), value);
+        }
+      }
+      if (!values.isEmpty()) {
+        out.add(new Referred(key, List.copyOf(values.values())));
+      }
+    }
+    return out;
+  }
+
+  private final class Referred implements WriteRules.Referred {
+    private final WriteLayout.ForeignKey key;
+    private final List<List<Object>> values;
+
+    Referred(WriteLayout.ForeignKey key, List<List<Object>> values) {
+      this.key = key;
+      this.values = values;
+    }
+
+    @Override
+    public List<String> fields() {
+      return key.fields();
+    }
+
+    @Override
+    public AtTable table() {
+      return key.type() == null ? null : table.linked(key.type());
+    }
+
+    @Override
+    public int count() {
+      return values.size();
+    }
+
+    @Override
+    public long matching(Map<String, Object> condition) {
+      RowWriter target = writers.of(table());
+      target.table.gate().scope(condition);
+      Map<String, Object> any = References.any(key.refers(), values);
+      // (a value the target cannot hold is that of no row)
+      target.table.gate().values(any);
+      return target.store.count(
+          condition.isEmpty() ? any : Map.of("$and", List.of(any, condition)));
+    }
   }
 
   private interface Statement {

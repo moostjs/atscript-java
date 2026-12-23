@@ -28,6 +28,55 @@ public interface WriteRules {
     long matching(Map<String, Object> condition);
   }
 
+  /** Sees what a write is about to do, inside its transaction. */
+  @FunctionalInterface
+  interface Guard {
+    void check(Writing writing);
+  }
+
+  /** The rows a write is about to store. They are valid. */
+  interface Writing {
+    WriteAction action();
+
+    /** The rows as they are to be stored, or the changes of rows. Not to be changed. */
+    List<Map<String, Object>> rows();
+
+    /** Whether rows that conflict with stored ones are left out instead of refused. */
+    boolean ignoresConflicts();
+
+    /** How many different rows there are to change, whether they exist or not. None for an insert. */
+    int targets();
+
+    /** How many of these rows are there, and meet a condition. */
+    long matching(Map<String, Object> condition);
+
+    /** What the rows refer to by the fields that are written, for each foreign key. */
+    List<Referred> referred();
+  }
+
+  /** Rows of another table that written rows refer to by a foreign key. */
+  interface Referred {
+    /** The fields of the written rows. */
+    List<String> fields();
+
+    /** The table referred to, or null if the models do not have it. */
+    AtTable table();
+
+    /** How many different rows are referred to. */
+    int count();
+
+    /** How many of them are there, and meet a condition. */
+    long matching(Map<String, Object> condition);
+  }
+
+  /**
+   * Whether clients may send fields that {@link ReadRules} hide from them, such as a password that is
+   * set and never shown. By default a hidden field is refused as one there is not.
+   */
+  default boolean takesHidden() {
+    return false;
+  }
+
   /** Called before anything else of a write, to refuse the action altogether. */
   default void allow(WriteAction action) {}
 
@@ -41,6 +90,15 @@ public interface WriteRules {
    */
   default Map<String, Object> incoming(WriteAction action, Map<String, Object> row) {
     return row;
+  }
+
+  /**
+   * Looks at what an insert, a replace or an update is about to store, or null for not doing so. For
+   * what must be refused before the database says anything about the rows: that there is one with this
+   * key already, say.
+   */
+  default Guard guard() {
+    return null;
   }
 
   /**

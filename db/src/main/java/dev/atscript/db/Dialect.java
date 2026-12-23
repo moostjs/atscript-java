@@ -228,6 +228,11 @@ abstract class Dialect {
   /** Whether the database tells which foreign key leads nowhere. */
   abstract boolean namesKeys();
 
+  /** Whether texts are equal only if they are the same to the letter, unless a column says else. */
+  boolean exactTexts() {
+    return true;
+  }
+
   // ── Values ────────────────────────────────────────────────────────────────
 
   /** Reads one cell of the row a result is at; null for NULL. */

@@ -404,6 +404,12 @@ final class MysqlDialect extends Dialect {
         : null;
   }
 
+  /** (up to the collation of the table) */
+  @Override
+  boolean exactTexts() {
+    return false;
+  }
+
   @Override
   boolean namesKeys() {
     return true;

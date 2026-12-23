@@ -278,7 +278,7 @@ final class RowSql {
     return new Insert(new Sql(text, params), at, 1);
   }
 
-  /** Runs a write of a row; {@code written} are its values by column. */
+  /** Runs a write of a row; {@code written} are its values by column, {@link #ABSENT} for none. */
   <T> T writing(Function<String, Object> written, Supplier<T> write) {
     try {
       return write.get();
@@ -286,11 +286,20 @@ final class RowSql {
       if (e.kind() != ConstraintViolation.Kind.MISSING_TARGET || table.dialect().namesKeys()) {
         throw e;
       }
+      boolean certain = true;
       for (WriteLayout.ForeignKey key : table.writes().foreignKeys) {
         List<Object> values = key.columns().stream().map(written).toList();
-        if (values.stream().noneMatch(Objects::isNull) && !leads(key, values)) {
-          throw new ConstraintViolation(e.kind(), null, key.columns(), null, e);
+        if (!values.contains(ABSENT) && !values.contains(null)) {
+          if (!leads(key, values)) {
+            throw new ConstraintViolation(e.kind(), null, key.columns(), null, e);
+          }
+        } else if (values.contains(ABSENT)) {
+          // (a key of several columns that was changed in part)
+          certain &= values.stream().allMatch(value -> value == ABSENT || value == null);
         }
+      }
+      if (!certain) {
+        throw e;
       }
       // (all of its own keys are right: it is one that others refer to)
       throw new ConstraintViolation(
@@ -313,10 +322,10 @@ final class RowSql {
     return column -> {
       for (int i = 0; i < row.length; i++) {
         if (stored.get(i).name().equals(column)) {
-          return row[i] == ABSENT ? null : row[i];
+          return row[i];
         }
       }
-      return null;
+      return ABSENT;
     };
   }
 
@@ -328,7 +337,7 @@ final class RowSql {
 
     /** The values set, by column. */
     Function<String, Object> written() {
-      return written::get;
+      return column -> written.getOrDefault(column, ABSENT);
     }
 
     private void set(AtColumn column, Object param) {

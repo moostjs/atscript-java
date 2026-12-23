@@ -66,10 +66,14 @@ export interface TForeignKeyLayout {
   fields: string[]
   columns: string[]
   target: string
-  /** The columns of the target, for SQLite; its fields, for MongoDB. */
+  /** The fields of the target. */
+  refers: string[]
+  /** The columns of the target, for SQLite. */
   to?: string[]
-  /** The target, where the application has to look for the row (MongoDB). */
+  /** The type of the target, if the models have it. */
   table?: number
+  /** The application has to look for the row (MongoDB). */
+  looked?: 1
 }
 
 /** Rows of another table that refer to those of this one, and what becomes of them when it goes (MongoDB). */
@@ -511,7 +515,7 @@ function relationOf(
 
 function targetOf(fk: any, tables: any[], nodeOf: (type: TAtscriptAnnotatedType) => number): Partial<TForeignKeyLayout> {
   const target = tables.find(table => table.tableName === fk.targetTable)
-  return target ? { to: [...fk.targetFields], table: nodeOf(target.type) } : {}
+  return target ? { table: nodeOf(target.type), ...(dialectOf(target) === 'mongodb' ? { looked: 1 } : {}) } : {}
 }
 
 /** The rules of the table's own write methods, some of which it keeps to itself. */
@@ -537,14 +541,16 @@ function writesOf(table: any, db: any, space: any, nodeOf: (type: TAtscriptAnnot
       }
     })
   const documents = dialectOf(table) === 'mongodb'
-  const tables: any[] = documents ? [...space._allTables] : []
+  const everything: any[] = [...space._allTables]
+  const tables = documents ? everything : []
   const foreignKeys = [...meta.foreignKeys.values()].map((fk: any) => ({
     fields: [...fk.fields],
     columns: [...(fk.physicalFields ?? fk.fields)],
     target: fk.targetTable,
     // (SQLite does not tell which key leads nowhere: it is asked for the row of each)
     ...(dialectOf(table) === 'sqlite' ? { to: [...(fk.physicalTargetFields ?? fk.targetFields)] } : {}),
-    ...(documents ? targetOf(fk, tables, nodeOf) : {}),
+    refers: [...fk.targetFields],
+    ...targetOf(fk, everything, nodeOf),
   }))
   const references = tables.flatMap(other =>
     [...other.foreignKeys.values()]

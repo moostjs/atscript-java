@@ -23,4 +23,12 @@ public interface ActionRules {
   default Map<String, Object> scope(String action) {
     return null;
   }
+
+  /**
+   * Whether the action sees a field of its rows, beside {@link ReadRules#visible}: one that is hidden
+   * is missing in the rows it gets, and in those it may refuse.
+   */
+  default boolean visible(String action, String path) {
+    return true;
+  }
 }
