@@ -88,7 +88,7 @@ final class RowKeys {
   }
 
   /** {@code [{field: value, …}]}, or nothing when a text cannot be a value of its field. */
-  private List<Map<String, Object>> key(List<String> fields, Map<String, String> texts) {
+  List<Map<String, Object>> key(List<String> fields, Map<String, String> texts) {
     Map<String, Object> out = new LinkedHashMap<>();
     for (String field : fields) {
       AtColumn column = table.columns().get(field);

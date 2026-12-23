@@ -18,7 +18,13 @@ final class HostFields {
    * @param host the fields to compute
    * @param inputs the columns those need
    */
-  record Selected(List<AtColumn> columns, Set<String> host, List<AtColumn> inputs) {}
+  record Selected(List<AtColumn> columns, Set<String> host, List<AtColumn> inputs) {
+    /** This, and some columns clients get whatever they asked for. */
+    Selected with(List<AtColumn> more) {
+      Set<AtColumn> all = new LinkedHashSet<>(columns);
+      return all.addAll(more) ? new Selected(List.copyOf(all), host, inputs) : this;
+    }
+  }
 
   private final AtTable table;
 

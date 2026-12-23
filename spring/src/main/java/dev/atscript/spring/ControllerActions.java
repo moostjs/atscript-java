@@ -20,6 +20,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.regex.Pattern;
 import org.springframework.core.ResolvableType;
 import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.core.type.MethodMetadata;
@@ -72,6 +73,10 @@ final class ControllerActions {
       return list && item == ActionRow.class ? ROWS : null;
     }
   }
+
+  /** (clients need not know what a variable may be) */
+  private static final Pattern VARIABLE =
+      Pattern.compile("\\{(\\w+):(?:[^{}]|\\{[^{}]*\\})*\\}");
 
   private final Object controller;
   private final Map<String, Function<ActionRow, String>> refusals = new HashMap<>();
@@ -213,12 +218,12 @@ final class ControllerActions {
         mapping != null
             && mapping.path().length == 1
             && Arrays.equals(mapping.method(), new RequestMethod[] {RequestMethod.POST})
-            && !mapping.path()[0].contains("{")
             && !mapping.path()[0].contains("*"),
         method,
-        "an action needs a @PostMapping with one path without variables");
+        "an action needs a @PostMapping with one path");
     require(!Modifier.isPrivate(method.getModifiers()), method, "an action cannot be private");
     String path = mapping.path()[0];
+    path = VARIABLE.matcher(path).replaceAll("{$1}");
     return path.startsWith("/") ? path : "/" + path;
   }
 

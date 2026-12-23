@@ -35,6 +35,11 @@ final class RowIds {
   }
 
   List<Map<String, Object>> many(Object ids, int max, ReadRules rules) {
+    return many(ids, max, rules, List.of());
+  }
+
+  /** {@code named} are more fields a row may be named by, or none. */
+  List<Map<String, Object>> many(Object ids, int max, ReadRules rules, List<String> named) {
     if (!(ids instanceof List<?> list)) {
       throw bad("Expected JSON array of identifier objects");
     }
@@ -42,7 +47,11 @@ final class RowIds {
       throw bad("Too many identifiers: " + list.size() + " (at most " + max + " per request)");
     }
     List<Map<String, Object>> errors = new ArrayList<>();
-    List<AtTable.RowId> known = keys.visible(rules);
+    List<AtTable.RowId> known = new ArrayList<>(keys.visible(rules));
+    if (!named.isEmpty()
+        && known.stream().noneMatch(one -> Set.copyOf(one.fields()).equals(Set.copyOf(named)))) {
+      known.add(new AtTable.RowId(named, ""));
+    }
     for (int i = 0; i < list.size(); i++) {
       check(list.get(i), "[" + i + "]", known, errors);
     }

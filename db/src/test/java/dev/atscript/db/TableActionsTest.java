@@ -252,7 +252,7 @@ class TableActionsTest {
       ((List<?>) recording.get("actions")).forEach(action -> object(action).remove("disabled"));
       assertEquals(
           Values.canonical(recording.get("actions")),
-          Values.canonical(reader.actions().meta((String) recording.get("path"), rules)));
+          Values.canonical(reader.actions().meta((String) recording.get("path"), ReadRules.ALL, rules)));
       for (Object raw : (List<?>) recording.get("answers")) {
         List<?> answer = (List<?>) raw;
         String at = (String) answer.get(1);

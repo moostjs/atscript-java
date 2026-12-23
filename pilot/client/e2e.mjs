@@ -281,7 +281,7 @@ try {
   console.log('rows written through Java')
 
   // ── Related rows, with the same client ────────────────────────────────────
-  const visits = new Client(`${process.env.SERVER_URL}/api/visits`)
+  const visits = new Client('/api/visits', { baseUrl: process.env.SERVER_URL })
   const recent = { name: 'visits', filter: {}, controls: { $sort: { from: -1 }, $limit: 2 } }
   const page1 = await customers.pages({ filter: {}, controls: { $sort: { id: 1 }, $with: [recent] } }, 1, 20)
   assert.equal(page1.data.length, 20)
@@ -346,6 +346,25 @@ try {
   await visits.remove(added.insertedId)
   assert.equal(await visits.count(), all)
   console.log('a view read, and written through to its table')
+
+  // ── What can be done for a customer, done on the rows of the view ─────────
+  const [basic] = await customers.query({ filter: { level: 'basic', visits: { $some: {} } }, controls: { $limit: 1 } })
+  const stays = await visits.query({ filter: { customerId: basic.id }, controls: { $actions: true, $select: ['room'] } })
+  assert(stays.length > 0 && stays.every(stay => stay.customerId === basic.id && stay.$actions.includes('promote')))
+  await visits.action('promote', stays[0])
+  assert.equal((await customers.one(basic.id)).level, 'gold')
+  const [again] = await visits.query({ filter: { customerId: basic.id }, controls: { $actions: true, $limit: 1 } })
+  assert.equal(again.$disabledReasons.promote, 'Is gold already')
+  await customers.update({ id: basic.id, level: 'basic' })
+  const early = { filter: { customerId: { $lt: 200 }, room: 'quiet' } }
+  const theirs = await customers.query({ filter: { id: { $lt: 200 }, visits: { $some: { room: 'quiet' } } }, controls: { $select: ['newsletter'] } })
+  const readers = theirs.filter(customer => customer.newsletter).map(({ id }) => ({ id, newsletter: true }))
+  const { matched: quietStays } = await visits.countActionTarget('unsubscribe', early)
+  const stopped = await visits.actionOnQuery('unsubscribe', { ...early, expectCount: quietStays })
+  assert(readers.length > 0 && quietStays > theirs.length)
+  assert.deepEqual([stopped.matched, stopped.processed, stopped.skipped.length], [quietStays, readers.length, theirs.length - readers.length])
+  await customers.update(readers)
+  console.log('actions of a table run from a view')
 } finally {
   await browser?.close()
   await client.close()

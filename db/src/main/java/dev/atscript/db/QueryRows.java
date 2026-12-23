@@ -12,21 +12,43 @@ final class QueryRows {
   private static final Set<String> KEYS =
       Set.of("q", "exclude", "expectCount", "maxRows", "dryRun");
 
+  /**
+   * What is asked for.
+   *
+   * @param most the most rows, unless the client wants fewer
+   * @param maxExcluded the most rows the client may leave out
+   * @param within the rows of the request
+   * @param key the fields to read of each row, by which they are ordered too
+   * @param named more fields by which the client may name the rows to leave out, or none
+   */
+  record Ask(
+      TableActions on,
+      String action,
+      int most,
+      int maxExcluded,
+      ReadRules reads,
+      Sql within,
+      List<String> key,
+      List<String> named) {}
+
   private final RowIds ids;
   private final Sql condition;
   private final List<Map<String, Object>> found;
-  private final long most;
+  private final Long most;
   private final boolean dryRun;
   private final Set<AtColumn> known;
+  private final List<Map<String, Object>> excluded;
   private boolean loaded;
 
   private QueryRows(
       RowIds ids,
       Sql condition,
       List<Map<String, Object>> found,
-      long most,
+      Long most,
       boolean dryRun,
-      List<AtColumn> key) {
+      List<AtColumn> key,
+      List<Map<String, Object>> excluded) {
+    this.excluded = excluded;
     this.ids = ids;
     this.condition = condition;
     this.found = found;
@@ -35,50 +57,43 @@ final class QueryRows {
     this.known = new HashSet<>(key);
   }
 
-  static QueryRows of(ActionRun run, Object raw, boolean withIds) {
-    TableAction action = run.action;
-    AtTable table = run.on.table;
-    if (withIds) {
-      throw invalid(action, "`ids` and `query` cannot be combined");
-    }
-    if (action.queryTarget == null) {
-      throw invalid(action, "Action \"" + action.name + "\" does not accept a query target");
-    }
+  static QueryRows of(Ask ask, Object raw) {
+    TableActions on = ask.on;
+    AtTable table = on.table;
+    String action = ask.action;
     Map<String, Object> query = check(action, raw);
     long most =
         query.get("maxRows") instanceof Number own
-            ? (long) Math.min(action.maxRows(), own.doubleValue())
-            : action.maxRows();
+            ? (long) Math.min(ask.most, own.doubleValue())
+            : ask.most;
     String text = (String) query.get("q");
     TextSearch.Search search =
-        run.on.query.search(
-            action.name, text.startsWith("?") ? text.substring(1) : text, run.reads());
+        on.query.search(action, text.startsWith("?") ? text.substring(1) : text, ask.reads);
     List<Map<String, Object>> excluded =
         query.get("exclude") == null
             ? List.of()
-            : run.on.ids.many(query.get("exclude"), action.maxIds, run.reads());
-    run.on.source.gate.values(search.filter());
-    Map<String, Object> others = run.on.ids.none(excluded);
+            : on.ids.many(query.get("exclude"), ask.maxExcluded, ask.reads, ask.named);
+    on.source.gate.values(search.filter());
+    Map<String, Object> others = on.ids.none(excluded);
     if (others != null) {
-      run.on.source.gate.values(others);
+      on.source.gate.values(others);
     }
     Sql condition =
         search.within(
-            FilterSql.where(table, search.filter(), run.reads(), null)
-                .and(run.overlay())
+            FilterSql.where(table, search.filter(), ask.reads, null)
+                .and(ask.within)
                 .and(FilterSql.where(table, others)));
-    List<String> key = table.preferredId().isEmpty() ? table.primaryKey() : table.preferredId();
-    List<AtColumn> columns = table.columns(key);
+    List<AtColumn> columns = table.columns(ask.key);
     Map<String, Object> sort = new LinkedHashMap<>();
-    key.forEach(field -> sort.put(field, 1));
-    String order = run.on.source.sorting.orderBy(Map.of("$sort", sort));
+    ask.key.forEach(field -> sort.put(field, 1));
+    String order = on.source.sorting.orderBy(Map.of("$sort", sort));
     List<Map<String, Object>> rows =
         search.blank()
             ? List.of()
-            : run.on.source.find(columns, List.of(), condition, order, most + 1, null).rows();
+            : on.source.find(columns, List.of(), condition, order, most + 1, null).rows();
     if (rows.size() > most) {
       throw RequestException.badTarget(
-          action.name,
+          action,
           "TARGET_TOO_LARGE",
           "The query matches more than " + most + " rows",
           Map.of("cap", most));
@@ -86,18 +101,25 @@ final class QueryRows {
     if (query.get("expectCount") instanceof Number expected
         && expected.doubleValue() != rows.size()) {
       throw RequestException.badTarget(
-          action.name,
+          action,
           "TARGET_CHANGED",
           "The query now matches " + rows.size() + " rows (expected " + expected.longValue() + ")",
           Map.of("matched", rows.size()));
     }
     List<Map<String, Object>> found = new ArrayList<>(rows.size());
-    rows.forEach(row -> found.add(RowIds.key(row, key)));
+    rows.forEach(row -> found.add(RowIds.key(row, ask.key)));
     return new QueryRows(
-        run.on.ids, condition, found, most, Boolean.TRUE.equals(query.get("dryRun")), columns);
+        on.ids,
+        condition,
+        found,
+        // (one id is one row, unless it is by other fields)
+        ask.named.isEmpty() ? Long.valueOf(most + 1) : null,
+        Boolean.TRUE.equals(query.get("dryRun")),
+        columns,
+        excluded);
   }
 
-  private static Map<String, Object> check(TableAction action, Object raw) {
+  private static Map<String, Object> check(String action, Object raw) {
     if (!(raw instanceof Map)) {
       throw invalid(action, "`query` must be an object { q, exclude?, expectCount?, … }");
     }
@@ -129,13 +151,18 @@ final class QueryRows {
     return value instanceof Number n && Numbers.isIntegral(n) && n.doubleValue() >= least;
   }
 
-  private static RequestException invalid(TableAction action, String message) {
-    return RequestException.badTarget(action.name, "TARGET_INVALID", message, Map.of());
+  static RequestException invalid(String action, String message) {
+    return RequestException.badTarget(action, "TARGET_INVALID", message, Map.of());
   }
 
   /** The ids of the rows that matched, in their order. */
   List<Map<String, Object>> ids() {
     return found;
+  }
+
+  /** The ids the client left out. */
+  List<Map<String, Object>> excluded() {
+    return excluded;
   }
 
   boolean dryRun() {
@@ -152,6 +179,6 @@ final class QueryRows {
     if (first && known.containsAll(columns)) {
       return some;
     }
-    return ids.find(some, first ? Sql.ALWAYS : condition, columns, most + 1);
+    return ids.find(some, first ? Sql.ALWAYS : condition, columns, most);
   }
 }

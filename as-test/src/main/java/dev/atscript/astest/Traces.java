@@ -19,6 +19,11 @@ class Traces {
 
   /** {@code pairs} are names and values; a name with null has no value. */
   static void add(String kind, Object... pairs) {
+    addTo(Request.current().getRequestURI().split("/")[2], kind, pairs);
+  }
+
+  /** {@link #add}, to be read at the path {@code mount}. */
+  static void addTo(String mount, String kind, Object... pairs) {
     String tag = Request.header("x-trace");
     if (tag == null) {
       return;
@@ -27,7 +32,7 @@ class Traces {
     for (int i = 0; i < pairs.length; i += 2) {
       entry.put((String) pairs[i], pairs[i + 1]);
     }
-    of(Request.current().getRequestURI().split("/")[2], tag).add(entry);
+    of(mount, tag).add(entry);
   }
 
   /** Told of a request before anything of it is looked at; {@code x-deny} refuses it. */

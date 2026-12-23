@@ -53,6 +53,8 @@ export interface TColumnLayout {
   role?: 'dimension' | 'measure'
   /** The field with the currency or unit of this one: only amounts of the same one add up. */
   quantity?: string
+  /** The table and column a view shows here, unchanged. */
+  from?: [table: string, column: string]
 }
 
 /** A foreign key: its fields, and the table their values name a row of. */
@@ -245,6 +247,9 @@ function layoutOf(
   const columns: TColumnLayout[] = []
   const paths = [...table.flatMap.keys()].filter(Boolean) as string[]
   const sealed = paths.filter(at => table.flatMap.get(at).metadata.has('db.writeOnly'))
+  const shown = new Map<string, any>(
+    table.isView && !table.isExternal ? table.getViewColumnMappings().map((from: any) => [from.viewPath, from]) : []
+  )
   for (const fd of table.fieldDescriptors) {
     if (fd.ignored) {
       continue
@@ -284,6 +289,8 @@ function layoutOf(
     else if (table._meta.measures.includes(fd.path)) column.role = 'measure'
     const quantity = table._meta.quantityRefByField.get(fd.path)
     if (quantity) column.quantity = quantity
+    const from = shown.get(fd.path)
+    if (from?.sourceColumn && !from.aggFn && !from.json) column.from = [from.sourceTable, from.sourceColumn]
     columns.push(column)
   }
   // (the objects around flattened columns, outermost first)

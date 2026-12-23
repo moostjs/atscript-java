@@ -2,14 +2,19 @@ package dev.atscript.db;
 
 import dev.atscript.AtJson;
 import dev.atscript.AtNode;
+import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
+import java.util.stream.Stream;
 
 /**
  * The actions of a table: lists them for clients and prepares their runs. Made with the {@link
@@ -29,6 +34,9 @@ public final class TableActions {
   private final Map<String, TableAction> actions = new LinkedHashMap<>();
   private final List<TableAction> ofRows;
   private final Map<String, AtNode> forms = new HashMap<>();
+
+  /** The actions of other tables. (The table they are of may be made after this one.) */
+  private volatile List<OfferedActions> offered = List.of();
 
   TableActions(RowSource source, RowKeys keys, Query query, List<TableAction> actions) {
     this.table = source.table;
@@ -56,6 +64,34 @@ public final class TableActions {
         this.actions.values().stream()
             .filter(action -> action.level != TableAction.Level.TABLE)
             .toList();
+  }
+
+  /**
+   * Offers the actions of other tables for the rows of theirs that this view shows. They are listed
+   * after its own, and run by the endpoints of their tables.
+   *
+   * @throws IllegalArgumentException when the view cannot offer them
+   */
+  public void offer(List<ActionSource> sources) {
+    Set<String> taken = new HashSet<>(actions.keySet());
+    List<OfferedActions> out = new ArrayList<>();
+    for (ActionSource source : sources) {
+      out.add(new OfferedActions(this, source, taken));
+    }
+    offered = List.copyOf(out);
+  }
+
+  /** Whether it offers actions of other tables: those have rules of their own. */
+  public boolean offersOthers() {
+    return !offered.isEmpty();
+  }
+
+  TableAction get(String name) {
+    return actions.get(name);
+  }
+
+  List<TableAction> ofRows() {
+    return ofRows;
   }
 
   private void checkField(TableAction action, String path) {
@@ -107,11 +143,18 @@ public final class TableActions {
   // ── What clients are told ─────────────────────────────────────────────────
 
   /** The {@code actions} of {@code /meta}, for a table served at {@code httpPath}. */
-  public List<Map<String, Object>> meta(String httpPath, ActionRules rules) {
-    return actions.values().stream()
-        .filter(action -> rules.allows(action.name))
-        .map(action -> action.meta(httpPath))
+  public List<Map<String, Object>> meta(String httpPath, ReadRules reads, ActionRules rules) {
+    return Stream.concat(
+            actions.values().stream()
+                .filter(action -> rules.allows(action.name))
+                .map(action -> action.meta(httpPath)),
+            visible(reads).stream().flatMap(others -> others.meta(httpPath).stream()))
         .toList();
+  }
+
+  /** (a request that does not see which rows a view shows cannot do anything to them) */
+  private List<OfferedActions> visible(ReadRules reads) {
+    return offered.stream().filter(others -> others.visible(reads)).toList();
   }
 
   /**
@@ -136,32 +179,89 @@ public final class TableActions {
 
   /** What tells the actions of rows in a list; null when there are none to tell. */
   RowActions listed(ReadRules reads, ActionRules rules) {
-    List<TableAction> allowed =
-        ofRows.stream().filter(action -> rules.allows(action.name)).toList();
-    return allowed.isEmpty() ? null : new RowActions(source, ids, allowed, reads, rules);
+    return listed(ofRows, visible(reads), reads, rules);
+  }
+
+  /** {@link #listed(ReadRules, ActionRules)}, for some of the table's own actions. */
+  RowActions listed(List<TableAction> some, ReadRules reads, ActionRules rules) {
+    return listed(some, List.of(), reads, rules);
+  }
+
+  private RowActions listed(
+      List<TableAction> some, List<OfferedActions> others, ReadRules reads, ActionRules rules) {
+    List<TableAction> allowed = some.stream().filter(action -> rules.allows(action.name)).toList();
+    return allowed.isEmpty() && others.isEmpty()
+        ? null
+        : new RowActions(source, ids, allowed, others, reads, rules);
+  }
+
+  /** The columns a list with actions has whatever is asked for: a client needs them to run one. */
+  List<AtColumn> kept(ReadRules reads) {
+    return visible(reads).stream()
+        .flatMap(others -> table.columns(others.paths()).stream())
+        .toList();
   }
 
   /** {@code GET /meta/actions/<id>}: what the row can have now. {@code id} is decoded. */
   public Map<String, Object> available(String id, ReadRules reads, ActionRules rules) {
-    return available(keys.scalar(id, reads), List.of(), reads, rules);
+    List<String> preferred = table.preferredId();
+    return available(
+        () -> keys.scalar(id, reads),
+        false,
+        preferred.size() == 1 ? Map.of(preferred.get(0), id) : Map.of(),
+        reads,
+        rules);
   }
 
   /** {@code GET /meta/actions?a=1&b=2}, by the fields of a primary key or unique index. */
   public Map<String, Object> availableByKey(String query, ReadRules reads, ActionRules rules) {
-    List<Map<String, Object>> found =
-        keys.compound(RowKeys.formFields(OneQuery.split(query).fields()), reads);
-    List<String> fields = found.isEmpty() ? List.of() : List.copyOf(found.get(0).keySet());
-    return available(found, fields, reads, rules);
+    Map<String, String> fields = RowKeys.formFields(OneQuery.split(query).fields());
+    return available(() -> keys.compound(fields, reads), true, fields, reads, rules);
   }
 
+  /**
+   * {@code named} tells whether the client named the fields of the key: they are read then. {@code
+   * texts} are the fields of the row it gave.
+   */
   private Map<String, Object> available(
-      List<Map<String, Object>> filters, List<String> fields, ReadRules reads, ActionRules rules) {
-    RowActions listed = listed(reads, rules);
-    Map<String, Object> out = new LinkedHashMap<>();
-    out.put("actions", List.of());
-    if (listed == null) {
-      return out;
+      Supplier<List<Map<String, Object>>> filters,
+      boolean named,
+      Map<String, String> texts,
+      ReadRules reads,
+      ActionRules rules) {
+    List<RowActions.Listed> others =
+        visible(reads).stream()
+            .map(one -> one.available(texts))
+            .filter(Objects::nonNull)
+            .toList();
+    List<Map<String, Object>> found = List.of();
+    try {
+      found = filters.get();
+    } catch (RequestException e) {
+      // (what is no key of the view may be one of a table whose rows it shows)
+      if (others.isEmpty()) {
+        throw e;
+      }
     }
+    RowActions.Listed all = RowActions.Listed.none();
+    RowActions listed = listed(ofRows, reads, rules);
+    if (listed != null) {
+      List<String> fields =
+          named && !found.isEmpty() ? List.copyOf(found.get(0).keySet()) : List.of();
+      all.add(available(found, fields, reads, listed));
+    }
+    others.forEach(all::add);
+    Map<String, Object> out = new LinkedHashMap<>();
+    out.put("actions", all.names());
+    if (!all.reasons().isEmpty()) {
+      out.put("disabledReasons", all.reasons());
+    }
+    return out;
+  }
+
+  /** What the first row can have that meets one of the filters, which are about {@code fields}. */
+  RowActions.Listed available(
+      List<Map<String, Object>> filters, List<String> fields, ReadRules reads, RowActions listed) {
     Set<AtColumn> read = new LinkedHashSet<>(columns(table, table.preferredId(), ReadRules.ALL));
     read.addAll(columns(table, fields, ReadRules.ALL));
     read.addAll(listed.columns());
@@ -170,14 +270,7 @@ public final class TableActions {
       source.gate.values(filter);
       row = row == null ? first(source.where(filter, reads), List.copyOf(read)) : row;
     }
-    if (row != null) {
-      RowActions.Listed found = listed.of(List.of(row)).get(0);
-      out.put("actions", found.names());
-      if (!found.reasons().isEmpty()) {
-        out.put("disabledReasons", found.reasons());
-      }
-    }
-    return out;
+    return row == null ? RowActions.Listed.none() : listed.of(List.of(row)).get(0);
   }
 
   Map<String, Object> first(Sql where, List<AtColumn> columns) {
@@ -195,6 +288,15 @@ public final class TableActions {
    * @throws IllegalArgumentException for an action that is not run here
    */
   public ActionRun start(String name, Object body, ReadRules reads, ActionRules rules) {
+    return start(name, body, reads, rules, false);
+  }
+
+  /**
+   * {@link #start(String, Object, ReadRules, ActionRules)}; with {@code skips}, rows that cannot have
+   * the action are left out and told in the {@link ActionRun#summary}, whatever the action says.
+   */
+  public ActionRun start(
+      String name, Object body, ReadRules reads, ActionRules rules, boolean skips) {
     TableAction action = actions.get(name);
     if (action == null || action.path == null) {
       throw new IllegalArgumentException("Action \"" + name + "\" is not run here");
@@ -202,6 +304,25 @@ public final class TableActions {
     if (!rules.allows(name)) {
       throw RequestException.forbiddenAction(name);
     }
-    return new ActionRun(this, action, body, reads, rules.scope(name)).prepare();
+    return new ActionRun(this, action, body, reads, rules.scope(name), skips).prepare();
+  }
+
+  /**
+   * {@code POST <view>/delegated-actions/<name>}: runs an action of another table on the rows of that
+   * one which the view shows for a query, some at a time. {@code body} is the parsed JSON, {@code
+   * {"query": …, "input": …}}.
+   *
+   * @return what came of the rows; null when nothing was run and the first batch failed: then the
+   *     answer to that one is the answer
+   * @throws RequestException when the client may not run it, or not like this
+   */
+  public Map<String, Object> runOffered(
+      String name, Object body, ReadRules reads, ActionSource.Runner runner) {
+    for (OfferedActions others : visible(reads)) {
+      if (others.get(name) != null) {
+        return others.run(others.get(name), body, reads, runner);
+      }
+    }
+    throw RequestException.notFound();
   }
 }

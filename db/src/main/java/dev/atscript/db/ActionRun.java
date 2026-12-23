@@ -25,6 +25,9 @@ public final class ActionRun {
   private final Object body;
   private final ReadRules reads;
 
+  /** Whether rows that cannot have the action are left out, even when none is left. */
+  private final boolean skips;
+
   /** The rows of this request, and of those the ones this action is for. */
   private final Sql overlay;
 
@@ -47,7 +50,9 @@ public final class ActionRun {
       TableAction action,
       Object body,
       ReadRules reads,
-      Map<String, Object> scope) {
+      Map<String, Object> scope,
+      boolean skips) {
+    this.skips = skips;
     this.on = on;
     this.action = action;
     this.body = body;
@@ -67,7 +72,7 @@ public final class ActionRun {
       }
       case ROWS -> {
         if (body().containsKey("query")) {
-          query = QueryRows.of(this, body().get("query"), body().containsKey("ids"));
+          query = query();
           given = query.ids();
         } else {
           given = on.ids.many(ids(NO_IDS), action.maxIds, reads);
@@ -81,11 +86,34 @@ public final class ActionRun {
           target = new ActionTarget(this, given);
         } else if (query != null || checks()) {
           rows();
+          reply = skips && given.isEmpty() ? summary() : null;
         }
       }
       default -> {}
     }
     return this;
+  }
+
+  private QueryRows query() {
+    if (body().containsKey("ids")) {
+      throw QueryRows.invalid(action.name, "`ids` and `query` cannot be combined");
+    }
+    if (action.queryTarget == null) {
+      throw QueryRows.invalid(
+          action.name, "Action \"" + action.name + "\" does not accept a query target");
+    }
+    List<String> key = on.table.preferredId();
+    return QueryRows.of(
+        new QueryRows.Ask(
+            on,
+            action.name,
+            action.maxRows(),
+            action.maxIds,
+            reads,
+            overlay,
+            key.isEmpty() ? on.table.primaryKey() : key,
+            List.of()),
+        body().get("query"));
   }
 
   private Object ids(String missing) {
@@ -114,14 +142,6 @@ public final class ActionRun {
   /** The ids as the client named them. */
   List<Map<String, Object>> given() {
     return given;
-  }
-
-  ReadRules reads() {
-    return reads;
-  }
-
-  Sql overlay() {
-    return overlay;
   }
 
   // ── For the handler ───────────────────────────────────────────────────────
@@ -196,7 +216,7 @@ public final class ActionRun {
           action.skips
               ? passed.isEmpty() && (action.refuse != null || !refused.isEmpty())
               : !refused.isEmpty();
-      if (fails) {
+      if (fails && !skips) {
         throw RequestException.refusedRows(
             action.name,
             refused.stream().map(Refused::id).toList(),

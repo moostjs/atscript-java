@@ -9,10 +9,12 @@ import dev.atscript.db.AtTable;
 import dev.atscript.db.Database;
 import dev.atscript.db.Embedding;
 import dev.atscript.db.ReadRules;
+import dev.atscript.db.TableActions;
 import dev.atscript.db.TableMeta;
 import dev.atscript.db.TableReader;
 import dev.atscript.db.WriteAction;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import java.lang.annotation.ElementType;
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
@@ -28,6 +30,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.aop.framework.AopProxyUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.CacheControl;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.util.ClassUtils;
@@ -35,6 +38,7 @@ import org.springframework.util.DigestUtils;
 import org.springframework.util.ReflectionUtils;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.servlet.HandlerMapping;
 
 /**
@@ -139,8 +143,13 @@ public abstract class AtReadOnlyTableController<T extends AtModel> {
     return reader.table();
   }
 
-  ActionRun start(String action, Object body) {
-    return reader.actions().start(action, body, rules(), actionRules());
+  /** {@code skips}: whether rows that cannot have the action are left out. */
+  ActionRun start(String action, Object body, boolean skips) {
+    return reader.actions().start(action, body, rules(), actionRules(), skips);
+  }
+
+  TableActions tableActions() {
+    return reader.actions();
   }
 
   @Meta
@@ -151,7 +160,10 @@ public abstract class AtReadOnlyTableController<T extends AtModel> {
     ReadRules rules = rules();
     ActionRules actionRules = actionRules();
     return served(
-        rules == ReadRules.ALL && actionRules == ActionRules.ALL && !varies(request)
+        rules == ReadRules.ALL
+                && actionRules == ActionRules.ALL
+                && !varies(request)
+                && !reader.actions().offersOthers()
             ? metas.computeIfAbsent(path, at -> describe(at, true, rules, actionRules))
             : describe(path, !varies(request), rules, actionRules));
   }
@@ -179,6 +191,24 @@ public abstract class AtReadOnlyTableController<T extends AtModel> {
   public ResponseEntity<byte[]> actions(HttpServletRequest request) {
     return available(
         reader.actions().availableByKey(request.getQueryString(), rules(), actionRules()));
+  }
+
+  /**
+   * Runs an action of another table, offered by {@link AtActionsFrom}, on the rows of that one which a
+   * query of this view names.
+   */
+  @PostMapping("/delegated-actions/{name}")
+  public ResponseEntity<byte[]> runOffered(
+      @PathVariable("name") String name, HttpServletRequest request, HttpServletResponse response)
+      throws Exception {
+    EndpointRunner runner = new EndpointRunner(request, response);
+    Map<String, Object> out =
+        reader.actions().runOffered(name, ActionSupport.body(request), rules(), runner);
+    return out == null
+        ? runner.answer()
+        : ResponseEntity.status(HttpStatus.CREATED)
+            .contentType(MediaType.APPLICATION_JSON)
+            .body(json(out));
   }
 
   private static ResponseEntity<byte[]> available(Object body) {
@@ -213,7 +243,7 @@ public abstract class AtReadOnlyTableController<T extends AtModel> {
                 fixed ? path : null,
                 rules,
                 writable(),
-                reader.actions().meta(path, actionRules),
+                reader.actions().meta(path, rules, actionRules),
                 this::pathOf,
                 embedding() != null)));
   }

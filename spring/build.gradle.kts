@@ -10,6 +10,7 @@ dependencies {
   implementation("org.springframework:spring-tx")
   // (an app with a database has it: spring-boot-starter-jdbc, or that of JPA)
   compileOnly("org.springframework:spring-jdbc")
+  compileOnly("org.springframework.security:spring-security-core")
   testImplementation("org.springframework.boot:spring-boot-starter-jdbc")
   testImplementation("org.springframework.boot:spring-boot-starter-test")
 }

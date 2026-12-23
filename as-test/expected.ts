@@ -27,11 +27,6 @@ export const EXPECTED: Expected[] = [
       '172.*', '174.27', '174.28',
     ],
   },
-  {
-    kind: 'missing',
-    why: 'a view offers the actions of the table it reads (`@DbActionsFrom`)',
-    tests: ['102.*', '104.*'],
-  },
   { kind: 'missing', why: 'old ids that lead to a row (`resolveRowIds`)', tests: ['109.1', '109.4', '109.5', '109.6', '109.8', '109.9', '109.1*', '109.20', '109.21', '109.22', '109.23', '109.24'] },
   {
     kind: 'missing',
@@ -85,6 +80,11 @@ export const EXPECTED: Expected[] = [
 
   // ── Inside the TypeScript server ──────────────────────────────────────────
   { kind: 'inside', why: 'JSON has no `undefined`, nor has Java', tests: ['55.1', '55.2', '55.3', '55.5', '55.6'] },
+  {
+    kind: 'inside',
+    why: 'the order of the calls for a delegated action: Java leaves refused rows out of a batch before its handler, and does not send it twice',
+    tests: ['102.13', '104.1'],
+  },
   {
     kind: 'inside',
     why: 'methods of its library with no request behind them',

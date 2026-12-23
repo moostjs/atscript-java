@@ -4,6 +4,8 @@ import dev.atscript.db.ActionRun;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import java.lang.reflect.Parameter;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -93,9 +95,13 @@ final class ActionSupport
     if (action == null) {
       return true;
     }
+    InnerRequest.Progress progress = InnerRequest.progress(request);
     ActionRun run =
         AtReadOnlyTableController.of(((HandlerMethod) handler).getBean())
-            .start(action.value(), body(request));
+            .start(action.value(), body(request), progress != null);
+    if (progress != null) {
+      progress.run = run;
+    }
     if (run.reply() != null) {
       write(response, run.reply());
       return false;
@@ -107,7 +113,16 @@ final class ActionSupport
     return true;
   }
 
-  private static Object body(HttpServletRequest request) throws Exception {
+  @Override
+  public void postHandle(
+      HttpServletRequest request, HttpServletResponse response, Object handler, ModelAndView view) {
+    InnerRequest.Progress progress = InnerRequest.progress(request);
+    if (progress != null) {
+      progress.returned = true;
+    }
+  }
+
+  static Object body(HttpServletRequest request) throws Exception {
     byte[] body = StreamUtils.copyToByteArray(request.getInputStream());
     if (body.length == 0) {
       return null;
@@ -139,6 +154,25 @@ final class ActionSupport
       ModelAndViewContainer container,
       NativeWebRequest request,
       WebDataBinderFactory binders)
+      throws Exception {
+    Object value = argument(parameter, request, binders);
+    InnerRequest.Progress progress =
+        InnerRequest.progress(request.getNativeRequest(HttpServletRequest.class));
+    if (progress != null && isLast(parameter)) {
+      progress.called = true;
+    }
+    return value;
+  }
+
+  /** Whether the method has no more parameters that are the action's own. */
+  private static boolean isLast(MethodParameter parameter) {
+    Parameter[] all = parameter.getExecutable().getParameters();
+    return Arrays.stream(all, parameter.getParameterIndex() + 1, all.length)
+        .allMatch(next -> ControllerActions.Kind.of(next) == null);
+  }
+
+  private static Object argument(
+      MethodParameter parameter, NativeWebRequest request, WebDataBinderFactory binders)
       throws Exception {
     ActionRun run = (ActionRun) request.getAttribute(RUN, RequestAttributes.SCOPE_REQUEST);
     return switch (ControllerActions.Kind.of(parameter.getParameter())) {
@@ -198,6 +232,10 @@ final class ActionSupport
     Map<String, Object> summary = run.target().abort(error);
     if (summary == null) {
       return null;
+    }
+    InnerRequest.Progress progress = InnerRequest.progress(request);
+    if (progress != null) {
+      progress.aborted = summary;
     }
     try {
       write(response, summary);

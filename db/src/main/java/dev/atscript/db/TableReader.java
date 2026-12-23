@@ -168,7 +168,7 @@ public final class TableReader {
       source.gate.values(request.filter);
       return found.blank() ? 0L : source.count(where(found, rules));
     }
-    Selected columns = source.selection.columns(controls.get("$select"), rules);
+    Selected columns = selected(request, rules);
     Long limit = controls.get("$limit") == null ? Long.valueOf(DEFAULT_LIMIT) : row(controls, "$limit");
     if (limit == 0) {
       return List.of();
@@ -192,7 +192,7 @@ public final class TableReader {
   private Object nearest(
       Request request, Search none, ReadRules rules, ActionRules actionRules, boolean count) {
     Map<String, Object> controls = request.controls;
-    Selected columns = source.selection.columns(controls.get("$select"), rules);
+    Selected columns = selected(request, rules);
     Long limit = controls.get("$limit") == null ? Long.valueOf(DEFAULT_LIMIT) : row(controls, "$limit");
     if (limit == 0) {
       return count ? (Object) 0L : List.of();
@@ -234,7 +234,7 @@ public final class TableReader {
     TextSearch search = table.search();
     search.checkExcerpt(controls);
     Search found = search.of(request.filter, controls, rules);
-    Selected columns = source.selection.columns(controls.get("$select"), rules);
+    Selected columns = selected(request, rules);
     double page = Math.max(numberOf(controls.get("$page"), 1), 1);
     double size = Math.max(numberOf(controls.get("$size"), DEFAULT_PAGE_SIZE), 1);
     long limit = safe("$limit", size);
@@ -295,7 +295,7 @@ public final class TableReader {
     totals.check(controls);
     Request request = checked(parsed, GEO);
     check(request, rules);
-    Selected columns = source.selection.columns(controls.get("$select"), rules);
+    Selected columns = selected(request, rules);
     boolean paged = controls.containsKey("$page") || controls.containsKey("$size");
     if (!paged && controls.get("$limit") instanceof Number n && n.doubleValue() == 0) {
       return List.of();
@@ -379,7 +379,7 @@ public final class TableReader {
   private Map<String, Object> one(
       Request request, List<Map<String, Object>> keys, ReadRules rules, ActionRules actionRules) {
     check(request, rules);
-    Selected columns = source.selection.columns(request.controls.get("$select"), rules);
+    Selected columns = selected(request, rules);
     List<Load> with = relations.plan(table, request.with, rules);
     RowActions listed = listed(request, rules, actionRules);
     Search none = table.search().of(Map.of(), Map.of(), rules);
@@ -541,6 +541,14 @@ public final class TableReader {
     return Boolean.TRUE.equals(request.controls.get("$actions"))
         ? actions.listed(rules, actionRules)
         : null;
+  }
+
+  /** What clients get of each row. */
+  private Selected selected(Request request, ReadRules rules) {
+    Selected out = source.selection.columns(request.controls.get("$select"), rules);
+    return Boolean.TRUE.equals(request.controls.get("$actions"))
+        ? out.with(actions.kept(rules))
+        : out;
   }
 
   private Sql where(Search search, ReadRules rules) {

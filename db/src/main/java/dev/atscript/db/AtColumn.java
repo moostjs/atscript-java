@@ -209,6 +209,11 @@ public final class AtColumn {
     return (String) raw.get("quantity");
   }
 
+  /** The table and the column a view shows here unchanged, or null. */
+  Object from() {
+    return raw.get("from");
+  }
+
   /** Never read back. */
   public boolean writeOnly() {
     return raw.containsKey("writeOnly");
