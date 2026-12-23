@@ -6,7 +6,7 @@
  * Needs npm and a JDK in JAVA_HOME; for Maven its `mvn` in PATH, or MVN.
  */
 import assert from 'node:assert/strict'
-import { execFileSync, spawn } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import { cpSync, globSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 
@@ -17,14 +17,27 @@ const dir = path.resolve(given)
 mkdirSync(dir, { recursive: true })
 assert.equal(readdirSync(dir).length, 0, `${dir} is not empty`)
 const wants = what => asked.length === 0 || asked.includes(what)
-const run = (cwd, command, ...args) => {
-  console.log(`$ ${[path.basename(command), ...args].join(' ')}`)
-  execFileSync(command, args, { cwd, stdio: 'inherit' })
-}
+/** (what it says is shown when it is done: some run side by side) */
+const run = (cwd, command, ...args) =>
+  new Promise((done, fail) => {
+    const name = [path.basename(command), ...args].join(' ')
+    const started = Date.now()
+    const child = spawn(command, args, { cwd, stdio: ['ignore', 'pipe', 'pipe'] })
+    let said = ''
+    for (const stream of [child.stdout, child.stderr]) stream.on('data', data => (said += data))
+    child.on('error', fail)
+    child.on('close', code => {
+      console.log(`$ ${name}  (${((Date.now() - started) / 1000).toFixed(1)} s)`)
+      if (code !== 0) fail(new Error(`${name}\n${said}`))
+      else done()
+    })
+  })
 const edit = (file, change) => writeFileSync(file, change(readFileSync(file, 'utf8')))
 
-run(root, './gradlew', '--quiet', 'publish')
-run(root, 'pnpm', '--filter', '@atscript/java', 'pack', '--pack-destination', dir)
+await Promise.all([
+  run(root, './gradlew', '--quiet', 'publish'),
+  run(root, 'pnpm', '--filter', '@atscript/java', 'pack', '--pack-destination', dir),
+])
 const [generator] = globSync('atscript-java-*.tgz', { cwd: dir })
 const version = /^atscriptJavaVersion=(.*)$/m.exec(readFileSync(path.join(root, 'gradle.properties'), 'utf8'))[1]
 const central = `file://${root}/build/central`
@@ -35,8 +48,8 @@ edit(path.join(app, 'package.json'), text => text.replace(/("@atscript\/java": )
 for (const file of ['build.gradle.kts', 'pom.xml']) {
   edit(path.join(app, file), text => text.replaceAll(/(dev\.atscript"\) version "|starter:|<atscript\.version>)0\.1\.0/g, `$1${version}`))
 }
-run(app, 'npm', 'install', '--no-audit', '--no-fund', '--loglevel=error')
-run(app, 'npm', 'run', 'sync')
+await run(app, 'npm', 'install', '--no-audit', '--no-fund', '--loglevel=error')
+await run(app, 'npm', 'run', 'sync')
 
 const PORT = 8093
 const SERVER = `http://localhost:${PORT}`
@@ -63,10 +76,13 @@ async function check(jar) {
       await import(path.join(root, 'scripts/example-client.mjs')).then(client => client.look(app, SERVER))
     }
   } finally {
-    server.kill()
+    // (the next one is to get the port)
+    const gone = new Promise(done => server.on('exit', done))
+    if (server.kill()) await gone
   }
 }
 
+const builds = []
 if (wants('gradle')) {
   const init = path.join(dir, 'staged.init.gradle.kts')
   const repository = `maven { url = uri("${central}") }`
@@ -75,9 +91,7 @@ if (wants('gradle')) {
     `beforeSettings { pluginManagement { repositories { ${repository}; mavenCentral(); gradlePluginPortal() } } }\n` +
       `allprojects { repositories { ${repository} } }\n`
   )
-  run(app, path.join(root, 'gradlew'), '--quiet', '--init-script', init, '-p', app, 'bootJar')
-  await check(path.join(app, 'build/libs/shop.jar'))
-  console.log('built with Gradle, and answers')
+  builds.push(run(app, path.join(root, 'gradlew'), '--quiet', '--init-script', init, '-p', app, 'bootJar'))
 }
 if (wants('maven')) {
   const settings = path.join(dir, 'settings.xml')
@@ -89,7 +103,14 @@ if (wants('maven')) {
       '<activeProfiles><activeProfile>staged</activeProfile></activeProfiles></settings>\n'
   )
   const local = process.env.MAVEN_LOCAL ? [`-Dmaven.repo.local=${process.env.MAVEN_LOCAL}`] : []
-  run(app, process.env.MVN ?? 'mvn', '-q', '-B', '-U', '-s', settings, ...local, 'package')
+  builds.push(run(app, process.env.MVN ?? 'mvn', '-q', '-B', '-U', '-s', settings, ...local, 'package'))
+}
+await Promise.all(builds)
+if (wants('gradle')) {
+  await check(path.join(app, 'build/libs/shop.jar'))
+  console.log('built with Gradle, and answers')
+}
+if (wants('maven')) {
   await check(path.join(app, 'target/shop-1.0.0.jar'))
   console.log('built with Maven, and answers')
 }
