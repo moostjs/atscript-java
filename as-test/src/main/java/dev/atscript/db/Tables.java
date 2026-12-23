@@ -45,6 +45,11 @@ public final class Tables {
         .rows();
   }
 
+  /** All an action has read of a row. */
+  public static Map<String, Object> values(ActionRow row) {
+    return row.values;
+  }
+
   private static Sql statement(AtTable table, String start, Map<String, Object> filter) {
     if (!filter.isEmpty()) {
       table.gate().values(filter);

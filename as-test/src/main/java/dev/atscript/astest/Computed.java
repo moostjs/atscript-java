@@ -171,8 +171,7 @@ final class Computed {
   private static void docs(List<Map<String, Object>> rows, Set<String> fields) {
     for (Map<String, Object> row : rows) {
       if (fields.contains("sealed")) {
-        // (never read back, as undefined is written there)
-        row.put("sealed", "undefined/undefined");
+        row.put("sealed", at(row, "secret.hash") + "/" + at(row, "secret.salt"));
       }
       if (fields.contains("lines")) {
         List<?> items = row.get("items") instanceof List<?> list ? list : List.of();
