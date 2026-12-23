@@ -207,7 +207,7 @@ final class RelatedRows {
   void replaceTo(List<Map<String, Object>> rows, Level level) {
     for (AtTable.Relation relation : table.relations()) {
       if (to(relation)) {
-        RelatedChecks.requireReferredKeys(relation, rows);
+        checks.requireReferredKeys(relation, rows);
       }
     }
     for (AtTable.Relation relation : table.relations()) {

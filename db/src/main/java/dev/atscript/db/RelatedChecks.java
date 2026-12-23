@@ -718,7 +718,8 @@ final class RelatedChecks {
     return true;
   }
 
-  static void requireReferredKeys(
+  /** A row referred to that takes the place of a stored one says which, and what refers to it. */
+  void requireReferredKeys(
       AtTable.Relation relation, List<Map<String, Object>> rows) {
     for (Map<String, Object> row : rows) {
       Map<String, Object> target = target(row, relation);
@@ -728,6 +729,13 @@ final class RelatedChecks {
               relation.name() + "." + field,
               "A replaced \"" + relation.name() + "\" must carry \"" + field
                   + "\" — the foreign key links by it");
+        }
+      }
+      for (String key : target == null ? List.<String>of() : table.related(relation).primaryKey()) {
+        if (target.get(key) == null) {
+          throw RequestException.invalidQuery(
+              relation.name() + "." + key,
+              "A replaced \"" + relation.name() + "\" must carry its key \"" + key + "\"");
         }
       }
     }

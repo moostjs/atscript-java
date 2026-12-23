@@ -363,22 +363,12 @@ class TableWriterTest {
   private static boolean differsOnPurpose(AtTable table, String expected, String got) {
     return expected.startsWith(
             "500 {\"error\":\"Internal Server Error\",\"message\":\"Unsupported filter operator")
-        // SQLite: a key too large for it is a mistake too
-        || expected.contains("\"datatype mismatch\"") && got.contains(RequestException.OUT_OF_RANGE)
         // MySQL: a time past its calendar, and a value no column holds in a row that is there already
         // (inside a transaction, as here, the other one looks for the row first)
         || (expected.contains("NaN-NaN-NaN") || expected.contains("\"matchedCount\":0"))
             && got.contains(RequestException.OUT_OF_RANGE)
         || expected.contains("\"conflict")
-            && (got.startsWith("500") || got.contains(RequestException.OUT_OF_RANGE))
-        // SQLite does not say which key is wrong: when all of the row are right, others refer to it
-        || expected.contains("\"FK_MISSING\"") && got.contains("\"FK_RESTRICT\"")
-        // a row to replace needs its key, as on PostgreSQL: a new one would be that of no row
-        || got.startsWith("400")
-            && table.primaryKey().stream()
-                .anyMatch(key -> got.contains("got undefined\",") && got.contains(key + "\"}"))
-            && table.writes().defaults.stream()
-                .anyMatch(made -> "uuid".equals(made.function()));
+            && (got.startsWith("500") || got.contains(RequestException.OUT_OF_RANGE));
   }
 
   private static String answer(TableWriter writer, String method, String at, Object body) {
