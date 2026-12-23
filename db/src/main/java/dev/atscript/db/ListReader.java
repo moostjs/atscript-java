@@ -108,7 +108,7 @@ public final class ListReader {
 
   /** {@code GET /query}: the rows. */
   public List<Map<String, Object>> query(String query, ReadRules rules) {
-    Request request = checked(query, TableReader.QUERY, rules);
+    Request request = checked(query, TableReader.QUERY, QueryKind.QUERY, rules);
     List<Map<String, Object>> found = found(request, rules, request.controls().get("$sort"));
     Long skip = TableReader.row(request.controls(), "$skip");
     Long limit = TableReader.row(request.controls(), "$limit");
@@ -120,7 +120,7 @@ public final class ListReader {
    * the rows come in the order of their key.
    */
   public Map<String, Object> pages(String query, ReadRules rules) {
-    Request request = checked(query, TableReader.PAGES, rules);
+    Request request = checked(query, TableReader.PAGES, QueryKind.PAGES, rules);
     Map<String, Object> controls = request.controls();
     double page = Math.max(TableReader.numberOf(controls.get("$page"), 1), 1);
     double size =
@@ -161,8 +161,9 @@ public final class ListReader {
 
   // ── Requests ──────────────────────────────────────────────────────────────
 
-  private Request checked(String query, Validator controls, ReadRules rules) {
+  private Request checked(String query, Validator controls, QueryKind kind, ReadRules rules) {
     Request request = TableReader.checked(TableReader.parsed(query), controls);
+    TableReader.allow(kind, request.controls(), rules);
     for (String path : request.insights().keySet()) {
       if (!path.equals("*") && !visible(path, rules)) {
         throw RequestException.unknownField(path);

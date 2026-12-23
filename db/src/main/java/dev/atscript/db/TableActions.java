@@ -12,7 +12,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
 
@@ -204,50 +203,43 @@ public final class TableActions {
 
   /** {@code GET /meta/actions/<id>}: what the row can have now. {@code id} is decoded. */
   public Map<String, Object> available(String id, ReadRules reads, ActionRules rules) {
-    List<String> preferred = table.preferredId();
-    return available(
-        () -> keys.scalar(id, reads),
-        false,
-        preferred.size() == 1 ? Map.of(preferred.get(0), id) : Map.of(),
-        reads,
-        rules);
+    return availableTo(id, reads, rules);
   }
 
   /** {@code GET /meta/actions?a=1&b=2}, by the fields of a primary key or unique index. */
   public Map<String, Object> availableByKey(String query, ReadRules reads, ActionRules rules) {
-    Map<String, String> fields = RowKeys.formFields(OneQuery.split(query).fields());
-    return available(() -> keys.compound(fields, reads), true, fields, reads, rules);
+    return availableTo(RowKeys.formFields(OneQuery.split(query).fields()), reads, rules);
   }
 
-  /**
-   * {@code named} tells whether the client named the fields of the key: they are read then. {@code
-   * texts} are the fields of the row it gave.
-   */
-  private Map<String, Object> available(
-      Supplier<List<Map<String, Object>>> filters,
-      boolean named,
-      Map<String, String> texts,
-      ReadRules reads,
-      ActionRules rules) {
+  /** {@code sent} is a text, or texts by the names of fields. */
+  private Map<String, Object> availableTo(Object sent, ReadRules reads, ActionRules rules) {
+    Object id = sent;
+    List<Map<String, Object>> found = List.of();
+    RequestException noKey = null;
+    try {
+      found = keys.filters(sent, reads);
+    } catch (RequestException e) {
+      noKey = e;
+    }
+    if (noKey == null) {
+      id = keys.now(sent, RowIdUse.Purpose.AVAILABLE, reads);
+      found = id == sent ? found : keys.filters(id, reads);
+    }
+    Map<String, String> texts = texts(sent, id);
     List<RowActions.Listed> others =
         visible(reads).stream()
             .map(one -> one.available(texts))
             .filter(Objects::nonNull)
             .toList();
-    List<Map<String, Object>> found = List.of();
-    try {
-      found = filters.get();
-    } catch (RequestException e) {
-      // (what is no key of the view may be one of a table whose rows it shows)
-      if (others.isEmpty()) {
-        throw e;
-      }
+    // (what is no key of the view may be one of a table whose rows it shows)
+    if (noKey != null && others.isEmpty()) {
+      throw noKey;
     }
     RowActions.Listed all = RowActions.Listed.none();
     RowActions listed = listed(ofRows, reads, rules);
     if (listed != null) {
       List<String> fields =
-          named && !found.isEmpty() ? List.copyOf(found.get(0).keySet()) : List.of();
+          id instanceof Map && !found.isEmpty() ? List.copyOf(found.get(0).keySet()) : List.of();
       all.add(available(found, fields, reads, listed));
     }
     others.forEach(all::add);
@@ -255,6 +247,24 @@ public final class TableActions {
     out.put("actions", all.names());
     if (!all.reasons().isEmpty()) {
       out.put("disabledReasons", all.reasons());
+    }
+    return out;
+  }
+
+  /** The fields of the row a client named, by the id it sent and the one the row has now. */
+  private Map<String, String> texts(Object sent, Object id) {
+    Map<String, String> out = new LinkedHashMap<>();
+    if (sent instanceof Map<?, ?> fields) {
+      fields.forEach((field, text) -> out.put((String) field, (String) text));
+    }
+    if (id != sent) {
+      // (another key beside the one that counts may be an old one)
+      table.rowIds().forEach(key -> key.fields().forEach(out::remove));
+    }
+    if (id instanceof Map<?, ?> fields) {
+      fields.forEach((field, text) -> out.put((String) field, (String) text));
+    } else if (table.preferredId().size() == 1) {
+      out.put(table.preferredId().get(0), (String) id);
     }
     return out;
   }

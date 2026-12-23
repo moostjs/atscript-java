@@ -9,6 +9,7 @@ import dev.atscript.db.GeoSearch.Point;
 import dev.atscript.db.HostFields.Selected;
 import dev.atscript.db.RelationReader.Load;
 import dev.atscript.db.TextSearch.Excerpt;
+import dev.atscript.db.RowIdUse.Purpose;
 import dev.atscript.db.RowSource.Page;
 import dev.atscript.db.Sorting.Key;
 import dev.atscript.db.TextSearch.Search;
@@ -72,13 +73,14 @@ public final class TableReader {
    *     do not fit it or each other
    */
   public TableReader(AtTable table, Database database, List<TableAction> actions) {
-    this(table, database, actions, () -> null, null, null);
+    this(table, database, actions, () -> null, null, null, null);
   }
 
   /**
    * {@code embedding} gives what searches by meaning need, or null for none; {@code host} computes
    * the fields of a view that the database has none of, and may be null where there are none; {@code
-   * last} is given the rows of each response to add to them, or null.
+   * last} is given the rows of each response to add to them, or null; {@code ids} tells the ids rows
+   * have now by those clients send, or null where ids do not change.
    *
    * @throws IllegalArgumentException for a table that cannot be read like this, or for actions that
    *     do not fit it or each other
@@ -89,7 +91,8 @@ public final class TableReader {
       List<TableAction> actions,
       Supplier<Embedding> embedding,
       HostValues host,
-      Consumer<List<Map<String, Object>>> last) {
+      Consumer<List<Map<String, Object>>> last,
+      RowIdResolver ids) {
     this.last = last;
     this.embedding = embedding;
     this.host = host;
@@ -111,7 +114,7 @@ public final class TableReader {
       }
     }
     this.table = table;
-    this.keys = new RowKeys(table);
+    this.keys = new RowKeys(table, ids);
     this.relations = new RelationReader(database);
     this.source = relations.source(table);
     this.totals = new TotalsReader(source);
@@ -153,7 +156,7 @@ public final class TableReader {
     totals.check(asked);
     // (groups by nothing, and nothing computed of them: rows)
     asked.remove("$groupBy");
-    Request request = checked(parsed, QUERY);
+    Request request = checked(parsed, QUERY, QueryKind.QUERY, rules);
     check(request, rules);
     Map<String, Object> controls = request.controls;
     TextSearch search = table.search();
@@ -227,7 +230,7 @@ public final class TableReader {
   public Map<String, Object> pages(String query, ReadRules rules, ActionRules actionRules) {
     Map<String, Object> parsed = parsed(query);
     totals.refuse(Values.object(parsed.get("controls")));
-    Request request = checked(parsed, PAGES);
+    Request request = checked(parsed, PAGES, QueryKind.PAGES, rules);
     check(request, rules);
     Map<String, Object> controls = request.controls;
     TextSearch search = table.search();
@@ -289,7 +292,7 @@ public final class TableReader {
     Double most = GeoSearch.meters(controls, "$maxDistance");
     Double least = GeoSearch.meters(controls, "$minDistance");
     totals.check(controls);
-    Request request = checked(parsed, GEO);
+    Request request = checked(parsed, GEO, QueryKind.GEO, rules);
     check(request, rules);
     Selected columns = selected(request, rules);
     boolean paged = controls.containsKey("$page") || controls.containsKey("$size");
@@ -331,11 +334,11 @@ public final class TableReader {
   public Map<String, Object> one(
       String id, String query, ReadRules rules, ActionRules actionRules) {
     OneQuery parts = OneQuery.split(query);
-    Request request = ofOne(parts);
+    Request request = ofOne(parts, rules);
     if (!parts.fields().isEmpty()) {
       throw RequestException.invalidQuery("", "Filtering is not allowed for \"one\" endpoint");
     }
-    return one(request, keys.scalar(id, rules), rules, actionRules);
+    return one(request, keys.of(id, Purpose.ONE, rules), rules, actionRules);
   }
 
   /** {@code GET /one?a=1&b=2}: the row the fields of a primary key or unique index address. */
@@ -347,8 +350,8 @@ public final class TableReader {
   public Map<String, Object> one(String query, ReadRules rules, ActionRules actionRules) {
     OneQuery parts = OneQuery.split(query);
     Map<String, String> fields = RowKeys.formFields(parts.fields());
-    Request request = ofOne(parts);
-    return one(request, keys.compound(fields, rules), rules, actionRules);
+    Request request = ofOne(parts, rules);
+    return one(request, keys.of(fields, Purpose.ONE, rules), rules, actionRules);
   }
 
   /**
@@ -357,19 +360,14 @@ public final class TableReader {
    */
   public Map<String, Object> inserted(Object id, ReadRules rules, ActionRules actionRules) {
     try {
-      if (!(id instanceof Map<?, ?> key)) {
-        return one(textOf(id), null, rules, actionRules);
-      }
-      Map<String, String> fields = new LinkedHashMap<>();
-      key.forEach((field, value) -> fields.put((String) field, textOf(value)));
-      return one(ofOne(OneQuery.split(null)), keys.compound(fields, rules), rules, actionRules);
+      return one(
+          ofOne(OneQuery.split(null), rules),
+          keys.filters(RowKeys.texts(id), rules),
+          rules,
+          actionRules);
     } catch (RequestException e) {
       return null;
     }
-  }
-
-  private static String textOf(Object value) {
-    return value instanceof Double n ? JsValues.number(n) : String.valueOf(value);
   }
 
   private Map<String, Object> one(
@@ -413,11 +411,11 @@ public final class TableReader {
   }
 
   /** The controls of a request for one row. Groups are nothing it knows, whatever is asked of them. */
-  private Request ofOne(OneQuery parts) {
+  private Request ofOne(OneQuery parts, ReadRules rules) {
     Map<String, Object> parsed = parsed(parts.controls());
     Map<String, Object> controls = Values.object(parsed.get("controls"));
     totals.check(controls);
-    return checked(parsed, ONE);
+    return checked(parsed, ONE, QueryKind.ONE, rules);
   }
 
   static Map<String, Object> parsed(String query) {
@@ -427,6 +425,21 @@ public final class TableReader {
   @SuppressWarnings("unchecked")
   private static Map<String, Set<String>> insights(Map<String, Object> parsed) {
     return (Map<String, Set<String>>) parsed.get("insights");
+  }
+
+  private static Request checked(
+      Map<String, Object> parsed, Validator validator, QueryKind kind, ReadRules rules) {
+    Request out = checked(parsed, validator);
+    allow(kind, out.controls, rules);
+    return out;
+  }
+
+  /** Lets the rules look at the controls of a request, which they may refuse or change. */
+  static void allow(QueryKind kind, Map<String, Object> controls, ReadRules rules) {
+    String refusal = rules.controls(kind, controls);
+    if (refusal != null) {
+      throw RequestException.badControl(kind == QueryKind.NESTED ? "$from" : "", refusal);
+    }
   }
 
   static Request checked(Map<String, Object> parsed, Validator validator) {
@@ -468,6 +481,7 @@ public final class TableReader {
                 : "$index must be an index name");
       }
     }
+    allow(QueryKind.QUERY, controls, rules);
     Map<String, Object> filter = Values.object(parsed.get("filter"));
     check(new Request(filter, controls, List.of(), insights(parsed)), rules);
     Search search = table.search().of(filter, controls, rules);
@@ -532,8 +546,11 @@ public final class TableReader {
     return (long) n;
   }
 
+  /** (rules may have put a number in place of the digits of the client) */
   static double numberOf(Object digits, double otherwise) {
-    return digits instanceof String text && !text.isEmpty() ? Double.parseDouble(text) : otherwise;
+    return digits instanceof Number n
+        ? n.doubleValue()
+        : digits instanceof String text && !text.isEmpty() ? Double.parseDouble(text) : otherwise;
   }
 
   // ── For the application ───────────────────────────────────────────────────

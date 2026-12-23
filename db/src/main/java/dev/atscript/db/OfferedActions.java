@@ -209,9 +209,15 @@ final class OfferedActions {
     Map<String, String> key = new LinkedHashMap<>();
     ids.forEach((field, path) -> key.put(field, texts.get(path)));
     List<String> fields = List.copyOf(key.keySet());
-    return listed == null
-        ? RowActions.Listed.none()
-        : of.available(of.keys.key(fields, key), fields, access.reads(), listed);
+    if (listed == null) {
+      return RowActions.Listed.none();
+    }
+    Object now = of.keys.now(key, RowIdUse.Purpose.AVAILABLE, access.reads());
+    return of.available(
+        now == key ? of.keys.key(fields, key) : of.keys.filters(now, access.reads()),
+        fields,
+        access.reads(),
+        listed);
   }
 
   // ── A run on the rows a query of the view names ───────────────────────────

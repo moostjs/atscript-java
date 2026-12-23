@@ -32,12 +32,16 @@ public final class ActionRun {
   private final Condition overlay;
 
   private final Condition scope;
+  private final Map<String, Object> seen;
 
   /** The rows a query named; null when the client sent ids. */
   private QueryRows query;
 
-  /** The ids as the client named them, but for the rows that were skipped. */
+  /** The ids by the fields the client named, but for the rows that were skipped. */
   private List<Map<String, Object>> given = List.of();
+
+  /** Those the client sent, where rows have others now. */
+  SentIds sent = SentIds.SAME;
 
   private List<ActionRow> rows;
   private int matched;
@@ -58,14 +62,15 @@ public final class ActionRun {
     this.body = body;
     this.reads = reads;
     boolean table = action.level == TableAction.Level.TABLE;
-    this.overlay = table ? Condition.ALL : on.source.within(reads.scope());
+    this.seen = table ? null : reads.scope();
+    this.overlay = table ? Condition.ALL : on.source.within(seen);
     this.scope = table ? Condition.ALL : on.source.within(scope);
   }
 
   ActionRun prepare() {
     switch (action.level) {
       case ROW -> {
-        given = List.of(on.ids.one(ids(NO_ID), reads));
+        given = now(List.of(on.ids.one(ids(NO_ID), reads)));
         if (checks()) {
           row();
         }
@@ -75,9 +80,9 @@ public final class ActionRun {
           query = query();
           given = query.ids();
         } else {
-          given = on.ids.many(ids(NO_IDS), action.maxIds, reads);
+          given = now(on.ids.many(ids(NO_IDS), action.maxIds, reads));
         }
-        matched = given.size();
+        matched = sent.count(given);
         if (query != null && query.dryRun()) {
           reply = Map.of("matched", matched);
         } else if (query != null && matched == 0) {
@@ -92,6 +97,20 @@ public final class ActionRun {
       default -> {}
     }
     return this;
+  }
+
+  /** The ids the rows have now. */
+  private List<Map<String, Object>> now(List<Map<String, Object>> ids) {
+    List<Map<String, Object>> now =
+        on.ids.now(
+            ids,
+            new RowIdUse(RowIdUse.Purpose.ACTION, action.name, action.level, seen),
+            reads);
+    if (now == ids) {
+      return ids;
+    }
+    sent = SentIds.of(ids, now);
+    return SentIds.distinct(now);
   }
 
   private QueryRows query() {
@@ -140,7 +159,7 @@ public final class ActionRun {
     return action.refuse != null || action.loads || overlay != Condition.ALL || scope != Condition.ALL;
   }
 
-  /** The ids as the client named them. */
+  /** The ids of the rows, by the fields the client named. */
   List<Map<String, Object>> given() {
     return given;
   }
@@ -205,7 +224,7 @@ public final class ActionRun {
       ActionRow row = row(id, found);
       String reason = action.refuse == null ? null : action.refuse.apply(row);
       if (reason != null) {
-        throw RequestException.refusedRow(action.name, id, reason);
+        throw RequestException.refusedRow(action.name, sent.of(id), reason);
       }
       rows = List.of(row);
     }
@@ -222,6 +241,7 @@ public final class ActionRun {
           action.skips
               ? passed.isEmpty() && (action.refuse != null || !refused.isEmpty())
               : !refused.isEmpty();
+      refused = sent.told(refused, Refused::id, Refused::by);
       if (fails && !skips) {
         throw RequestException.refusedRows(
             action.name,
@@ -255,7 +275,9 @@ public final class ActionRun {
    * answers, as clients read it.
    */
   public Map<String, Object> summary() {
-    return target != null ? target.summary() : summary(matched, given.size(), skipped, List.of());
+    return target != null
+        ? target.summary()
+        : summary(matched, sent.count(given), skipped, List.of());
   }
 
   static Map<String, Object> summary(int matched, int processed, List<?> skipped, List<?> failed) {
@@ -271,6 +293,10 @@ public final class ActionRun {
 
   /** A row that cannot have the action; stale when it was named by a query it no longer meets. */
   record Refused(Map<String, Object> id, String reason, boolean stale) {
+    Refused by(Map<String, Object> other) {
+      return new Refused(other, reason, stale);
+    }
+
     /** What a summary tells of it. */
     Map<String, Object> entry() {
       Map<String, Object> out = new LinkedHashMap<>();

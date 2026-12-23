@@ -254,8 +254,12 @@ public final class RequestException extends RuntimeException {
 
   /** A control the validator refused. Its text is translated as it is, so it has no code on top. */
   static RequestException badControl(String message) {
+    return badControl("", message);
+  }
+
+  static RequestException badControl(String path, String message) {
     Map<String, Object> entry = new LinkedHashMap<>();
-    entry.put("path", "");
+    entry.put("path", path);
     entry.put("message", message);
     entry.put("code", "INVALID_QUERY");
     entry.put("custom", true);

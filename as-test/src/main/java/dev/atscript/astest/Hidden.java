@@ -3,6 +3,7 @@ package dev.atscript.astest;
 import dev.atscript.astest.models.*;
 import dev.atscript.db.ActionRules;
 import dev.atscript.db.Database;
+import dev.atscript.db.QueryKind;
 import dev.atscript.db.ReadRules;
 import dev.atscript.spring.AtReadOnlyTableController;
 import dev.atscript.spring.AtTableController;
@@ -167,7 +168,19 @@ final class Hidden {
     @Override
     protected ReadRules rules() {
       Traces.prepare();
-      return Rules.of();
+      return Rules.of(
+          Rules.of(),
+          (kind, controls) -> {
+            String name = Rules.name(kind);
+            Traces.add("validate", "type", name);
+            if (Request.list("x-reject-controls").contains(name)) {
+              return "controls rejected for " + name;
+            }
+            if (kind == QueryKind.QUERY && Request.header("x-limit") != null) {
+              controls.put("$limit", Integer.valueOf(Request.header("x-limit")));
+            }
+            return null;
+          });
     }
 
     @Override

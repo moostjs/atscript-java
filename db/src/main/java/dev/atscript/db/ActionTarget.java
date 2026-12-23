@@ -75,7 +75,7 @@ public final class ActionTarget {
 
   /** How many rows the client named. */
   public int matched() {
-    return ids.size();
+    return run.sent.count(ids);
   }
 
   /** The rows that can have the action, each batch checked when its turn comes. To be read once. */
@@ -118,7 +118,7 @@ public final class ActionTarget {
       }
       held = ready;
       ready = List.of();
-      processed += held.size();
+      processed += run.sent.count(held.stream().map(row -> row.given).toList());
       held.forEach(row -> handed.add(RowIds.text(row.given)));
       return held;
     }
@@ -168,8 +168,9 @@ public final class ActionTarget {
 
   /** What happened so far. */
   public Map<String, Object> summary() {
+    List<Map<String, Object>> told = run.sent.told(failed);
     return ActionRun.summary(
-        ids.size(), Math.max(0, processed - failed.size()), skipped, failed);
+        matched(), Math.max(0, processed - told.size()), run.sent.told(skipped), told);
   }
 
   /**
@@ -186,9 +187,9 @@ public final class ActionTarget {
     held.forEach(row -> last.add(RowIds.text(row.given)));
     Map<String, Map<String, Object>> failures = byId(failed);
     Map<String, Map<String, Object>> skips = byId(skipped);
-    List<Object> outFailed = new ArrayList<>();
-    List<Object> outSkipped = new ArrayList<>();
-    int done = 0;
+    List<Map<String, Object>> outFailed = new ArrayList<>();
+    List<Map<String, Object>> outSkipped = new ArrayList<>();
+    List<Map<String, Object>> done = new ArrayList<>();
     for (int i = 0; i < ids.size(); i++) {
       Map<String, Object> id = ids.get(i);
       String key = RowIds.text(id);
@@ -201,10 +202,12 @@ public final class ActionTarget {
       } else if (skips.containsKey(key)) {
         outSkipped.add(skips.get(key));
       } else if (handed.contains(key)) {
-        done++;
+        done.add(id);
       }
     }
-    Map<String, Object> out = ActionRun.summary(ids.size(), done, outSkipped, outFailed);
+    Map<String, Object> out =
+        ActionRun.summary(
+            matched(), run.sent.count(done), run.sent.told(outSkipped), run.sent.told(outFailed));
     out.put(
         "aborted", Map.of("status", reason.get("status"), "message", reason.get("reason")));
     return out;

@@ -461,13 +461,20 @@ final class Actions {
         throw Request.refusal(403, "no read grant");
       }
       boolean acts = Request.endpoint().equals("action");
+      ReadRules rules =
+          Rules.of(
+              path ->
+                  !Request.names("x-hide", path)
+                      && !(reads && Request.names("x-read-hide", path))
+                      && !(acts && Request.names("x-action-hide", path)),
+              reads ? Rules.scope("team", "x-read-team") : null,
+              acts ? Rules.scope("team", "x-action-team") : null);
       return Rules.of(
-          path ->
-              !Request.names("x-hide", path)
-                  && !(reads && Request.names("x-read-hide", path))
-                  && !(acts && Request.names("x-action-hide", path)),
-          reads ? Rules.scope("team", "x-read-team") : null,
-          acts ? Rules.scope("team", "x-action-team") : null);
+          rules,
+          (kind, controls) ->
+              Request.header("x-no-search") != null && controls.containsKey("$search")
+                  ? "Search is not allowed for this caller"
+                  : null);
     }
 
     @Override

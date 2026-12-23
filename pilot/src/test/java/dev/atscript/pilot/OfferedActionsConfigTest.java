@@ -35,7 +35,8 @@ class OfferedActionsConfigTest {
   }
 
   private TableActions of(AtTable table, TableAction... actions) {
-    return new TableReader(table, database, List.of(actions), () -> null, (rows, fields) -> {}, null)
+    return new TableReader(
+            table, database, List.of(actions), () -> null, (rows, fields) -> {}, null, null)
         .actions();
   }
 

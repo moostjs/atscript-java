@@ -39,6 +39,31 @@ public interface ReadRules {
     return null;
   }
 
+  /**
+   * Looks at the controls of a request ({@code $select}, {@code $groupBy}, …) before they are used,
+   * and returns a text for the client to refuse it, or null. It may put in another {@code $limit}, or
+   * {@code $size} for pages:
+   *
+   * <pre>{@code
+   * if (controls.containsKey("$having")) {
+   *   return "$having is not for your role";
+   * }
+   * controls.merge("$limit", 100L, (asked, most) -> Math.min(((Number) asked).longValue(), 100L));
+   * return null;
+   * }</pre>
+   *
+   * <p>They are valid by then, but for the fields they name. For totals of totals it is asked about
+   * each level.
+   */
+  default String controls(QueryKind kind, Map<String, Object> controls) {
+    return null;
+  }
+
+  /** Whether a query may ask for totals of totals ({@code $from}). */
+  default boolean nestedTotals() {
+    return true;
+  }
+
   /** The rules for the rows a relation leads to. */
   default ReadRules related(String relation) {
     ReadRules outer = this;

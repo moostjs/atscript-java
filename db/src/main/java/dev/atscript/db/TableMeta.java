@@ -98,6 +98,9 @@ public final class TableMeta {
         without.add("search");
       }
     }
+    if (!rules.nestedTotals()) {
+      without.add("from");
+    }
     crud.put("query", QUERY_CONTROLS.stream().filter(name -> !without.contains(name)).toList());
     crud.put("pages", PAGES_CONTROLS.stream().filter(name -> !without.contains(name)).toList());
     crud.put("one", ONE_CONTROLS);
@@ -118,7 +121,7 @@ public final class TableMeta {
     out.put("aggregateExpressions", true);
     out.put("conditionalAggregates", true);
     out.put("distinctFieldLists", true);
-    out.put("nestedAggregates", true);
+    out.put("nestedAggregates", rules.nestedTotals());
     out.put("nullsPlacement", true);
     return out;
   }

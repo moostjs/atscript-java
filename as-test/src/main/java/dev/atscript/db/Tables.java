@@ -56,7 +56,8 @@ public final class Tables {
     parsed.put("filter", filter);
     parsed.put("controls", new LinkedHashMap<>(controls));
     parsed.put("insights", Map.of());
-    TableReader reader = new TableReader(table, database, List.of(), () -> null, (rows, fields) -> {}, null);
+    TableReader reader =
+        new TableReader(table, database, List.of(), () -> null, (rows, fields) -> {}, null, null);
     return reader.query(parsed, ReadRules.ALL, ActionRules.ALL);
   }
 
@@ -75,6 +76,11 @@ public final class Tables {
             List.copyOf(table.columns().values()), List.of(), where,
             source.sorting.pageOrder(sort), null, null)
         .rows();
+  }
+
+  /** The ids of an action, by the fields the client named and not those it is known by. */
+  public static List<Map<String, Object>> named(ActionRun run) {
+    return run.given();
   }
 
   /** All an action has read of a row. */

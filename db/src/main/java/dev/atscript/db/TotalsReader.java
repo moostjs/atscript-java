@@ -143,6 +143,14 @@ final class TotalsReader {
       Map<String, Object> controls,
       Map<String, Set<String>> insights,
       ReadRules rules) {
+    boolean nested = controls.containsKey("$from");
+    if (nested && !rules.nestedTotals()) {
+      throw RequestException.badRequest(
+          "$from",
+          "Two-level aggregates ($from) are not supported on this endpoint",
+          "AGG_NESTED_NOT_SUPPORTED",
+          null);
+    }
     if (!list(controls.get("$with")).isEmpty()) {
       throw RequestException.invalidQuery(
           "$with", "Cannot combine $with and $groupBy in the same query");
@@ -157,9 +165,12 @@ final class TotalsReader {
         throw RequestException.badControl("Unknown aggregate control \"" + control + "\"");
       }
     }
-    gate.insights(insights, rules);
-    boolean nested = controls.containsKey("$from");
+    TableReader.allow(QueryKind.QUERY, controls, rules);
     Map<String, Object> inner = nested ? Values.object(controls.get("$from")) : controls;
+    if (nested) {
+      TableReader.allow(QueryKind.NESTED, inner, rules);
+    }
+    gate.insights(insights, rules);
     fields(filter, inner, rules);
     table.search().check(controls, rules);
     ResolveOptions seen =

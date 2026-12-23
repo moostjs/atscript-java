@@ -22,12 +22,6 @@ export interface Expected {
 
 export const EXPECTED: Expected[] = [
   // ── Missing ───────────────────────────────────────────────────────────────
-  { kind: 'missing', why: 'old ids that lead to a row (`resolveRowIds`)', tests: ['109.1', '109.4', '109.5', '109.6', '109.8', '109.9', '109.1*', '109.20', '109.21', '109.22', '109.23', '109.24'] },
-  {
-    kind: 'missing',
-    why: 'rules for the controls of a request: refuse some, switch off totals of totals, change a limit',
-    tests: ['95.3', '95.5', '103.16', '169.1', '169.13', '169.14'],
-  },
   { kind: 'missing', on: 'mongodb', why: 'Atlas Search (`@db.mongo.search.*`)', tests: ['66.8'] },
 
   // ── On purpose ────────────────────────────────────────────────────────────
@@ -51,6 +45,11 @@ export const EXPECTED: Expected[] = [
     kind: 'differs',
     why: 'an action that skips rows gets those that are left, without a null for each missing one',
     tests: ['96.4'],
+  },
+  {
+    kind: 'differs',
+    why: 'an action that reads its rows is refused when one of them is not there, instead of getting a null for it',
+    tests: ['109.16'],
   },
   {
     kind: 'differs',
@@ -92,6 +91,11 @@ export const EXPECTED: Expected[] = [
   },
   {
     kind: 'inside',
+    why: 'the id its `onRemove` is called with: Java has no such method, and the right row is gone',
+    tests: ['109.5'],
+  },
+  {
+    kind: 'inside',
     why: 'the filter a search becomes, before it is SQL',
     tests: ['181.1', '181.2', '181.3', '181.4', '181.5', '181.6', '181.8', '181.9'],
   },
@@ -107,6 +111,7 @@ export const EXPECTED: Expected[] = [
     tests: [
       '95.12', '97.5', '97.6', '97.7', '97.9', '97.11', '97.14', '98.0e', '98.19', '98.25', '101.2', '101.3',
       '101.4', '101.5', '101.6', '101.7', '103.2', '103.8', '103.9', '103.10',
+      '109.15', '109.17', '109.18', '109.19',
     ],
   },
 ]

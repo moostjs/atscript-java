@@ -27,6 +27,15 @@ final class RowIds {
 
   // ── Checks ────────────────────────────────────────────────────────────────
 
+  /**
+   * The ids rows have now by checked ones of an action.
+   *
+   * @throws IllegalStateException when the application gives none
+   */
+  List<Map<String, Object>> now(List<Map<String, Object>> sent, RowIdUse use, ReadRules rules) {
+    return keys.now(sent, use, this, rules);
+  }
+
   Map<String, Object> one(Object id, ReadRules rules) {
     List<Map<String, Object>> errors = new ArrayList<>();
     check(id, "", keys.visible(rules), errors);

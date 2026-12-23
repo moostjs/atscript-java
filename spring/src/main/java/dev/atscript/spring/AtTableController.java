@@ -49,9 +49,11 @@ public abstract class AtTableController<T extends AtModel> extends AtReadOnlyTab
 
   private final TableWriter writer;
 
+  // (of this only the class is looked at)
+  @SuppressWarnings("this-escape")
   protected AtTableController(AtType<T> type, Database database) {
     super(type, database);
-    this.writer = new TableWriter(AtTable.of(type.node()), database);
+    this.writer = new TableWriter(AtTable.of(type.node()), database, resolver());
   }
 
   /** What the current request may write. Override it to decide from the signed-in user. */

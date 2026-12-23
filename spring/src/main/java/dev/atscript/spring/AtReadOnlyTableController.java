@@ -10,6 +10,8 @@ import dev.atscript.db.Database;
 import dev.atscript.db.Embedding;
 import dev.atscript.db.Matching;
 import dev.atscript.db.ReadRules;
+import dev.atscript.db.RowIdResolver;
+import dev.atscript.db.RowIdUse;
 import dev.atscript.db.TableActions;
 import dev.atscript.db.TableMeta;
 import dev.atscript.db.TableReader;
@@ -84,7 +86,13 @@ public abstract class AtReadOnlyTableController<T extends AtModel> {
             ControllerActions.of(this),
             this::embedding,
             overrides("computeHost", List.class, Set.class) ? this::computeHost : null,
-            overrides("decorateRows", List.class) ? this::decorateRows : null);
+            overrides("decorateRows", List.class) ? this::decorateRows : null,
+            resolver());
+  }
+
+  /** (without one nothing is asked, and nothing kept) */
+  final RowIdResolver resolver() {
+    return overrides("resolveRowIds", List.class, RowIdUse.class) ? this::resolveRowIds : null;
   }
 
   private boolean overrides(String name, Class<?>... parameters) {
@@ -105,6 +113,34 @@ public abstract class AtReadOnlyTableController<T extends AtModel> {
    * them, with their {@code $actions}; totals and counts have none.
    */
   protected void decorateRows(List<Map<String, Object>> rows) {}
+
+  /**
+   * The ids rows have now by those a client sends, one for each and in the same order. Override it
+   * where an id can change, as a code that is renamed and still is in links:
+   *
+   * <pre>{@code
+   * @Override
+   * protected List<?> resolveRowIds(List<?> ids, RowIdUse use) {
+   *   return ids.stream().map(id -> id instanceof String code ? current(code, use) : id).toList();
+   * }
+   *
+   * private String current(String code, RowIdUse use) {
+   *   if (tickets.count(use.within(Map.of("code", code))) > 0) {
+   *     return code;
+   *   }
+   *   return renamed.first(Map.of("old", code)).map(Renamed::code).orElse(code);
+   * }
+   * }</pre>
+   *
+   * <p>It is asked about {@code /one}, {@code /meta/actions}, the rows to remove and those of an
+   * action, each time before a row is read; not about the rows of a body to write. An id is the text
+   * of the path, or a map of the fields of a key; for an action always a map. Return an id that names
+   * a row, or that you know nothing of, as it is. The same rules hold for the row found, and answers
+   * name it by the id the client sent.
+   */
+  protected List<?> resolveRowIds(List<?> ids, RowIdUse use) {
+    return ids;
+  }
 
   /** What the current request may see. Override it to decide from the signed-in user. */
   protected ReadRules rules() {

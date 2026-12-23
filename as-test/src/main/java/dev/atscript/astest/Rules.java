@@ -1,9 +1,12 @@
 package dev.atscript.astest;
 
+import dev.atscript.db.QueryKind;
 import dev.atscript.db.ReadRules;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.function.BiFunction;
 import java.util.function.Predicate;
 
 /** Rules from headers: what is hidden, and which rows are there. */
@@ -35,6 +38,32 @@ final class Rules {
         return all.isEmpty() ? null : Map.of("$and", all);
       }
     };
+  }
+
+  /** {@code rules}, and what {@code controls} says of the controls of a request. */
+  static ReadRules of(
+      ReadRules rules, BiFunction<QueryKind, Map<String, Object>, String> controls) {
+    return new ReadRules() {
+      @Override
+      public boolean visible(String path) {
+        return rules.visible(path);
+      }
+
+      @Override
+      public Map<String, Object> scope() {
+        return rules.scope();
+      }
+
+      @Override
+      public String controls(QueryKind kind, Map<String, Object> given) {
+        return controls.apply(kind, given);
+      }
+    };
+  }
+
+  /** What the tests call it. */
+  static String name(QueryKind kind) {
+    return kind == QueryKind.ONE ? "getOne" : kind.name().toLowerCase(Locale.ROOT);
   }
 
   /** A field, and all inside it. */

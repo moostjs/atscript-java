@@ -42,10 +42,25 @@ public final class TableWriter {
    * @throws IllegalArgumentException for a view that writes to no table, or sealed fields without a key
    */
   public TableWriter(AtTable table, Database database) {
-    this(table, database, Clock.systemUTC(), () -> UUID.randomUUID().toString());
+    this(table, database, null);
+  }
+
+  /**
+   * {@code ids} tells the ids rows have now by those clients send, to remove them; null where ids do
+   * not change.
+   *
+   * @throws IllegalArgumentException as {@link #TableWriter(AtTable, Database)}
+   */
+  public TableWriter(AtTable table, Database database, RowIdResolver ids) {
+    this(table, database, Clock.systemUTC(), () -> UUID.randomUUID().toString(), ids);
   }
 
   TableWriter(AtTable read, Database database, Clock clock, Supplier<String> uuids) {
+    this(read, database, clock, uuids, null);
+  }
+
+  private TableWriter(
+      AtTable read, Database database, Clock clock, Supplier<String> uuids, RowIdResolver ids) {
     this.view = read.entry() == null ? null : RowSource.of(read, database);
     AtTable table = view == null ? read : read.entry();
     String problem = RowWriter.problem(table, database);
@@ -56,7 +71,7 @@ public final class TableWriter {
     this.database = database;
     this.clock = clock;
     this.writer = new RowWriters(database, clock, uuids).of(table);
-    this.keys = new RowKeys(table);
+    this.keys = new RowKeys(table, ids);
     this.store = writer.store();
   }
 
@@ -135,14 +150,14 @@ public final class TableWriter {
   /** {@code DELETE /<id>}: removes the row a single value addresses. {@code id} is decoded. */
   public Map<String, Object> remove(String id, ReadRules reads, WriteRules writes) {
     writes.allow(WriteAction.REMOVE);
-    return remove(keys.scalar(id, reads), reads);
+    return remove(keys.of(id, RowIdUse.Purpose.REMOVE, reads), reads);
   }
 
   /** {@code DELETE /?a=1&b=2}: removes the row the fields of a key address. */
   public Map<String, Object> removeByKey(String query, ReadRules reads, WriteRules writes) {
     writes.allow(WriteAction.REMOVE);
-    return remove(
-        keys.compound(RowKeys.formFields(query == null ? "" : query), reads), reads);
+    Map<String, String> fields = RowKeys.formFields(query == null ? "" : query);
+    return remove(keys.of(fields, RowIdUse.Purpose.REMOVE, reads), reads);
   }
 
   // ── Bodies ────────────────────────────────────────────────────────────────
