@@ -70,6 +70,7 @@ public abstract class AtReadOnlyTableController<T extends AtModel> {
   private TablePaths paths;
   private Translating translating = new Translating(null);
   private Embedding embedding;
+  private TableGuard guard;
 
   /** Marks the method that describes a table. */
   @Target(ElementType.METHOD)
@@ -144,12 +145,36 @@ public abstract class AtReadOnlyTableController<T extends AtModel> {
 
   /** What the current request may see. Override it to decide from the signed-in user. */
   protected ReadRules rules() {
-    return ReadRules.ALL;
+    return guard == null ? ReadRules.ALL : guard.reads(guarded(), Endpoint.Now.of(this));
   }
 
   /** Which actions the current request may run. Override it to decide from the signed-in user. */
   protected ActionRules actionRules() {
-    return ActionRules.ALL;
+    return guard == null ? ActionRules.ALL : guard.actions(guarded());
+  }
+
+  @Autowired(required = false)
+  void guard(TableGuard guard) {
+    for (String name : List.of("rules", "actionRules", "writeRules")) {
+      Method method = ReflectionUtils.findMethod(ClassUtils.getUserClass(this), name);
+      if (method != null
+          && method.getDeclaringClass() != AtReadOnlyTableController.class
+          && method.getDeclaringClass() != AtTableController.class) {
+        throw new IllegalStateException(
+            method.getDeclaringClass().getName() + " overrides " + name
+                + "(), but a TableGuard decides in this app: have it say so there");
+      }
+    }
+    this.guard = guard;
+  }
+
+  final TableGuard guard() {
+    return guard;
+  }
+
+  final TableGuard.Served guarded() {
+    return new TableGuard.Served(
+        this, table().type(), table(), tableActions().names(), tableActions().offersOthers());
   }
 
   /**
@@ -224,12 +249,16 @@ public abstract class AtReadOnlyTableController<T extends AtModel> {
       asked.values().removeIf(Objects::isNull);
       given = asked;
     }
-    return reader.matching(given, options, rules(), ActionSupport.current());
+    return reader.matching(
+        given, options, Endpoint.Now.as(TableGuard.QUERY, this::rules), ActionSupport.current());
   }
 
   /** {@code skips}: whether rows that cannot have the action are left out. */
   ActionRun start(String action, Object body, boolean skips) {
-    return reader.actions().start(action, body, rules(), actionRules(), skips);
+    // (rows that a query finds must be some the request may read)
+    boolean found = guard != null && body instanceof Map<?, ?> given && given.containsKey("query");
+    ReadRules rules = found ? guard.targets(guarded(), action) : rules();
+    return reader.actions().start(action, body, rules, actionRules(), skips);
   }
 
   TableActions tableActions() {
@@ -237,6 +266,7 @@ public abstract class AtReadOnlyTableController<T extends AtModel> {
   }
 
   @Meta
+  @Endpoint(TableGuard.META)
   @GetMapping("/meta")
   public ResponseEntity<byte[]> meta(HttpServletRequest request) {
     String uri = request.getRequestURI();
@@ -267,10 +297,15 @@ public abstract class AtReadOnlyTableController<T extends AtModel> {
   }
 
   /** The type of a form an action asks for. */
+  @Endpoint("metaForm")
   @GetMapping("/meta/form/{name}")
   public ResponseEntity<byte[]> form(@PathVariable("name") String name) {
-    Object type = reader.actions().form(name, actionRules(), this::pathOf);
+    Map<String, Object> type = reader.actions().form(name, actionRules(), this::pathOf);
     Translation translation = translating.current();
+    if (guard != null) {
+      Map<String, Object> told = guard.form(guarded(), reader.actions().formType(name), type);
+      return served(Served.of(json(translation == null ? told : translation.form(told))));
+    }
     return served(
         forms.computeIfAbsent(
             key(name, translation),
@@ -278,11 +313,13 @@ public abstract class AtReadOnlyTableController<T extends AtModel> {
   }
 
   /** What a row can have now, asked by its id. */
+  @Endpoint(TableGuard.ACTIONS)
   @GetMapping("/meta/actions/{id}")
   public ResponseEntity<byte[]> actions(@PathVariable("id") String id) {
     return available(reader.actions().available(id, rules(), actionRules()));
   }
 
+  @Endpoint(TableGuard.ACTIONS)
   @GetMapping("/meta/actions")
   public ResponseEntity<byte[]> actions(HttpServletRequest request) {
     return available(
@@ -293,6 +330,7 @@ public abstract class AtReadOnlyTableController<T extends AtModel> {
    * Runs an action of another table, offered by {@link AtActionsFrom}, on the rows of that one which a
    * query of this view names.
    */
+  @Endpoint(TableGuard.QUERY)
   @PostMapping("/delegated-actions/{name}")
   public ResponseEntity<byte[]> runOffered(
       @PathVariable("name") String name, HttpServletRequest request, HttpServletResponse response)
@@ -356,18 +394,19 @@ public abstract class AtReadOnlyTableController<T extends AtModel> {
       ReadRules rules,
       ActionRules actionRules,
       Translation translation) {
+    List<Map<String, Object>> actions = reader.actions().meta(path, rules, actionRules);
+    String at = fixed ? path : null;
+    boolean vectors = embedding() != null;
     Map<String, Object> meta =
-        TableMeta.of(
-            reader.table(),
-            fixed ? path : null,
-            rules,
-            writable(),
-            reader.actions().meta(path, rules, actionRules),
-            this::pathOf,
-            embedding() != null);
+        guard == null
+            ? TableMeta.of(table(), at, rules, writable(), actions, this::pathOf, vectors)
+            : guard.meta(
+                guarded(),
+                TableMeta.whole(table(), at, rules, writable(), actions, this::pathOf, vectors));
     return Served.of(json(translation == null ? meta : translation.meta(meta)));
   }
 
+  @Endpoint(TableGuard.QUERY)
   @GetMapping("/query")
   public ResponseEntity<byte[]> query(HttpServletRequest request) {
     Object answer = reader.query(request.getQueryString(), rules(), actionRules());
@@ -376,17 +415,20 @@ public abstract class AtReadOnlyTableController<T extends AtModel> {
         : answer(answer);
   }
 
+  @Endpoint("pages")
   @GetMapping("/pages")
   public ResponseEntity<byte[]> pages(HttpServletRequest request) {
     return answer(reader.pages(request.getQueryString(), rules(), actionRules()));
   }
 
   /** The rows around a point. Only for tables with an index of places. */
+  @Endpoint("geo")
   @GetMapping("/geo")
   public ResponseEntity<byte[]> geo(HttpServletRequest request) {
     return answer(reader.geo(request.getQueryString(), rules(), actionRules()));
   }
 
+  @Endpoint(TableGuard.ONE)
   @GetMapping("/one/{id}")
   public ResponseEntity<byte[]> one(@PathVariable("id") String id, HttpServletRequest request) {
     return answer(reader.one(id, request.getQueryString(), rules(), actionRules()));
@@ -395,14 +437,20 @@ public abstract class AtReadOnlyTableController<T extends AtModel> {
   /** A row that was just inserted, or null when it cannot be shown. */
   Map<String, Object> stored(Object id) {
     try {
-      return reader.inserted(id, rules(), actionRules());
+      ReadRules rules =
+          Endpoint.Now.as(id instanceof Map ? "getOneComposite" : TableGuard.ONE, this::rules);
+      return reader.inserted(id, rules, actionRules());
     } catch (RuntimeException e) {
+      if (guard != null && Refusals.is(e)) {
+        return null;
+      }
       // (the row is stored: this must not look as if it was not)
       LOG.warn("The row {} was inserted, and could not be read back", id, e);
       return null;
     }
   }
 
+  @Endpoint("getOneComposite")
   @GetMapping("/one")
   public ResponseEntity<byte[]> one(HttpServletRequest request) {
     return answer(reader.one(request.getQueryString(), rules(), actionRules()));

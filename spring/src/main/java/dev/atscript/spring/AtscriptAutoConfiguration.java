@@ -62,8 +62,9 @@ public class AtscriptAutoConfiguration {
   TablePaths atscriptTablePaths(
       ObjectProvider<RequestMappingHandlerMapping> mappings,
       ConfigurableListableBeanFactory beans,
-      ServletContext servlet) {
-    return new TablePaths(mappings, beans, servlet);
+      ServletContext servlet,
+      ObjectProvider<TableGuard> guards) {
+    return new TablePaths(mappings, beans, servlet, guards);
   }
 
   /** The database of the app, where it has one Spring makes transactions for. */

@@ -14,12 +14,15 @@ import dev.atscript.db.Translation;
 import dev.atscript.spring.AtReadOnlyTableController.Meta;
 import dev.atscript.spring.AtReadOnlyTableController.Served;
 import jakarta.servlet.http.HttpServletRequest;
+import java.lang.reflect.Method;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.aop.framework.AopProxyUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
+import org.springframework.util.ClassUtils;
+import org.springframework.util.ReflectionUtils;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 
@@ -47,6 +50,7 @@ public abstract class AtListController<T extends AtModel> {
   private final Map<String, Served> metas = new ConcurrentHashMap<>();
 
   private TablePaths paths;
+  private TableGuard guard;
   private Translating translating = new Translating(null);
 
   protected AtListController(AtType<T> type, List<T> rows) {
@@ -55,7 +59,30 @@ public abstract class AtListController<T extends AtModel> {
 
   /** What the current request may see. Override it to decide from the signed-in user. */
   protected ReadRules rules() {
-    return ReadRules.ALL;
+    return guard == null ? ReadRules.ALL : guard.reads(guarded(), Endpoint.Now.of(this));
+  }
+
+  @Autowired(required = false)
+  void guard(TableGuard guard) {
+    Method method = ReflectionUtils.findMethod(ClassUtils.getUserClass(this), "rules");
+    if (method != null && method.getDeclaringClass() != AtListController.class) {
+      throw new IllegalStateException(
+          method.getDeclaringClass().getName()
+              + " overrides rules(), but a TableGuard decides in this app: have it say so there");
+    }
+    this.guard = guard;
+  }
+
+  private TableGuard.Served guarded() {
+    return new TableGuard.Served(this, reader.type(), null, List.of(), false);
+  }
+
+  /** What a bean serves as a list, or null for one that does not. */
+  static TableGuard.Served guarded(Object bean) {
+    Object target = AopProxyUtils.getSingletonTarget(bean);
+    return (target == null ? bean : target) instanceof AtListController<?> list
+        ? list.guarded()
+        : null;
   }
 
   @Autowired(required = false)
@@ -83,6 +110,7 @@ public abstract class AtListController<T extends AtModel> {
   }
 
   @Meta
+  @Endpoint(TableGuard.META)
   @GetMapping("/meta")
   public ResponseEntity<byte[]> meta(HttpServletRequest request) {
     String uri = request.getRequestURI();
@@ -99,24 +127,31 @@ public abstract class AtListController<T extends AtModel> {
   private Served describe(String path, ReadRules rules, Translation translation) {
     Map<String, Object> meta =
         reader.meta(path, rules, type -> paths == null ? null : paths.of(type));
+    if (guard != null) {
+      meta = guard.meta(guarded(), meta);
+    }
     return Served.of(json(translation == null ? meta : translation.meta(meta)));
   }
 
+  @Endpoint(TableGuard.QUERY)
   @GetMapping("/query")
   public ResponseEntity<byte[]> query(HttpServletRequest request) {
     return answer(reader.query(request.getQueryString(), rules()));
   }
 
+  @Endpoint("pages")
   @GetMapping("/pages")
   public ResponseEntity<byte[]> pages(HttpServletRequest request) {
     return answer(reader.pages(request.getQueryString(), rules()));
   }
 
+  @Endpoint(TableGuard.ONE)
   @GetMapping("/one/{id}")
   public ResponseEntity<byte[]> one(@PathVariable("id") String id) {
     return answer(reader.one(id, rules()));
   }
 
+  @Endpoint("getOneComposite")
   @GetMapping("/one")
   public ResponseEntity<byte[]> one(HttpServletRequest request) {
     return answer(reader.one(request::getParameter, rules()));

@@ -33,12 +33,15 @@ final class TablePaths implements SmartInitializingSingleton {
   private final ObjectProvider<RequestMappingHandlerMapping> mappings;
   private final ConfigurableListableBeanFactory beans;
   private final ServletContext servlet;
+  private final ObjectProvider<TableGuard> guards;
   private volatile Map<String, String> known;
 
   TablePaths(
       ObjectProvider<RequestMappingHandlerMapping> mappings,
       ConfigurableListableBeanFactory beans,
-      ServletContext servlet) {
+      ServletContext servlet,
+      ObjectProvider<TableGuard> guards) {
+    this.guards = guards;
     this.mappings = mappings;
     this.beans = beans;
     this.servlet = servlet;
@@ -94,6 +97,18 @@ final class TablePaths implements SmartInitializingSingleton {
         }
       }
     }
+    TableGuard guard = guards.getIfUnique();
+    if (guard != null) {
+      guard.serves(
+          tables.keySet().stream()
+              .map(method -> method.createWithResolvedBean().getBean())
+              .map(
+                  bean ->
+                      AtListController.guarded(bean) == null
+                          ? AtReadOnlyTableController.of(bean).guarded()
+                          : AtListController.guarded(bean))
+              .toList());
+    }
   }
 
   private static AtReadOnlyTableController<?> controller(HandlerMethod method) {
@@ -129,7 +144,8 @@ final class TablePaths implements SmartInitializingSingleton {
   /** (rules may refuse a request altogether, as they do when it is for the table itself) */
   private static ActionSource.Access access(AtReadOnlyTableController<?> table) {
     try {
-      return new ActionSource.Access(table.rules(), table.actionRules());
+      return new ActionSource.Access(
+          Endpoint.Now.as(TableGuard.ACTIONS, table::rules), table.actionRules());
     } catch (RuntimeException e) {
       if (Refusals.is(e)) {
         return null;

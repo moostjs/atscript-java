@@ -58,7 +58,9 @@ public abstract class AtTableController<T extends AtModel> extends AtReadOnlyTab
 
   /** What the current request may write. Override it to decide from the signed-in user. */
   protected WriteRules writeRules() {
-    return WriteRules.ALL;
+    return guard() == null
+        ? WriteRules.ALL
+        : guard().writes(guarded(), Endpoint.Now.of(this));
   }
 
   @Override
@@ -74,19 +76,23 @@ public abstract class AtTableController<T extends AtModel> extends AtReadOnlyTab
   /**
    * Whether an insert may answer with the row it stored, for clients that ask for it by {@code
    * Prefer: return=representation}. Return true only where everyone who may insert rows may read
-   * them within {@link #rules()}: a rule for the path or method of reading them is not asked.
+   * them within {@link #rules()}: a rule for the path or method of reading them is not asked. Where a
+   * {@link TableGuard} decides it is asked, and this is not.
    */
   protected boolean returnsStored() {
     return false;
   }
 
+  @Endpoint("insert")
   @PostMapping(path = {"", "/"}, consumes = MediaType.APPLICATION_JSON_VALUE)
   public ResponseEntity<byte[]> insert(@RequestBody byte[] body, HttpServletRequest request) {
     Map<String, Object> out =
         writer.insert(parse(body), request.getQueryString(), rules(), writeRules());
     ResponseEntity.BodyBuilder response =
         ResponseEntity.status(HttpStatus.CREATED).contentType(MediaType.APPLICATION_JSON);
-    if (out.containsKey("insertedId") && returnsStored() && asksForStored(request)) {
+    if (out.containsKey("insertedId")
+        && (guard() != null || returnsStored())
+        && asksForStored(request)) {
       Map<String, Object> row = stored(out.get("insertedId"));
       if (row != null) {
         out.put("row", row);
@@ -102,21 +108,25 @@ public abstract class AtTableController<T extends AtModel> extends AtReadOnlyTab
         && Stream.of(prefer.split(",")).anyMatch(one -> STORED.matcher(one).matches());
   }
 
+  @Endpoint("replace")
   @PutMapping(path = {"", "/"}, consumes = MediaType.APPLICATION_JSON_VALUE)
   public ResponseEntity<byte[]> replace(@RequestBody byte[] body) {
     return answer(writer.replace(parse(body), rules(), writeRules()));
   }
 
+  @Endpoint("update")
   @PatchMapping(path = {"", "/"}, consumes = MediaType.APPLICATION_JSON_VALUE)
   public ResponseEntity<byte[]> update(@RequestBody byte[] body) {
     return answer(writer.update(parse(body), rules(), writeRules()));
   }
 
+  @Endpoint("remove")
   @DeleteMapping("/{id}")
   public ResponseEntity<byte[]> remove(@PathVariable("id") String id) {
     return answer(writer.remove(id, rules(), writeRules()));
   }
 
+  @Endpoint("removeComposite")
   @DeleteMapping({"", "/"})
   public ResponseEntity<byte[]> removeByKey(HttpServletRequest request) {
     return answer(writer.removeByKey(request.getQueryString(), rules(), writeRules()));
