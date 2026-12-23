@@ -221,19 +221,14 @@ public final class RequestException extends RuntimeException {
   }
 
   /** The row is not the one the client read: {@code current} is its version now. */
-  /** {@code current} is null where it is not to be told. */
   static RequestException versionMismatch(Object current) {
     Map<String, Object> body = new LinkedHashMap<>();
     body.put("message", "version_mismatch");
     body.put("statusCode", 409);
     body.put("code", "VERSION_MISMATCH");
-    if (current != null) {
-      body.put("params", Map.of("currentVersion", current));
-    }
+    body.put("params", Map.of("currentVersion", current));
     body.put("kind", "version_mismatch");
-    if (current != null) {
-      body.put("currentVersion", current);
-    }
+    body.put("currentVersion", current);
     body.put("error", "Conflict");
     return new RequestException(409, "version_mismatch", body);
   }

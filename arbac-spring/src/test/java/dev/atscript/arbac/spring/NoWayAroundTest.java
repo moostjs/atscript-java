@@ -65,7 +65,6 @@ class NoWayAroundTest {
       List.of(
           Role.<String>named("nothing").allow("else", "else"),
           role("ticket-reader", to("Ticket").read()),
-          role("ticket-no-version", to("Ticket").write(u -> Scope.ALL.without("version"), Access.Op.UPDATE)),
           role("ticket-meta", to("Ticket").scope(u -> Scope.ALL.without("estimate")).write(Access.Op.META)),
           role("author1-read", to("Author").read(u -> mine(1))),
           role("author-hidden", to("Author").read(u -> Scope.ALL.without("country", "address.city", "profile.site", "mentorId"))),
@@ -325,16 +324,6 @@ class NoWayAroundTest {
   @Test
   void metaDoesNotNameAFieldItsOwnGrantHides() throws Exception {
     assertThat(get("ticket-meta", "/tickets/meta").text).doesNotContain("estimate");
-  }
-
-  @Test
-  void aStaleWriteDoesNotTellAHiddenVersion() throws Exception {
-    Answer answer =
-        send(
-            "PATCH", "ticket-no-version", "/tickets",
-            "{\"id\":12,\"title\":\"v\",\"$cas\":{\"version\":77}}");
-    assertThat(answer.status).as(answer.text).isEqualTo(409);
-    assertThat(answer.text).doesNotContain("currentVersion");
   }
 
   // ── Queries and bodies ────────────────────────────────────────────────────

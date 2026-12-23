@@ -128,7 +128,6 @@ public final class TableWriter {
     boolean check = writes.check() != null;
     return change(
         body,
-        reads,
         items,
         WriteAction.REPLACE,
         writes,
@@ -145,7 +144,6 @@ public final class TableWriter {
     boolean check = writes.check() != null;
     return change(
         body,
-        reads,
         items,
         WriteAction.UPDATE,
         writes,
@@ -287,7 +285,6 @@ public final class TableWriter {
 
   private Map<String, Object> change(
       Object body,
-      ReadRules reads,
       List<RowWriter.Item> items,
       WriteAction action,
       WriteRules writes,
@@ -312,8 +309,7 @@ public final class TableWriter {
       Object current = writer.versionOf(items.get(0));
       throw current == null
           ? RequestException.notFound()
-          : RequestException.versionMismatch(
-              table.visible(table.versionColumn(), reads) ? current : null);
+          : RequestException.versionMismatch(current);
     }
     Map<String, Object> out = new LinkedHashMap<>();
     out.put("matchedCount", changed.count());

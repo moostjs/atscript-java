@@ -103,10 +103,6 @@ public final class Differences {
           && !url.contains("($select");
     }
     if (method.equals("PATCH") || method.equals("PUT")) {
-      if ("VERSION_MISMATCH".equals(code) && code.equals(now.get("code"))) {
-        // Java does not tell a version the rules hide.
-        return !now.containsKey("currentVersion");
-      }
       if (method.equals("PATCH") && is.equals("400") && "NOT_FOUND".equals(now.get("code"))) {
         // A patch that does not say which row it is about.
         return String.valueOf(now.get("message")).startsWith("Missing primary key field ");
