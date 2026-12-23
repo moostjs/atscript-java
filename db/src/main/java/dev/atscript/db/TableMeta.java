@@ -208,7 +208,9 @@ public final class TableMeta {
     ((Map<?, ?>) served).forEach((key, value) -> out.put((String) key, value));
     Map<String, Object> metadata = new LinkedHashMap<>();
     ((Map<?, ?>) out.get("metadata")).forEach((key, value) -> metadata.put((String) key, value));
-    metadata.put("db.http.path", httpPath);
+    if (httpPath != null) {
+      metadata.put("db.http.path", httpPath);
+    }
     out.put("metadata", metadata);
     return out;
   }

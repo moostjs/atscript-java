@@ -68,6 +68,11 @@ class ActionsTest {
       };
     }
 
+    @Override
+    protected void decorateRows(List<Map<String, Object>> rows) {
+      rows.forEach(row -> row.put("$can", ((List<?>) row.get("$actions")).size()));
+    }
+
     @PostMapping("/actions/count")
     @AtAction(value = "count", label = "Count")
     Map<String, Object> count() {
@@ -127,6 +132,15 @@ class ActionsTest {
     }
   }
 
+  /** Served at a path others cannot refer to. */
+  @RestController
+  @RequestMapping("/api/cities/{city}/customers")
+  static class CityController extends AtReadOnlyTableController<Customer> {
+    CityController(Database database) {
+      super(Customer.TYPE, database);
+    }
+  }
+
   /** Its methods are called through a proxy. */
   @RestController
   @RequestMapping("/api/vault")
@@ -170,6 +184,11 @@ class ActionsTest {
     @Bean
     VaultController vault(Database database) {
       return new VaultController(database);
+    }
+
+    @Bean
+    CityController city(Database database) {
+      return new CityController(database);
     }
 
     @Bean
@@ -240,13 +259,23 @@ class ActionsTest {
   }
 
   @Test
+  void tellsNoPathThatHasVariables() {
+    assertThat(mvc.get().uri("/api/cities/york/customers/meta").exchange())
+        .hasStatusOk()
+        .bodyText()
+        .doesNotContain("db.http.path\":\"/api/cities");
+    assertThat(get("meta")).bodyText().contains("db.http.path\":\"/api/desk\"");
+  }
+
+  @Test
   void tellsForEachRow() {
     assertThat(get("query?$select=id&$actions=true"))
         .hasStatusOk()
         .bodyText()
         .isEqualTo(
-            "[{\"id\":7,\"$actions\":[\"check\",\"greet\",\"mail\",\"run\",\"tag\"],"
-                + "\"$disabledReasons\":{\"upgrade\":\"Not {id=7}\",\"map\":\"Not {id=7}\"}}]");
+            "[{\"id\":7,\"$actions\":[\"greet\",\"check\",\"mail\",\"tag\",\"run\"],"
+                + "\"$disabledReasons\":{\"upgrade\":\"Not {id=7}\",\"map\":\"Not {id=7}\"},"
+                + "\"$can\":5}]");
     assertThat(get("meta/actions/7"))
         .hasStatusOk()
         .hasHeader("Cache-Control", "no-store, private")

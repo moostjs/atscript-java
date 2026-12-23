@@ -6,6 +6,8 @@ import dev.atscript.db.ActionRun;
 import dev.atscript.db.ActionTarget;
 import dev.atscript.db.TableAction;
 import dev.atscript.db.TableAction.Level;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.lang.reflect.Parameter;
@@ -20,6 +22,8 @@ import java.util.Set;
 import java.util.function.Function;
 import org.springframework.core.ResolvableType;
 import org.springframework.core.annotation.AnnotatedElementUtils;
+import org.springframework.core.type.MethodMetadata;
+import org.springframework.core.type.classreading.MetadataReaderFactory;
 import org.springframework.util.ClassUtils;
 import org.springframework.util.ReflectionUtils;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -82,10 +86,12 @@ final class ControllerActions {
   }
 
   private List<TableAction> read(Class<?> type) {
+    List<String> written = written(type);
     List<Method> methods =
         Arrays.stream(ReflectionUtils.getUniqueDeclaredMethods(type))
-            // (the order a class gives its methods in is not always the same)
-            .sorted(Comparator.comparing(Method::getName).thenComparing(Method::toString))
+            .sorted(
+                Comparator.comparingInt((Method method) -> written.indexOf(method.getName()))
+                    .thenComparing(Method::toString))
             .toList();
     for (Method method : methods) {
       AtRefusal refusal = AnnotatedElementUtils.findMergedAnnotation(method, AtRefusal.class);
@@ -112,6 +118,25 @@ final class ControllerActions {
     if (!unknown.isEmpty()) {
       throw new IllegalStateException(
           type.getName() + " refuses actions it does not have: " + String.join(", ", unknown));
+    }
+    return out;
+  }
+
+  /**
+   * The names of the methods in the order they are written, those of the class itself first. (Only
+   * its file has that order: the JVM may give them in another one each time.)
+   */
+  private static List<String> written(Class<?> type) {
+    MetadataReaderFactory files = MetadataReaderFactory.create(type.getClassLoader());
+    List<String> out = new ArrayList<>();
+    for (Class<?> at = type; at != null && at != Object.class; at = at.getSuperclass()) {
+      try {
+        files.getMetadataReader(at.getName()).getAnnotationMetadata().getDeclaredMethods().stream()
+            .map(MethodMetadata::getMethodName)
+            .forEach(out::add);
+      } catch (IOException e) {
+        throw new UncheckedIOException("Cannot read the class file of " + at.getName(), e);
+      }
     }
     return out;
   }

@@ -91,7 +91,7 @@ class TotalsReaderTest {
               live == null ? recorder : live,
               List.of(),
               () -> null,
-              TableReaderTest.host(table));
+              TableReaderTest.host(table), null);
       for (Object raw : (List<?>) entry.getValue()) {
         List<?> answer = (List<?>) raw;
         String request = (String) answer.get(0);

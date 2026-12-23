@@ -84,7 +84,7 @@ class ViewRulesTest {
     List<Set<String>> asked = new ArrayList<>();
     TableReader reader =
         new TableReader(
-            table, rows, List.of(), () -> null, (found, fields) -> asked.add(Set.copyOf(fields)));
+            table, rows, List.of(), () -> null, (found, fields) -> asked.add(Set.copyOf(fields)), null);
     Map<String, Set<String>> gone =
         Map.of(
             "detail.hours", Set.of("card"),

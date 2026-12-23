@@ -17,6 +17,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.LongSupplier;
 import java.util.function.Supplier;
@@ -53,6 +54,7 @@ public final class TableReader {
   private final TableActions actions;
   private final Supplier<Embedding> embedding;
   private final HostValues host;
+  private final Consumer<List<Map<String, Object>>> last;
 
   /**
    * @throws IllegalArgumentException for fields the application computes, or sealed ones without a key
@@ -68,12 +70,13 @@ public final class TableReader {
    *     do not fit it or each other
    */
   public TableReader(AtTable table, Database database, List<TableAction> actions) {
-    this(table, database, actions, () -> null, null);
+    this(table, database, actions, () -> null, null, null);
   }
 
   /**
    * {@code embedding} gives what searches by meaning need, or null for none; {@code host} computes
-   * the fields of a view that the database has none of, and may be null where there are none.
+   * the fields of a view that the database has none of, and may be null where there are none; {@code
+   * last} is given the rows of each response to add to them, or null.
    *
    * @throws IllegalArgumentException for a table that cannot be read like this, or for actions that
    *     do not fit it or each other
@@ -83,7 +86,9 @@ public final class TableReader {
       Database database,
       List<TableAction> actions,
       Supplier<Embedding> embedding,
-      HostValues host) {
+      HostValues host,
+      Consumer<List<Map<String, Object>>> last) {
+    this.last = last;
     this.embedding = embedding;
     this.host = host;
     String problem = FieldCipher.problem(table, database);
@@ -135,7 +140,10 @@ public final class TableReader {
 
   /** {@link #query(String, ReadRules)}, listing the actions these rules allow. */
   public Object query(String query, ReadRules rules, ActionRules actionRules) {
-    Map<String, Object> parsed = parsed(query);
+    return query(parsed(query), rules, actionRules);
+  }
+
+  Object query(Map<String, Object> parsed, ReadRules rules, ActionRules actionRules) {
     Map<String, Object> asked = Values.object(parsed.get("controls"));
     if (TotalsReader.asked(asked)) {
       return totals.read(Values.object(parsed.get("filter")), asked, insights(parsed), rules);
@@ -506,7 +514,7 @@ public final class TableReader {
       flags.keySet().forEach(path -> gate.select((String) path, rules));
     }
     table.search().check(request.controls, rules);
-    table.vectors().check(request.controls, rules);
+    table.vectors().check(request.controls, rules, embedding);
   }
 
   /** A count of rows a control gives, or null. */
@@ -593,6 +601,9 @@ public final class TableReader {
       listed.addTo(found);
     }
     table.host().fill(found, columns, host);
+    if (last != null && !found.rows().isEmpty()) {
+      last.accept(found.rows());
+    }
     return found.rows();
   }
 }

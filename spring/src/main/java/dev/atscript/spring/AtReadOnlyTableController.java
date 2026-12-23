@@ -35,6 +35,7 @@ import org.springframework.util.DigestUtils;
 import org.springframework.util.ReflectionUtils;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.servlet.HandlerMapping;
 
 /**
  * Lets Atscript clients read a table or a view: {@code /meta} describes it, {@code /query}, {@code
@@ -73,13 +74,13 @@ public abstract class AtReadOnlyTableController<T extends AtModel> {
             database,
             ControllerActions.of(this),
             this::embedding,
-            computesHost() ? this::computeHost : null);
+            overrides("computeHost", List.class, Set.class) ? this::computeHost : null,
+            overrides("decorateRows", List.class) ? this::decorateRows : null);
   }
 
-  private boolean computesHost() {
-    Class<?> own = ClassUtils.getUserClass(this);
+  private boolean overrides(String name, Class<?>... parameters) {
     Method method =
-        ReflectionUtils.findMethod(own, "computeHost", List.class, Set.class);
+        ReflectionUtils.findMethod(ClassUtils.getUserClass(this), name, parameters);
     return method != null && method.getDeclaringClass() != AtReadOnlyTableController.class;
   }
 
@@ -88,6 +89,13 @@ public abstract class AtReadOnlyTableController<T extends AtModel> {
    * {@code @db.compute.host} fields: the rows hold what those are computed from.
    */
   protected void computeHost(List<Map<String, Object>> rows, Set<String> fields) {}
+
+  /**
+   * Adds to the rows of a response what the model does not describe. Override it, and give such keys
+   * names that start with {@code $}: {@code row.put("$unread", 3)}. The rows are as the client gets
+   * them, with their {@code $actions}; totals and counts have none.
+   */
+  protected void decorateRows(List<Map<String, Object>> rows) {}
 
   /** What the current request may see. Override it to decide from the signed-in user. */
   protected ReadRules rules() {
@@ -143,9 +151,15 @@ public abstract class AtReadOnlyTableController<T extends AtModel> {
     ReadRules rules = rules();
     ActionRules actionRules = actionRules();
     return served(
-        rules == ReadRules.ALL && actionRules == ActionRules.ALL
-            ? metas.computeIfAbsent(path, at -> describe(at, rules, actionRules))
-            : describe(path, rules, actionRules));
+        rules == ReadRules.ALL && actionRules == ActionRules.ALL && !varies(request)
+            ? metas.computeIfAbsent(path, at -> describe(at, true, rules, actionRules))
+            : describe(path, !varies(request), rules, actionRules));
+  }
+
+  /** Whether the path the table is served at has variables. */
+  private static boolean varies(HttpServletRequest request) {
+    return request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE) instanceof String at
+        && at.contains("{");
   }
 
   /** The type of a form an action asks for. */
@@ -189,12 +203,14 @@ public abstract class AtReadOnlyTableController<T extends AtModel> {
     return Set.of();
   }
 
-  private Served describe(String path, ReadRules rules, ActionRules actionRules) {
+  /** {@code fixed}: whether others can refer to the table by its path. */
+  private Served describe(
+      String path, boolean fixed, ReadRules rules, ActionRules actionRules) {
     return Served.of(
         json(
             TableMeta.of(
                 reader.table(),
-                path,
+                fixed ? path : null,
                 rules,
                 writable(),
                 reader.actions().meta(path, actionRules),

@@ -256,7 +256,7 @@ class TableReaderTest {
               live == null ? database : live,
               List.of(),
               () -> (text, at, index) -> new double[] {text.length(), text.charAt(0) / 10.0, -0.5},
-              host(table));
+              host(table), null);
       boolean computed = !table.host().names().isEmpty();
       for (Object raw : (List<?>) object(entry.getValue()).get("answers")) {
         List<?> answer = (List<?>) raw;

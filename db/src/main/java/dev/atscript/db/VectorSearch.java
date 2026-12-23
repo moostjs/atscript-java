@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.function.Supplier;
 
 /** Finds the rows of a table whose meaning is nearest to a text, by {@code @db.search.vector}. */
 final class VectorSearch {
@@ -145,8 +146,15 @@ final class VectorSearch {
    * Refuses an index that is not there, or is over a field the request may not see: what is near
    * would tell its meaning.
    */
-  void check(Map<String, Object> controls, ReadRules rules) {
-    if (asked(controls) && index(controls).filter(index -> shown(index, rules)).isEmpty()) {
+  void check(Map<String, Object> controls, ReadRules rules, Supplier<Embedding> embedding) {
+    if (!asked(controls)) {
+      return;
+    }
+    if (embedding.get() == null) {
+      throw RequestException.unavailable(
+          "$vector", "Vector search is not available here", "VECTOR_NOT_SUPPORTED");
+    }
+    if (index(controls).filter(index -> shown(index, rules)).isEmpty()) {
       String name = (String) controls.get("$vector");
       throw RequestException.invalidQuery(
           "$vector",
@@ -158,10 +166,6 @@ final class VectorSearch {
 
   /** The search of checked controls. */
   Ranking of(Map<String, Object> controls, Embedding embedding) {
-    if (embedding == null) {
-      throw RequestException.unavailable(
-          "$vector", "Vector search is not available here", "VECTOR_NOT_SUPPORTED");
-    }
     if (Boolean.FALSE.equals(controls.get("$rank"))) {
       throw RequestException.invalidQuery(
           "$rank",
