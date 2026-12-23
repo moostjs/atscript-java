@@ -17,6 +17,8 @@ public final class AtNode {
   String refField;
   Map<String, Object> layout;
   String served;
+  JsonSchemas schemas;
+  String schemaName;
   private Checks checks;
 
   /** What {@link Normalizer} found here, 0 before it looked. (Racy on purpose, as checks.) */
@@ -74,6 +76,35 @@ public final class AtNode {
    */
   public String served() {
     return served;
+  }
+
+  /**
+   * The JSON Schema of an exported type, as {@code toJsonSchema()} gives it in TypeScript. It says
+   * what the validator accepts, with labels and descriptions, and holds the types it refers to under
+   * {@code $defs}.
+   *
+   * @throws IllegalStateException for a part of a type, or when it was generated without schemas
+   */
+  public Map<String, Object> jsonSchema() {
+    return requireSchemas().whole(schemaName);
+  }
+
+  /** The same as a reference into {@link #schemas()}, where several types share definitions. */
+  public Map<String, Object> jsonSchemaReference() {
+    return requireSchemas().reference(schemaName);
+  }
+
+  /** The JSON Schemas the type is one of, or null as {@link #jsonSchema()} throws. */
+  public JsonSchemas schemas() {
+    return schemas;
+  }
+
+  private JsonSchemas requireSchemas() {
+    if (schemas == null) {
+      throw new IllegalStateException(
+          (id == null ? "The type" : id) + " has no JSON Schema: only exported types have one");
+    }
+    return schemas;
   }
 
   /** The type of property {@code name}, or null. */

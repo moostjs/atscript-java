@@ -10,6 +10,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
 
 /** The models of one build, as the Atscript Java plugin writes them. */
 public final class AtGraph {
@@ -45,12 +46,33 @@ public final class AtGraph {
 
   /** Reads the graph generated next to {@code owner}. */
   public static AtGraph load(Class<?> owner, String resource) {
+    return parse(text(owner, resource));
+  }
+
+  /** The same with the JSON Schemas of the types, which are read when they are asked for. */
+  public static AtGraph load(Class<?> owner, String resource, String schemas) {
+    return load(owner, resource).with(() -> text(owner, schemas));
+  }
+
+  AtGraph with(Supplier<String> schemas) {
+    JsonSchemas all = new JsonSchemas(schemas);
+    files.forEach(
+        (file, types) ->
+            types.forEach(
+                (name, node) -> {
+                  node.schemas = all;
+                  node.schemaName = file + "#" + name;
+                }));
+    return this;
+  }
+
+  private static String text(Class<?> owner, String resource) {
     try (InputStream in = owner.getResourceAsStream(resource)) {
       if (in == null) {
         throw new IllegalStateException(
             "Missing resource " + resource + " of " + owner.getName() + ": generate the models");
       }
-      return parse(new String(in.readAllBytes(), StandardCharsets.UTF_8));
+      return new String(in.readAllBytes(), StandardCharsets.UTF_8);
     } catch (IOException e) {
       throw new UncheckedIOException(e);
     }

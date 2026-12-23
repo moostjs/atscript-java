@@ -11,6 +11,7 @@ import path from 'node:path'
 import { parseArgs } from 'node:util'
 
 import {
+  buildJsonSchema,
   serializeAnnotatedType,
   Validator,
   type TAtscriptAnnotatedType,
@@ -18,6 +19,7 @@ import {
 } from '@atscript/typescript/utils'
 
 import { dumpGraph, loadModels } from '../packages/java/src/graph.ts'
+import { jsonSchemas } from '../packages/java/src/schemas.ts'
 import { testAnnotations } from './annotations.ts'
 import { NESTED } from './nesting.ts'
 import { payloads } from './payloads.ts'
@@ -62,14 +64,17 @@ async function exportCorpus(name: string, rootDir: string, entries?: string[]) {
   const models = await loadModels({ rootDir, entries, plugins: [testAnnotations] })
   const serialized: Record<string, Record<string, string[]>> = {}
   const validated: Record<string, Record<string, unknown[]>> = {}
+  const schemas: Record<string, Record<string, unknown>> = {}
   let count = 0
   for (const [file, types] of models) {
     serialized[file] = {}
     validated[file] = {}
+    schemas[file] = {}
     for (const [id, type] of types) {
       serialized[file][id] = REF_DEPTHS.map(refDepth =>
         JSON.stringify(serializeAnnotatedType(type, { refDepth }))
       )
+      schemas[file][id] = buildJsonSchema(type)
       validated[file][id] = cases(type, `${file}#${id}`)
       count += validated[file][id].length
     }
@@ -79,6 +84,8 @@ async function exportCorpus(name: string, rootDir: string, entries?: string[]) {
   const write = (file: string, data: unknown) =>
     writeFileSync(path.join(dir, file), `${JSON.stringify(data)}\n`)
   write('graph.json', dumpGraph(models))
+  write('schemas.json', jsonSchemas(models))
+  write('json-schema.json', schemas)
   write('serialize.json', { refDepths: REF_DEPTHS, types: serialized })
   write('validate.json', validated)
   return count

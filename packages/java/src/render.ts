@@ -3,11 +3,14 @@
  * interface per union of objects. Everything else is a plain Java type.
  */
 import type { TGraph, TGraphDef, TGraphNode } from './graph.ts'
+import type { TJsonSchemas } from './schemas.ts'
 import { constantName, memberName, packageSegment, quote, typeName, unique } from './names.ts'
 
 export interface TJavaOptions {
   /** The package of the models at the root directory; subdirectories are subpackages. */
   package: string
+  /** The JSON Schemas of the types, for `jsonSchema()` in Java. */
+  schemas?: TJsonSchemas
 }
 
 export interface TJavaFile {
@@ -19,6 +22,7 @@ export interface TJavaFile {
 
 export const MODELS_CLASS = 'AtscriptModels'
 export const MODELS_RESOURCE = 'atscript-models.json'
+export const SCHEMAS_RESOURCE = 'atscript-schemas.json'
 export const GENERATED_HEADER = '// Generated from Atscript models. Changes are lost.'
 
 /** A class to generate. */
@@ -90,6 +94,7 @@ export function renderJava(graph: TGraph, options: TJavaOptions): TJavaFile[] {
 class Renderer {
   private readonly graph: TGraph
   private readonly root: string
+  private readonly schemas?: TJsonSchemas
   private readonly classes: TClass[] = []
   private readonly byNode = new Map<number, TClass>()
   private readonly byDef = new Map<number, TClass>()
@@ -105,6 +110,7 @@ class Renderer {
   constructor(graph: TGraph, options: TJavaOptions) {
     this.graph = graph
     this.root = options.package
+    this.schemas = options.schemas
     const firsts = new Map<number, number>()
     this.canonical = graph.defs.map((def, i) => {
       if (def.cut === undefined) {
@@ -148,6 +154,9 @@ class Renderer {
       { path: `${dir}/${MODELS_CLASS}.java`, content: this.modelsClass() },
       { path: `${dir}/${MODELS_RESOURCE}`, content: `${JSON.stringify(this.graph)}\n`, resource: true }
     )
+    if (this.schemas) {
+      files.push({ path: `${dir}/${SCHEMAS_RESOURCE}`, content: `${JSON.stringify(this.schemas)}\n`, resource: true })
+    }
     return files
   }
 
@@ -160,7 +169,7 @@ class Renderer {
       '',
       '/** The Atscript models of this package and the ones below it. */',
       `public final class ${MODELS_CLASS} {`,
-      `  public static final AtGraph GRAPH = AtGraph.load(${MODELS_CLASS}.class, ${quote(MODELS_RESOURCE)});`,
+      `  public static final AtGraph GRAPH = AtGraph.load(${MODELS_CLASS}.class, ${quote(MODELS_RESOURCE)}, ${quote(SCHEMAS_RESOURCE)});`,
       '',
       `  private ${MODELS_CLASS}() {}`,
       '}',

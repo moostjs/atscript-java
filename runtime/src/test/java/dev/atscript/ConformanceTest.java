@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import dev.atscript.ValidatorOptions.Partial;
 import dev.atscript.ValidatorOptions.UnknownProps;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -67,6 +68,40 @@ class ConformanceTest {
                                 file + "#" + name + " at refDepth " + depth);
                           }
                         }));
+  }
+
+  @TestFactory
+  Stream<DynamicTest> describes() throws IOException {
+    return corpora()
+        .filter(dir -> Files.exists(dir.resolve("json-schema.json")))
+        .map(dir -> DynamicTest.dynamicTest(dir.getFileName().toString(), () -> describes(dir)));
+  }
+
+  private static void describes(Path dir) throws IOException {
+    AtGraph graph =
+        AtGraph.parse(Files.readString(dir.resolve("graph.json")))
+            .with(
+                () -> {
+                  try {
+                    return Files.readString(dir.resolve("schemas.json"));
+                  } catch (IOException e) {
+                    throw new UncheckedIOException(e);
+                  }
+                });
+    List<String> wrong = new ArrayList<>();
+    int count = 0;
+    for (Map.Entry<String, Object> file : read(dir.resolve("json-schema.json")).entrySet()) {
+      for (Map.Entry<?, ?> type : ((Map<?, ?>) file.getValue()).entrySet()) {
+        Map<String, Object> made = graph.type(file.getKey(), (String) type.getKey()).jsonSchema();
+        SameSchema same = new SameSchema((Map<?, ?>) type.getValue(), made);
+        count++;
+        if (same.difference() != null) {
+          wrong.add(file.getKey() + "#" + type.getKey() + same.difference());
+        }
+      }
+    }
+    System.out.println(count + " schemas, " + wrong.size() + " differences");
+    assertEquals("", String.join("\n", wrong.subList(0, Math.min(5, wrong.size()))));
   }
 
   @TestFactory

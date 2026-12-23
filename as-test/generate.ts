@@ -15,6 +15,7 @@ import { BetterSqlite3Driver } from '@atscript/db-sqlite'
 import { dumpGraph } from '../packages/java/src/graph.ts'
 import { renderJava } from '../packages/java/src/render.ts'
 import { Mongo } from '../conformance/space.ts'
+import { jsonSchemas } from '../packages/java/src/schemas.ts'
 import { openModels } from './models.ts'
 
 const PACKAGE = 'dev.atscript.astest'
@@ -31,7 +32,7 @@ const drivers: Record<string, () => unknown> = {
 const { models: types, runtime, refused } = await openModels(root, drivers[args.database]?.() ?? {})
 rmSync(out, { recursive: true, force: true })
 const classes = new Set<string>()
-for (const file of renderJava(dumpGraph(types, runtime), { package: `${PACKAGE}.models` })) {
+for (const file of renderJava(dumpGraph(types, runtime), { package: `${PACKAGE}.models`, schemas: jsonSchemas(types) })) {
   const target = path.join(out, file.resource ? 'resources' : 'java', file.path)
   mkdirSync(path.dirname(target), { recursive: true })
   writeFileSync(target, file.content)
