@@ -21,6 +21,19 @@ public interface ReadRules {
   }
 
   /**
+   * Whether related rows have a visible field at {@code path} also where the request does not say which
+   * ones it wants. One that is only there for those who name it is not.
+   */
+  default boolean given(String path) {
+    return true;
+  }
+
+  /** Whether the rules name the fields there are, rather than those there are not. */
+  default boolean namesFields() {
+    return false;
+  }
+
+  /**
    * The condition rows must meet beside the client's own filter ({@code {"teamId": 7}}), or null for
    * none. It applies to reads by id as well: a row outside it does not exist for this request, and
    * is not changed or removed. What rows a request may store is for {@link WriteRules#check}.
@@ -80,6 +93,16 @@ public interface ReadRules {
           @Override
           public boolean visible(String path) {
             return outer.visible(relation + "." + path);
+          }
+
+          @Override
+          public boolean given(String path) {
+            return outer.given(relation + "." + path);
+          }
+
+          @Override
+          public boolean namesFields() {
+            return outer.namesFields();
           }
 
           @Override

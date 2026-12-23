@@ -84,12 +84,23 @@ final class Selection {
    */
   List<AtColumn> related(Object select, List<String> joined, ReadRules rules) {
     List<AtColumn> open = open(rules);
-    if (select == null) {
-      return open;
-    }
+    List<AtColumn> given = open.stream().filter(column -> rules.given(column.path())).toList();
     Set<AtColumn> out = new LinkedHashSet<>();
+    if (select == null) {
+      out.addAll(given);
+      if (out.isEmpty()) {
+        add(out, table.primaryKey(), open);
+      }
+      if (out.isEmpty()) {
+        throw RequestException.invalidQuery("$select", "it names no readable field");
+      }
+      if (rules.namesFields()) {
+        add(out, joined, open);
+      }
+      return List.copyOf(out);
+    }
     if (select instanceof Map<?, ?> flags && flags.containsValue(0L)) {
-      open.stream().filter(column -> !excluded(column.path(), flags)).forEach(out::add);
+      given.stream().filter(column -> !excluded(column.path(), flags)).forEach(out::add);
       if (out.isEmpty()) {
         throw RequestException.invalidQuery("$select", "it excludes every field");
       }

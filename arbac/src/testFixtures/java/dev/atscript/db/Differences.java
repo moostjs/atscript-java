@@ -4,12 +4,12 @@ import dev.atscript.AtJson;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import java.util.stream.IntStream;
 
 /** Where the access to tables differs from the TypeScript controllers on purpose. */
 public final class Differences {
@@ -17,9 +17,8 @@ public final class Differences {
 
   private static final String REFERENCE = "ARBAC_REFERENCE_OUT_OF_SCOPE";
 
-  /** What TypeScript says when it takes the rules of related rows for a {@code $select} of the client. */
-  private static final Pattern OWN_SELECT =
-      Pattern.compile("Cannot select \"(.+)\" — navigation path");
+  /** What a {@code $select} for related rows leaves out. */
+  private static final Pattern LEFT_OUT = Pattern.compile("\\(\\$select=((?:-[^,&()]+,?)+)");
 
   private Differences() {}
 
@@ -54,20 +53,20 @@ public final class Differences {
                   : fields(before).containsAll(fields(now)));
     }
     if (method.equals("GET") && was.equals("200") && is.equals("200")) {
-      return rows(table, null, AtJson.parse(expected.substring(4)), AtJson.parse(got.substring(4)), url);
-    }
-    if (method.equals("GET") && was.equals("500")) {
-      // A $select that both names and excludes fields, for related rows.
-      return is.equals("400") && said.startsWith("Invalid projection: cannot mix ");
+      // The field related rows are joined by, which the client leaves out: where the rules name the
+      // fields to show, TypeScript gives it all the same.
+      Set<Object> out = new HashSet<>();
+      Matcher select = LEFT_OUT.matcher(url);
+      while (select.find()) {
+        for (String name : select.group(1).split(",")) {
+          out.add(name.substring(1));
+        }
+      }
+      return !out.isEmpty()
+          && AtJson.write(without(out, AtJson.parse(expected.substring(4)), 0))
+              .equals(AtJson.write(without(out, AtJson.parse(got.substring(4)), 0)));
     }
     if (method.equals("GET") && was.equals("400")) {
-      Matcher select = OWN_SELECT.matcher(said);
-      if (select.matches()) {
-        // The client did not ask for that: Java leaves the field out, and answers.
-        String asked = "\\$select=[^&]*\\b" + Pattern.quote(select.group(1)) + "\\b";
-        return !Pattern.compile(asked).matcher(url).find()
-            && (is.equals("200") || is.equals("404") || !said.equals(now.get("message")));
-      }
       if ("UNKNOWN_FIELD".equals(code) && (error(now).equals("NAVIGATION_PATH") || error(now).equals("RELATION_NOT_FILTERABLE"))) {
         // A relation the client may see, in a place where only fields can be: TypeScript tells how it is
         // used only if the request loads it too. (A hidden one is unknown in both: that it is not told
@@ -78,29 +77,24 @@ public final class Differences {
         // Of two unknown fields, one inside the other, the other one is named.
         return field(now).startsWith(field(before) + ".");
       }
-      if (said.equals("Query params do not match any primary key or unique index")) {
+      if (said.startsWith("Mixed inclusion/exclusion $select ")) {
         // Of a request that is wrong in two ways, the other one is told.
+        return "UNKNOWN_FIELD".equals(now.get("code"));
+      }
+      if (said.equals("Query params do not match any primary key or unique index")) {
+        // (the same)
         return "ARBAC_CONTROL_NOT_ALLOWED".equals(now.get("code"));
       }
       if (said.startsWith("Cannot bucket ")) {
         // (the same)
         return String.valueOf(now.get("message")).startsWith("Invalid filter value for ");
       }
-      // TypeScript lists only relations it had to look at for another reason.
-      return "UNKNOWN_RELATION".equals(code)
-          && code.equals(now.get("code"))
-          && names(now).containsAll(names(before));
+      return false;
     }
     if (method.equals("GET") && was.equals("403")) {
-      if (said.contains("$with")) {
-        // A $with that is too deep as well.
-        return String.valueOf(now.get("message")).startsWith("$with nests at most ");
-      }
-      // The same rules taken for a $select of the client, which another rule forbids.
-      return said.equals("Control \"$select\" is not allowed for your role")
-          && (is.equals("200") || is.equals("400"))
-          && url.contains("$with=")
-          && !url.contains("($select");
+      // A $with that is too deep as well.
+      return said.contains("$with")
+          && String.valueOf(now.get("message")).startsWith("$with nests at most ");
     }
     if (method.equals("PATCH") || method.equals("PUT")) {
       if (method.equals("PATCH") && is.equals("400") && "NOT_FOUND".equals(now.get("code"))) {
@@ -139,59 +133,26 @@ public final class Differences {
     return false;
   }
 
-  /**
-   * Whether rows differ only in what TypeScript gets wrong when the rules name the fields to show: of
-   * related rows it leaves out the primary key, and shows the field they are joined by; and it gives
-   * all fields there are to see when nothing but a key is left to select.
-   */
-  private static boolean rows(
-      AtTable table, AtTable.Relation from, Object expected, Object got, String url) {
-    if (expected instanceof List<?> all && got instanceof List<?> now) {
-      return all.size() == now.size()
-          && IntStream.range(0, all.size())
-              .allMatch(i -> rows(table, from, all.get(i), now.get(i), url));
+  /** A value less the fields {@code out} of the rows inside its rows. */
+  private static Object without(Set<Object> out, Object value, int depth) {
+    if (value instanceof List<?> list) {
+      return list.stream().map(one -> without(out, one, depth)).toList();
     }
-    if (!(expected instanceof Map<?, ?> before) || !(got instanceof Map<?, ?> now)) {
-      return expected == null && got == null;
+    if (!(value instanceof Map<?, ?> map)) {
+      return value;
     }
-    if (from == null && before.containsKey("data") && now.containsKey("data")) {
-      return rows(table, null, before.get("data"), now.get("data"), url);
-    }
-    Set<Object> names = new HashSet<>(before.keySet());
-    names.addAll(now.keySet());
-    for (Object name : names) {
-      AtTable.Relation relation = table.relationNamed((String) name);
-      if (relation != null && before.containsKey(name) && now.containsKey(name)) {
-        if (!rows(table.related(relation), relation, before.get(name), now.get(name), url)) {
-          return false;
-        }
-      } else if (!now.containsKey(name)) {
-        boolean joined = from != null && from.remote().contains(name);
-        boolean unasked =
-            from == null && url.contains("$select=") && table.primaryKey().containsAll(now.keySet());
-        if (!joined && !unasked) {
-          return false;
-        }
-      } else if (!before.containsKey(name)) {
-        if (from == null || !table.primaryKey().contains(name)) {
-          return false;
-        }
-      } else if (!Values.canonical(before.get(name)).equals(Values.canonical(now.get(name)))) {
-        return false;
-      }
-    }
-    return true;
+    Map<Object, Object> rest = new LinkedHashMap<>();
+    map.forEach(
+        (name, one) -> {
+          if (depth == 0 || !out.contains(name)) {
+            rest.put(name, without(out, one, depth + 1));
+          }
+        });
+    return rest;
   }
 
   private static Set<?> fields(Map<String, Object> meta) {
     return meta.get("fields") instanceof Map<?, ?> fields ? fields.keySet() : Set.of();
-  }
-
-  /** The relations a refusal says there are. */
-  private static List<String> names(Map<String, Object> body) {
-    String text = String.valueOf(body.get("message"));
-    String list = text.substring(text.indexOf(": ") + 2);
-    return list.equals("(none)") ? List.of() : List.of(list.split(", "));
   }
 
   private static String error(Map<String, Object> body) {

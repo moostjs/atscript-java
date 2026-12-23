@@ -103,6 +103,17 @@ final class GrantedReads implements ReadRules {
     return seen.computeIfAbsent(path, this::shown);
   }
 
+  /** (what identifies a row can be asked for, whatever fields a role names) */
+  @Override
+  public boolean given(String path) {
+    return !identifiers.contains(path) || projection.allows(path);
+  }
+
+  @Override
+  public boolean namesFields() {
+    return projection.mode == Projection.Mode.ONLY;
+  }
+
   private boolean shown(String path) {
     if (identifiers.contains(path)) {
       return true;
