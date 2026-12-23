@@ -383,29 +383,36 @@ async function clearMysql(driver: Mysql2Driver): Promise<void> {
   await driver.exec(`USE \`${name}\``)
 }
 
+/** Whether the server has Atlas Search: one without refuses the question. */
+const searches = (collection: Collection): Promise<boolean> =>
+  collection.listSearchIndexes().toArray().then(() => true, error => {
+    if (error.code === 31082) return false
+    throw error
+  })
+
 /** Waits until a collection has so many search indexes. */
 async function indexes(collection: Collection, count: number, ready = (_: any) => true): Promise<any[]> {
   for (;;) {
-    // (a server without Atlas Search refuses the question)
-    const all: any[] = await collection.listSearchIndexes().toArray().catch(() => [])
+    const all: any[] = await collection.listSearchIndexes().toArray()
     if (all.length === count && all.every(ready)) return all
     await setTimeout(200)
   }
 }
 
 async function dropIndexes(collection: Collection): Promise<void> {
-  for (const { name } of await collection.listSearchIndexes().toArray().catch(() => [])) await collection.dropSearchIndex(name)
+  for (const { name } of await collection.listSearchIndexes().toArray()) await collection.dropSearchIndex(name)
   await indexes(collection, 0)
 }
 
 /** (what is left to clean up of a dropped database may be done to the new one) */
 async function clearMongo({ db }: Mongo): Promise<void> {
-  for (const { name } of await db.listCollections({ type: 'collection' }).toArray()) await dropIndexes(db.collection(name))
+  if (await searches(db.collection('any'))) for (const { name } of await db.listCollections({ type: 'collection' }).toArray()) await dropIndexes(db.collection(name))
   await db.dropDatabase()
 }
 
 /** Atlas Search follows the writes by itself, some time later: an index made anew is ready when it has all rows. */
 async function searchable({ db }: Mongo, space: any, types: unknown[]): Promise<void> {
+  if (!await searches(db.collection('any'))) return
   for (const type of types) {
     const table = space.getTable(type)
     const wanted = new Set([...table.dbAdapter.getMongoSearchIndexes().values()].filter(({ type }) => type !== 'text')).size
