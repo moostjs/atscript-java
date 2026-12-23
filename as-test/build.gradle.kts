@@ -4,7 +4,7 @@ plugins {
   id("org.springframework.boot")
 }
 
-// -Pdatabase=sqlite or mysql for a server of that one: what is generated depends on the database
+// -Pdatabase=sqlite, mysql or mongodb for a server of that one: what is generated depends on the database
 val database = providers.gradleProperty("database").getOrElse("postgres")
 val generated = layout.buildDirectory.dir("generated/$database")
 val models = rootDir.resolve("../as-test/packages/db-ops/src")
@@ -12,7 +12,7 @@ val models = rootDir.resolve("../as-test/packages/db-ops/src")
 val generateModels by tasks.registering(Exec::class) {
   inputs.dir(models)
   inputs.dir("../packages/java/src")
-  inputs.dir("src/main/java")
+  inputs.dir("src")
   inputs.files("generate.ts", "models.ts", "../conformance/space.ts", "../pnpm-lock.yaml")
   outputs.dir(generated)
   commandLine("node", "generate.ts", "--root", models.path, "--out", generated.get().asFile.path,
@@ -21,6 +21,7 @@ val generateModels by tasks.registering(Exec::class) {
 }
 
 sourceSets.main {
+  java.srcDir("src/$database/java")
   java.srcDir(files(generated.map { it.dir("java") }).builtBy(generateModels))
   resources.srcDir(files(generated.map { it.dir("resources") }).builtBy(generateModels))
 }
@@ -30,6 +31,7 @@ dependencies {
   implementation(project(":atscript-spring-boot-starter"))
   implementation(project(":atscript-query"))
   implementation("org.springframework.boot:spring-boot-starter-jdbc")
+  implementation("org.springframework.boot:spring-boot-starter-mongodb")
   runtimeOnly("org.postgresql:postgresql")
   runtimeOnly("org.xerial:sqlite-jdbc:3.55.0.0")
   runtimeOnly("com.mysql:mysql-connector-j")

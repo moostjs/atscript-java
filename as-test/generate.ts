@@ -3,7 +3,7 @@
  * serves without rules of its own. Those with rules are written by hand in `src/main/java`: a path
  * found there is left out here.
  *
- *   node as-test/generate.ts --root <as-test>/packages/db-ops/src --out <dir> [--database sqlite|mysql]
+ *   node as-test/generate.ts --root <as-test>/packages/db-ops/src --out <dir> [--database sqlite|mysql|mongodb]
  */
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
@@ -14,6 +14,7 @@ import { BetterSqlite3Driver } from '@atscript/db-sqlite'
 
 import { dumpGraph } from '../packages/java/src/graph.ts'
 import { renderJava } from '../packages/java/src/render.ts'
+import { Mongo } from '../conformance/space.ts'
 import { openModels } from './models.ts'
 
 const PACKAGE = 'dev.atscript.astest'
@@ -25,6 +26,7 @@ const out = path.resolve(args.out!)
 const drivers: Record<string, () => unknown> = {
   sqlite: () => new BetterSqlite3Driver(':memory:'),
   mysql: () => new Mysql2Driver('mysql://127.0.0.1/none'),
+  mongodb: () => new Mongo('mongodb://127.0.0.1/none'),
 }
 const { models: types, runtime, refused } = await openModels(root, drivers[args.database]?.() ?? {})
 rmSync(out, { recursive: true, force: true })
@@ -40,7 +42,7 @@ const read = (...at: string[]) => readFileSync(path.join(root, ...at), 'utf8')
 
 /** `tasksTable` → `Task` */
 const models = new Map<string, string>()
-for (const [, name, type] of read('init-tables.ts').matchAll(/export const (\w+)\s*(?::[^=]+)?=\s*(?:db\.get|db\.getTable|db\.getView|view)\((\w+)/g)) {
+for (const [, name, type] of read('init-tables.ts').matchAll(/export const (\w+)\s*(?::[^=]+)?=\s*(?:\w+Type \? )?(?:db\.get|db\.getTable|db\.getView|view)\((\w+)/g)) {
   models.set(name!, type!.replace(/Type$/, ''))
 }
 
@@ -63,15 +65,17 @@ for (const file of readdirSync(path.join(root, 'controllers'))) {
 }
 const reads = (name: string): boolean => name === 'AsDbReadableController' || (bases.has(name) && reads(bases.get(name)!))
 
-const own = path.join(import.meta.dirname, 'src/main/java')
+const own = path.join(import.meta.dirname, 'src')
 const byHand = new Set(
   readdirSync(own, { recursive: true, encoding: 'utf8' })
-    .filter(file => file.endsWith('.java'))
+    .filter(file => file.endsWith('.java') && ['main', args.database].includes(file.split(path.sep)[0]!))
     .flatMap(file => [...readFileSync(path.join(own, file), 'utf8').matchAll(/@RequestMapping\("\/([^"]+)"\)/g)].map(m => m[1]!))
 )
 const missing: string[] = []
 const lines: string[] = []
-for (const [, mount, name] of read('main.ts').matchAll(/^  \["(db\/[^"]+)", (\w+)\]/gm)) {
+// (what is pushed later is for MongoDB only)
+const mounts = args.database === 'mongodb' ? /^  (?:controllers\.push\()?\["(db\/[^"]+)", (\w+)/gm : /^  \["(db\/[^"]+)", (\w+)\]/gm
+for (const [, mount, name] of read('main.ts').matchAll(mounts)) {
   const found = controllers.get(name!)
   if (byHand.has(mount!)) continue
   if (!found?.model || !classes.has(found.model) || mount!.includes(':')) {

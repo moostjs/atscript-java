@@ -3,13 +3,16 @@ package dev.atscript.spring;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 
+import com.mongodb.client.MongoClient;
 import dev.atscript.db.Database;
 import dev.atscript.db.JdbcDatabase;
+import dev.atscript.db.MongoDatabase;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration;
 import org.springframework.boot.jdbc.autoconfigure.DataSourceTransactionManagerAutoConfiguration;
+import org.springframework.boot.mongodb.autoconfigure.MongoAutoConfiguration;
 import org.springframework.boot.test.context.FilteredClassLoader;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.boot.test.context.runner.WebApplicationContextRunner;
@@ -37,6 +40,24 @@ class AtscriptAutoConfigurationTest {
     withDatabase
         .withBean(Database.class, () -> own)
         .run(context -> assertThat(context).getBean(Database.class).isSameAs(own));
+  }
+
+  /** (connecting is left to the driver, which does it later) */
+  @Test
+  void usesMongoDbWhereTheAppIsOnIt() {
+    WebApplicationContextRunner onMongo =
+        app.withConfiguration(AutoConfigurations.of(MongoAutoConfiguration.class));
+    onMongo
+        .withPropertyValues("spring.mongodb.uri=mongodb://127.0.0.1:1/shop")
+        .run(
+            context ->
+                assertThat(context).getBean(Database.class).isInstanceOf(MongoDatabase.class));
+    onMongo
+        .withPropertyValues("spring.mongodb.uri=mongodb://127.0.0.1:1")
+        .run(context -> assertThat(context).getFailure().rootCause().hasMessageContaining("names no database"));
+    app.withConfiguration(AutoConfigurations.of(MongoAutoConfiguration.class))
+        .withClassLoader(new FilteredClassLoader(MongoClient.class))
+        .run(context -> assertThat(context).hasNotFailed().doesNotHaveBean(Database.class));
   }
 
   /** (it may serve forms only) */

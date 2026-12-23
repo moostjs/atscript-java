@@ -1,8 +1,11 @@
 package dev.atscript.db;
 
+import java.time.Clock;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
+import org.bson.Document;
 
 /** What the tests do to tables beside the requests of clients: by filter, and with no rules. */
 public final class Tables {
@@ -35,11 +38,13 @@ public final class Tables {
   }
 
   public long delete(AtTable table, Map<String, Object> filter) {
-    return database.update(statement(table, "DELETE FROM " + table.quoted(), filter));
+    RowWriters writers =
+        new RowWriters(database, Clock.systemUTC(), () -> UUID.randomUUID().toString());
+    return writers.of(table).references().remove(checked(table, filter), false);
   }
 
   public long count(AtTable table, Map<String, Object> filter) {
-    return database.count(statement(table, "SELECT COUNT(*) FROM " + table.quoted(), filter));
+    return RowStore.of(table, database).count(checked(table, filter));
   }
 
   /**
@@ -63,8 +68,8 @@ public final class Tables {
   /** The rows that match. No rule restricts what the filter may name. */
   public List<Map<String, Object>> find(
       AtTable table, Map<String, Object> filter, Map<String, Object> sort) {
-    Sql where = filter.isEmpty() ? Sql.ALWAYS : FilterSql.where(table, filter);
     RowSource source = RowSource.of(table, database);
+    Condition where = source.where(filter, ReadRules.ALL);
     return source
         .find(
             List.copyOf(table.columns().values()), List.of(), where,
@@ -77,15 +82,47 @@ public final class Tables {
     return row.values;
   }
 
-  private static Sql statement(AtTable table, String start, Map<String, Object> filter) {
+  private static Map<String, Object> checked(AtTable table, Map<String, Object> filter) {
     if (!filter.isEmpty()) {
       table.gate().values(filter);
     }
-    Sql where = FilterSql.where(table, filter);
-    return new Sql(start + " WHERE " + where.text(), where.params());
+    return filter;
   }
 
   public <T> T transaction(java.util.function.Supplier<T> work) {
     return database.transaction(work);
+  }
+
+  // ── MongoDB ───────────────────────────────────────────────────────────────
+
+  public boolean documents() {
+    return database instanceof MongoDatabase;
+  }
+
+  /** Stores a document as it is. */
+  public void insertRaw(String collection, Map<String, Object> row) {
+    Document document = new Document();
+    row.forEach((name, value) -> document.put(name, MongoValues.plain(value)));
+    ((MongoDatabase) database).collection(collection).insertOne(document);
+  }
+
+  /** A document as it is stored. */
+  public Map<String, Object> raw(String collection, Object id) {
+    Document found =
+        ((MongoDatabase) database).collection(collection).find(new Document("id", id)).first();
+    found.remove("_id");
+    return found;
+  }
+
+  /** How often each index of a collection was used. */
+  public Map<String, Object> indexUses(String collection) {
+    Map<String, Object> out = new LinkedHashMap<>();
+    for (Document index :
+        ((MongoDatabase) database)
+            .collection(collection)
+            .aggregate(List.of(new Document("$indexStats", new Document())))) {
+      out.put(index.getString("name"), ((Document) index.get("accesses")).get("ops"));
+    }
+    return out;
   }
 }

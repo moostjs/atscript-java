@@ -235,6 +235,11 @@ public final class AtColumn {
     return raw.containsKey("within");
   }
 
+  /** Whether values are compared just as they are: those in JSON, by this name or a derived one. */
+  boolean loose() {
+    return within() || derived() && name().indexOf('.') > 0;
+  }
+
   /** What fills the column in when a write leaves it out ({@code now}, {@code uuid}, …), or null. */
   public String defaultKind() {
     return (String) raw.get("default");

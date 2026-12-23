@@ -30,6 +30,11 @@ abstract class RowStore {
         : new SqlStore(table, database);
   }
 
+  /** Whether a transaction may run its work several times. */
+  boolean repeats() {
+    return false;
+  }
+
   /**
    * Inserts rows and gives their ids, as clients have them.
    *

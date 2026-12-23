@@ -497,6 +497,7 @@ class TableReaderTest {
         || related && found && got.matches("(?s)400 .*Cannot (sort by|filter on) .*")
         // (rows within related ones that are read without their key are lost there)
         || found && request.matches(".*\\$select=-id&\\$with=.*|.*\\$select=_id\\),.*\\(\\$select=_id\\).*")
+        || found && request.matches(".*\\$with=replies\\(\\$select=(-_id&\\$with=|parentId\\),replies\\.).*")
         // (a part of an encrypted value cannot be left out there: all of it is shown)
         || found && request.matches(".*\\$with=(whole|parts)\\(\\$select=-card\\.\\w+\\).*")
         // (the collation of a column is not used for related rows)

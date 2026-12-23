@@ -50,6 +50,10 @@ final class MongoRows extends RowSource {
     this.database = database;
     Map<String, Field> known = new LinkedHashMap<>();
     for (AtColumn column : table.columns().values()) {
+      if (column.derived()) {
+        // (another name for a field of the document: see row())
+        continue;
+      }
       String[] names = column.name().split("\\.");
       String[] path = column.path().split("\\.");
       List<Field> all = new ArrayList<>();
@@ -102,7 +106,7 @@ final class MongoRows extends RowSource {
   }
 
   private Object stored(AtColumn column, Object value) {
-    return MongoValues.stored(column, column.kinds().convert(value));
+    return MongoValues.compared(column, value);
   }
 
   // ── Orders ────────────────────────────────────────────────────────────────
@@ -369,10 +373,25 @@ final class MongoRows extends RowSource {
       String[] names = column.name().split("\\.");
       out.put(String.join(".", List.of(names).subList(0, first + 1)), 1);
     }
+    for (AtColumn column : columns) {
+      if (column.derived() && !covered(column.name(), out)) {
+        out.put(column.name(), 1);
+      }
+    }
     if (!out.containsKey("_id")) {
       out.put("_id", out.isEmpty() ? 1 : 0);
     }
     return out;
+  }
+
+  /** Whether a field is read with an object it is in. */
+  private static boolean covered(String name, Document read) {
+    for (int dot = name.indexOf('.'); dot > 0; dot = name.indexOf('.', dot + 1)) {
+      if (read.containsKey(name.substring(0, dot))) {
+        return true;
+      }
+    }
+    return false;
   }
 
   private Found found(List<AtColumn> shown, List<AtColumn> columns, List<Document> documents) {
@@ -403,7 +422,15 @@ final class MongoRows extends RowSource {
       }
     }
     List<Map<String, Object>> out = new ArrayList<>(documents.size());
-    documents.forEach(document -> out.add(row(root, document, wanted, whole)));
+    List<AtColumn> derived = shown.stream().filter(AtColumn::derived).toList();
+    for (Document document : documents) {
+      Map<String, Object> row = row(root, document, wanted, whole);
+      for (AtColumn column : derived) {
+        // (it is null where there is none, as in a column)
+        row.put(column.path(), value(column, MongoValues.at(document, column.name())));
+      }
+      out.add(row);
+    }
     return out;
   }
 

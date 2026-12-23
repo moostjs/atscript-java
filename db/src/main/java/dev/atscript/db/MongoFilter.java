@@ -122,7 +122,7 @@ final class MongoFilter {
   private static Object one(AtColumn column, Object value, boolean equal) {
     Object asked =
         equal && column.type() != null ? Normalizer.normalize(column.type(), value) : value;
-    return MongoValues.stored(column, column.kinds().convert(asked));
+    return MongoValues.compared(column, asked);
   }
 
   static Plan plan(AtTable table, Condition where) {

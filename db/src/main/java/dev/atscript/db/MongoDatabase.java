@@ -24,9 +24,15 @@ public final class MongoDatabase implements Database {
       Pattern.compile("time zone identifier:\\s*\"([^\"]*)\"");
   private static final int BAD_VALUE = 2;
 
+  /** Another transaction changes the same document. */
+  private static final int WRITE_CONFLICT = 112;
+
   private final MongoClient client;
   private final String name;
   private final FieldCipher cipher;
+
+  /** Whether the server has transactions; null as long as it was not asked. */
+  private volatile Boolean transactions;
 
   /** The session of the transaction this thread is in. */
   private final ThreadLocal<ClientSession> open = new ThreadLocal<>();
@@ -102,25 +108,52 @@ public final class MongoDatabase implements Database {
     return cause < 0 ? own : own.substring(cause + " :: caused by :: ".length()).strip();
   }
 
+  /**
+   * {@inheritDoc}
+   *
+   * <p>Where another transaction is in its way, {@code work} runs again from the start: it may only
+   * change what the database takes back. When that goes on for two minutes, the client is told to try
+   * later (503). On a server without transactions, one that is no replica set, {@code work} just runs.
+   */
   @Override
   public <T> T transaction(Supplier<T> work) {
     if (open.get() != null) {
       return work.get();
     }
-    try (ClientSession session = client.startSession()) {
-      session.startTransaction();
-      open.set(session);
-      try {
-        T out = work.get();
-        session.commitTransaction();
-        return out;
-      } finally {
-        open.remove();
-        if (session.hasActiveTransaction()) {
-          session.abortTransaction();
-        }
-      }
+    if (!transactions()) {
+      return work.get();
     }
+    try (ClientSession session = client.startSession()) {
+      return session.withTransaction(
+          () -> {
+            open.set(session);
+            try {
+              return work.get();
+            } finally {
+              open.remove();
+            }
+          });
+    } catch (MongoException e) {
+      throw e.getCode() == WRITE_CONFLICT
+              || e.hasErrorLabel(MongoException.TRANSIENT_TRANSACTION_ERROR_LABEL)
+              || e.hasErrorLabel(MongoException.UNKNOWN_TRANSACTION_COMMIT_RESULT_LABEL)
+          ? RequestException.busy("SERIALIZATION_FAILURE", own(String.valueOf(e.getMessage())))
+          : e;
+    }
+  }
+
+  /** Whether the server has transactions: one that stands alone has none. */
+  private boolean transactions() {
+    Boolean known = transactions;
+    if (known == null) {
+      Document server = client.getDatabase("admin").runCommand(new Document("hello", 1));
+      known =
+          server.get("setName") != null
+              || Boolean.TRUE.equals(server.get("isreplicaset"))
+              || "isdbgrid".equals(server.get("msg"));
+      transactions = known;
+    }
+    return known;
   }
 
   // ── SQL ───────────────────────────────────────────────────────────────────

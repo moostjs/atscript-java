@@ -43,6 +43,19 @@ final class RowWriter {
     String owner;
     /** It was there when the request was checked: it is a conflict when it is gone. */
     boolean strict;
+
+    /** The same with a row of its own. */
+    Item copy() {
+      Item out = new Item();
+      out.at = at;
+      out.row = Values.object(Values.copy(row));
+      out.expected = expected;
+      out.key = key;
+      out.filter = filter;
+      out.owner = owner;
+      out.strict = strict;
+      return out;
+    }
   }
 
   /** Stored rows with their ids, {@link InsertIgnoring#CONFLICT} for one that was left out. */

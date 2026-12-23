@@ -1,9 +1,11 @@
 package dev.atscript.spring;
 
+import com.mongodb.client.MongoClient;
 import dev.atscript.Translator;
 import dev.atscript.db.Database;
 import dev.atscript.db.FieldCipher;
 import dev.atscript.db.JdbcDatabase;
+import dev.atscript.db.MongoDatabase;
 import dev.atscript.db.Transactions;
 import jakarta.servlet.ServletContext;
 import java.util.function.Supplier;
@@ -16,6 +18,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
+import org.springframework.boot.mongodb.autoconfigure.MongoConnectionDetails;
 import org.springframework.boot.tomcat.servlet.TomcatServletWebServerFactory;
 import org.springframework.boot.web.server.WebServerFactoryCustomizer;
 import org.springframework.context.annotation.Bean;
@@ -31,7 +34,8 @@ import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandl
     afterName = {
       "org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration",
       "org.springframework.boot.jdbc.autoconfigure.DataSourceTransactionManagerAutoConfiguration",
-      "org.springframework.boot.hibernate.autoconfigure.HibernateJpaAutoConfiguration"
+      "org.springframework.boot.hibernate.autoconfigure.HibernateJpaAutoConfiguration",
+      "org.springframework.boot.mongodb.autoconfigure.MongoAutoConfiguration"
     })
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 @Import({ValidationErrorAdvice.class, RequestErrorAdvice.class})
@@ -82,6 +86,28 @@ public class AtscriptAutoConfiguration {
             }
           },
           cipher.getIfAvailable());
+    }
+  }
+
+  /** The database of an app on MongoDB. One that has a database of SQL as well says which it is. */
+  @Configuration(proxyBeanMethods = false)
+  @ConditionalOnClass({MongoClient.class, MongoConnectionDetails.class})
+  static class Mongo {
+    /**
+     * Services write several things together through {@link Database#transaction}. An app with {@code
+     * @db.encrypted} fields has a bean with their keys.
+     */
+    @Bean
+    @ConditionalOnMissingBean
+    @ConditionalOnBean({MongoClient.class, MongoConnectionDetails.class})
+    Database atscriptMongoDatabase(
+        MongoClient client, MongoConnectionDetails details, ObjectProvider<FieldCipher> cipher) {
+      String name = details.getConnectionString().getDatabase();
+      if (name == null) {
+        throw new IllegalStateException(
+            "spring.mongodb.uri names no database: mongodb://<host>/<database>");
+      }
+      return new MongoDatabase(client, name, cipher.getIfAvailable());
     }
   }
 

@@ -4,6 +4,7 @@ import dev.atscript.Normalizer;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
+import org.bson.types.ObjectId;
 
 /** Sets the values of a table that are the server's to set, and drops those a client may not. */
 final class ServerValues {
@@ -19,6 +20,13 @@ final class ServerValues {
 
   /** {@code stored}: the row is there already, so a new key would be that of no row. */
   void fillIn(Map<String, Object> row, long now, boolean stored) {
+    AtColumn own = table.dialect().documents() ? table.columns().get("_id") : null;
+    if (own != null && own.type() != null && MongoValues.objectId(own.type())) {
+      // (null: any other than there is)
+      if (row.containsKey("_id") && row.get("_id") == null) {
+        row.put("_id", new ObjectId().toHexString());
+      }
+    }
     for (WriteLayout.Default filled : layout.defaults) {
       if (stored && filled.function() != null && table.primaryKey().contains(filled.path())) {
         continue;

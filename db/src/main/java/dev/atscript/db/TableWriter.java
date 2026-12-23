@@ -11,6 +11,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
 /**
@@ -74,13 +75,18 @@ public final class TableWriter {
     writer.prepareInsert(rows, level, ignore);
     boolean single =
         writes.check() == null && (!ignore || rows.size() < 2) && !writer.checks().in(rows);
-    Supplier<List<Object>> store =
+    Supplier<List<Object>> insert =
         () -> {
-          List<Object> ids = writer.insert(rows, level, ignore).ids();
+          // (writing changes the rows, and may have to start again)
+          List<Map<String, Object>> fresh =
+              single || !store.repeats()
+                  ? rows
+                  : rows.stream().map(row -> Values.object(Values.copy(row))).toList();
+          List<Object> ids = writer.insert(fresh, level, ignore).ids();
           check(writes, WriteAction.INSERT, filters(ids));
           return ids;
         };
-    List<Object> ids = single ? store.get() : database.transaction(store);
+    List<Object> ids = single ? insert.get() : database.transaction(insert);
     if (ignore) {
       return many ? conflicts(ids) : conflict(ids.get(0));
     }
@@ -107,7 +113,7 @@ public final class TableWriter {
         WriteAction.REPLACE,
         writes,
         items.size() != 1,
-        () -> writer.replace(items, level, check));
+        given -> writer.replace(given, level, check));
   }
 
   /** {@code PATCH /}: changes the named fields of the rows with the same keys. */
@@ -123,7 +129,7 @@ public final class TableWriter {
         WriteAction.UPDATE,
         writes,
         items.size() != 1 || writer.readsFirst(items.get(0)),
-        () -> writer.update(items, level, check));
+        given -> writer.update(given, level, check));
   }
 
   /** {@code DELETE /<id>}: removes the row a single value addresses. {@code id} is decoded. */
@@ -264,16 +270,20 @@ public final class TableWriter {
       WriteAction action,
       WriteRules writes,
       boolean several,
-      Supplier<RowWriter.Changed> write) {
+      Function<List<RowWriter.Item>, RowWriter.Changed> write) {
     boolean nested = writer.checks().in(items.stream().map(item -> item.row).toList());
+    boolean together = several || nested || writes.check() != null;
     Supplier<RowWriter.Changed> run =
         () -> {
-          RowWriter.Changed changed = write.get();
+          RowWriter.Changed changed =
+              write.apply(
+                  together && store.repeats()
+                      ? items.stream().map(RowWriter.Item::copy).toList()
+                      : items);
           check(writes, action, changed.keys());
           return changed;
         };
-    RowWriter.Changed changed =
-        several || nested || writes.check() != null ? database.transaction(run) : run.get();
+    RowWriter.Changed changed = together ? database.transaction(run) : run.get();
     if (changed.count() == 0 && !(body instanceof List) && items.get(0).expected != null) {
       Object current = writer.versionOf(items.get(0));
       throw current == null

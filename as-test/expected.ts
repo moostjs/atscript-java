@@ -14,7 +14,7 @@ export interface Expected {
   kind: 'missing' | 'differs' | 'inside'
   why: string
   /** The database it is about; all where nothing is said. */
-  on?: 'postgres' | 'sqlite' | 'mysql'
+  on?: 'postgres' | 'sqlite' | 'mysql' | 'mongodb'
   /** It may pass as well, for reasons that are not of the Java server. */
   either?: true
   tests: string[]
@@ -42,6 +42,7 @@ export const EXPECTED: Expected[] = [
     why: 'rules for the controls of a request: refuse some, switch off totals of totals, change a limit',
     tests: ['95.3', '95.5', '103.16', '169.1', '169.13', '169.14'],
   },
+  { kind: 'missing', on: 'mongodb', why: 'Atlas Search (`@db.mongo.search.*`)', tests: ['66.8'] },
 
   // ── On purpose ────────────────────────────────────────────────────────────
   {
@@ -107,6 +108,12 @@ export const EXPECTED: Expected[] = [
     kind: 'inside',
     why: 'the filter a search becomes, before it is SQL',
     tests: ['181.1', '181.2', '181.3', '181.4', '181.5', '181.6', '181.8', '181.9'],
+  },
+  {
+    kind: 'inside',
+    on: 'mongodb',
+    why: 'which of its methods it calls, on a table only MongoDB has',
+    tests: ['97.17', '101.10'],
   },
   {
     kind: 'inside',

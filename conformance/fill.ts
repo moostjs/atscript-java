@@ -26,6 +26,8 @@ const words = (most: number) =>
 const stageId = (i: number) => `bbbbbbbb-0000-4000-8000-0000000000${String(i).padStart(2, '0')}`
 const bookId = (i: number) => `aaaaaaaa-0000-4000-8000-0000000000${String(i).padStart(2, '0')}`
 
+const madeId = (of: string, i: number) => `665f${of}00000000000000000${String(i).padStart(2, '0')}`
+
 const MAKE: Record<string, (i: number) => Record<string, unknown>> = {
   Customer: i => ({
     email: ` User${i}@Example.com`.trim(),
@@ -148,6 +150,16 @@ const MAKE: Record<string, (i: number) => Record<string, unknown>> = {
   Remark: i => ({ text: pick(TEXTS), projectId: maybe(1 + (i % 9)) }),
   Review: i => ({ mark: i % 5 }),
   Mark: i => ({ code: maybe(`m${i}`), text: maybe(pick(TEXTS)), weight: maybe(pick(NUMBERS)) }),
+  Parcel: i => ({
+    title: pick(TEXTS), payload: { ref: `R${i}`, customer: { id: pick(['c1', 'c2', 'C1', 'é']), vip: next() < 0.5, tier: maybe(pick(['gold', 'basic'])) }, total: pick(NUMBERS) },
+  }),
+  Jot: i => ({
+    _id: madeId('a', i), slug: `jot-${i}`, text: maybe(pick(TEXTS)), parts: maybe({ ref: maybe(madeId('b', i % 5)), note: pick(TEXTS) }), seen: maybe([madeId('a', i), madeId('b', 1)].slice(0, i % 3)),
+    parentId: i === 0 ? undefined : maybe(madeId('a', i % Math.min(i, 6))),
+  }),
+  Label: i => ({ _id: madeId('b', i), name: pick(TEXTS) }),
+  JotLabel: i => ({ jotId: madeId('a', i % 17), labelId: madeId('b', i % 7) }),
+  Gauge: i => ({ _id: i, name: pick(TEXTS), value: maybe(pick(NUMBERS)) }),
   Coupon: i => ({
     id: `123e4567-e89b-42d3-a456-4266141740${String(i).padStart(2, '0')}`,
     code: i === 7 ? '123e4567-e89b-42d3-a456-426614174001' : `C${i}`,
@@ -213,6 +225,22 @@ export const liveRequests: Record<string, string[]> = {
     'query?$sort=-note', 'query?$sort=note:first', 'query?$sort=-amount',
     'one?warehouse=w1&sku=nope', 'one/w1', 'pages?$sort=amount&$size=9&$page=3', 'pages?$size=50&$page=2',
   ],
+  'derived.as#Parcel': [
+    'query?$select=total&$sort=id', 'query?$select=payload&$sort=id&$limit=3', 'query?$select=customerId,payload.total&$sort=id&$limit=5', 'query?$select=-payload&$sort=id', 'query?customerId=c1&$sort=id', 'query?vip=true&$sort=-total,id',
+    'query?tier=null&$sort=id', 'query?tier!=null&$sort=tier,id', 'one?ref=R5', 'one/R6', 'query?total>1&$sort=total,id', 'query?$groupBy=customerId&$select=customerId,sum(total),count(*)&$sort=customerId', 'pages?$size=5&$sort=ref',
+  ],
+  'derived.as#VipParcel': ['query?$sort=id', 'query?customerId=c1&$sort=id'],
+  'derived.as#ParcelTotals': ['query?$sort=customerId', 'query?parcels>5&$sort=customerId'],
+  'mongo.as#Jot': [
+    `one/${madeId('a', 3)}`, `one/${madeId('a', 3).toUpperCase()}`, 'one/nope', 'one/jot-4', `one/${madeId('c', 3)}`, `one?_id=${madeId('a', 3)}`, 'one?slug=jot-4',
+    `query?_id=${madeId('a', 3)}`, `query?_id{${madeId('a', 3)},${madeId('a', 4)}}&$sort=_id`, `query?_id>${madeId('a', 50)}&$sort=-_id`, `query?_id!=${madeId('a', 3)}&$count`, 'query?_id=nope', "query?_id~='^665f'",
+    `query?parentId=${madeId('a', 0)}&$sort=_id`, 'query?parentId=null&$count', `query?parts.ref=${madeId('b', 1)}&$sort=_id`, 'query?$select=slug&$sort=_id&$limit=3', 'query?$select=-_id&$sort=slug&$limit=3', 'query?$select=_id&$sort=_id&$limit=3',
+    'query?$with=parent,replies($sort=_id)&$sort=_id', 'query?$with=labels($sort=_id)&$sort=_id&$limit=9', 'query?replies=$some(votes=0)&$sort=_id', `query?labels=$some(_id=${madeId('b', 2)})&$sort=_id`, `query?parent=$some(_id=${madeId('a', 1)})&$sort=_id`,
+    'pages?$size=7&$page=2&$sort=-_id', 'query?$groupBy=parentId&$select=parentId,count(*)&$sort=parentId',
+  ],
+  'mongo.as#Label': ['query?$with=jots($sort=_id&$select=slug)&$sort=_id', 'query?$select=name&$with=jots($sort=_id)&$sort=_id'],
+  'mongo.as#JotLabel': [`query?jotId=${madeId('a', 2)}&$count`, `query?labelId{${madeId('b', 2)}}&$select=jotId&$sort=jotId`],
+  'mongo.as#Gauge': ['one/3', 'one/x', 'query?_id>50&$sort=_id', 'one?_id=4', 'query?$sort=-_id&$limit=2&$select=name'],
   'shop.as#Coupon': [
     'one/C3', 'one/123e4567-e89b-42d3-a456-426614174001', 'one?id=123e4567-e89b-42d3-a456-426614174001',
     'one?id=123E4567E89B42D3A456426614174001', 'one?left=l3&right=3', 'one?left=l3&right=4', 'one?code=C5&id=x',
@@ -223,6 +251,31 @@ export const liveRequests: Record<string, string[]> = {
 
 /** Writes that meet the rows there are, for each table. */
 export const liveWrites: Record<string, Array<[string, string, unknown?]>> = {
+  'derived.as#Parcel': [
+    ['POST', '/', { title: 'x', payload: { ref: 'N1', customer: { id: 'c9', vip: true }, total: 5 } }], ['POST', '/', { title: 'x', payload: { ref: 'R1', customer: { id: 'c9', vip: true }, total: 5 } }],
+    ['POST', '/?$onConflict=ignore', [{ title: 'x', payload: { ref: 'R1', customer: { id: 'c9', vip: true }, total: 5 } }, { title: 'y', payload: { ref: 'N2', customer: { id: 'c9', vip: true }, total: 5 } }]],
+    ['PATCH', '/', { id: 3, payload: { ref: 'N3', customer: { id: 'c8', vip: false, tier: 'gold' }, total: 7 } }], ['PATCH', '/', { id: 3, payload: { ref: 'R4', customer: { id: 'c8', vip: false }, total: 7 } }],
+    ['PATCH', '/', { ref: 'R5', title: 'by ref' }], ['PATCH', '/', { id: 3, total: 9 }], ['PATCH', '/', { id: 3, total: { $inc: 1 } }], ['PUT', '/', { id: 4, title: 'p', payload: { ref: 'R4', customer: { id: 'c1', vip: true }, total: 1.5 }, total: 99 }],
+    ['DELETE', '/R7'], ['DELETE', '/?ref=R8'],
+  ],
+  'mongo.as#Jot': [
+    ['POST', '/', { _id: madeId('c', 1), slug: 'n1' }], ['POST', '/', { _id: madeId('a', 1), slug: 'n1' }], ['POST', '/', { _id: 'nope', slug: 'n1' }],
+    ['POST', '/', { _id: madeId('c', 1).toUpperCase(), slug: 'jot-3' }], ['POST', '/?$onConflict=ignore', { _id: madeId('a', 1), slug: 'n1' }],
+    ['POST', '/?$onConflict=ignore', [{ _id: madeId('c', 1), slug: 'n1' }, { _id: madeId('c', 2), slug: 'jot-1' }, { _id: madeId('c', 1), slug: 'n3' }]],
+    ['POST', '/', { _id: madeId('c', 1), slug: 'n1', parentId: madeId('a', 2) }], ['POST', '/', { _id: madeId('c', 1), slug: 'n1', parentId: madeId('c', 2) }],
+    ['POST', '/', { _id: madeId('c', 1), slug: 'n1', parts: { ref: madeId('b', 1), note: 'x' }, seen: [madeId('b', 1), madeId('c', 9)] }],
+    ['POST', '/', { _id: madeId('c', 1), slug: 'n1', replies: [{ _id: madeId('c', 2), slug: 'n2' }], parent: { _id: madeId('c', 3), slug: 'n3' } }],
+    ['POST', '/', { _id: madeId('c', 1), slug: 'n1', labels: [{ _id: madeId('b', 1) }, { _id: madeId('c', 5), name: 'new' }] }],
+    ['PATCH', '/', { _id: madeId('a', 3), text: 'new', votes: { $inc: 2 } }], ['PATCH', '/', { slug: 'jot-3', text: 'by slug' }], ['PATCH', '/', { _id: 'nope', text: 'x' }], ['PATCH', '/', { _id: null, text: 'x' }],
+    ['PATCH', '/', { _id: madeId('a', 3), parentId: madeId('a', 9) }],
+    ['PATCH', '/', { _id: madeId('a', 3), labels: { $insert: [{ _id: madeId('b', 1) }], $remove: [{ _id: madeId('b', 3) }] } }], ['PATCH', '/', { _id: madeId('a', 3), replies: { $update: [{ _id: madeId('a', 9), text: 'r' }] } }],
+    ['PUT', '/', { _id: madeId('a', 3), slug: 'put' }], ['PUT', '/', { slug: 'jot-3', text: 'put' }], ['PUT', '/', { _id: null, slug: 'jot-3' }], ['PUT', '/', { slug: 'none' }],
+    ['PUT', '/', [{ _id: madeId('a', 3), slug: 'p3' }, { _id: madeId('a', 4), slug: 'p4', parentId: madeId('a', 3) }]],
+    ['DELETE', `/${madeId('a', 0)}`], ['DELETE', `/${madeId('a', 59)}`], ['DELETE', '/nope'], ['DELETE', `/?_id=${madeId('a', 58)}`], ['DELETE', '/?slug=jot-57'],
+  ],
+  'mongo.as#Label': [['DELETE', `/${madeId('b', 3)}`], ['POST', '/', { _id: madeId('c', 1), name: 'l', jots: [{ _id: madeId('a', 1) }] }]],
+  'mongo.as#JotLabel': [['POST', '/', { _id: madeId('c', 1), jotId: madeId('a', 1), labelId: madeId('b', 1) }], ['POST', '/', { jotId: madeId('a', 1), labelId: madeId('c', 1) }]],
+  'mongo.as#Gauge': [['POST', '/', { _id: 100, name: 'g' }], ['POST', '/', { name: 'g' }], ['POST', '/', { _id: 1, name: 'g' }], ['PATCH', '/', { _id: 1, value: { $mul: 2 } }], ['DELETE', '/2'], ['PUT', '/', { _id: 3, name: 'p' }]],
   'shop.as#Customer': [
     ['POST', '/', { email: 'USER3@example.com', name: 'x', level: 'gold', active: true, billing: { rate: 1 }, settings: { theme: 't', sizes: [] }, tags: [], balance: '1', points: '1' }],
     ['POST', '/?$onConflict=ignore', { email: 'USER3@example.com', name: 'x', level: 'gold', active: true, billing: { rate: 1 }, settings: { theme: 't', sizes: [] }, tags: [], balance: '1', points: '1' }],

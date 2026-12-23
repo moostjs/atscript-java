@@ -5,10 +5,12 @@
  *   SERVER_CMD="node <atscript-java>/as-test/serve.ts" DB_ADAPTER=postgres POSTGRES_URI=… \
  *     vitest run        (in as-test/packages/db-ops)
  *
- * or DB_ADAPTER=mysql with a MYSQL_URI, or DB_ADAPTER=sqlite, which needs no address.
+ * or DB_ADAPTER=mysql with a MYSQL_URI, or DB_ADAPTER=mongodb with a MONGODB_URI (a replica set), or
+ * DB_ADAPTER=sqlite, which needs no address.
  *
  * The tables are made here, in a database of the run: the tests drop it, and a file of SQLite
- * goes with the server. Needs `:as-test:bootJar`, with `-Pdatabase=sqlite` or `mysql` for those.
+ * and a database of MongoDB go with the server. Needs `:as-test:bootJar`, with `-Pdatabase=` for
+ * other databases than PostgreSQL.
  */
 import { spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
@@ -21,15 +23,16 @@ import { SchemaSync } from '@atscript/db/sync'
 import { Mysql2Driver } from '@atscript/db-mysql'
 import { PgDriver } from '@atscript/db-postgres'
 import { BetterSqlite3Driver } from '@atscript/db-sqlite'
+import { Mongo } from '../conformance/space.ts'
 import { openModels } from './models.ts'
 
-const { PORT, DB_ADAPTER, POSTGRES_URI, MYSQL_URI, E2E_RUN_ID, JAVA_HOME } = process.env
+const { PORT, DB_ADAPTER, POSTGRES_URI, MYSQL_URI, MONGODB_URI, E2E_RUN_ID, JAVA_HOME } = process.env
 
 interface Made {
-  driver: PgDriver | BetterSqlite3Driver | Mysql2Driver
+  driver: PgDriver | BetterSqlite3Driver | Mysql2Driver | Mongo
   /** Where the Java server finds it. */
   env: Record<string, string>
-  drop?: () => void
+  drop?: () => unknown
 }
 
 async function postgres(uri: string): Promise<Made> {
@@ -84,24 +87,44 @@ function sqlite(): Made {
   }
 }
 
+async function mongodb(uri: string): Promise<Made> {
+  const name = `astest_${E2E_RUN_ID}_${randomBytes(4).toString('hex')}`
+  const own = Object.assign(new URL(uri), { pathname: `/${name}` })
+  return {
+    driver: new Mongo(own.href),
+    env: { SPRING_MONGODB_URI: own.href },
+    drop: async () => {
+      const { client, db } = new Mongo(own.href)
+      await db.dropDatabase()
+      await client.close()
+    },
+  }
+}
+
 const made =
   DB_ADAPTER === 'sqlite' ? sqlite()
   : DB_ADAPTER === 'postgres' && POSTGRES_URI ? await postgres(POSTGRES_URI)
   : DB_ADAPTER === 'mysql' && MYSQL_URI ? await mysql(MYSQL_URI)
+  : DB_ADAPTER === 'mongodb' && MONGODB_URI ? await mongodb(MONGODB_URI)
   : undefined
 if (!made) {
-  console.error('Only DB_ADAPTER=sqlite, or postgres with a POSTGRES_URI, or mysql with a MYSQL_URI')
+  console.error('Only DB_ADAPTER=sqlite, or postgres, mysql or mongodb with a POSTGRES_URI, MYSQL_URI or MONGODB_URI')
   process.exit(2)
 }
 const { driver, env, drop } = made
 const { models, space } = await openModels(path.resolve('src'), driver)
 const tables = [...models.values()].flatMap(types => [...types.values()].filter(isDbEntityType))
 await new SchemaSync(space).run(tables as never, { force: true })
-await driver.close()
+await (driver instanceof Mongo ? driver.client : driver).close()
 
+// (the jar can connect to both kinds)
+const without =
+  driver instanceof Mongo
+    ? 'org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration'
+    : 'org.springframework.boot.mongodb.autoconfigure.MongoAutoConfiguration'
 const jar = path.join(import.meta.dirname, `build/libs/as-test-0.1.0-SNAPSHOT-${DB_ADAPTER}.jar`)
 const server = spawn(JAVA_HOME ? path.join(JAVA_HOME, 'bin/java') : 'java', ['-XX:TieredStopAtLevel=1', '-jar', jar], {
-  env: { ...process.env, SERVER_PORT: PORT, ...env },
+  env: { ...process.env, SERVER_PORT: PORT, ...env, SPRING_AUTOCONFIGURE_EXCLUDE: without },
   stdio: ['ignore', 'pipe', 'inherit'],
 })
 // (the tests start at the first word of the port: not before the server is ready)
@@ -113,8 +136,8 @@ server.stdout.on('data', (chunk: Buffer) => {
     writeSync(1, `Serves on port ${PORT}\n`)
   }
 })
-server.on('exit', code => {
-  drop?.()
+server.on('exit', async code => {
+  await drop?.()
   process.exit(code ?? 0)
 })
 for (const signal of ['SIGTERM', 'SIGINT'] as const) {

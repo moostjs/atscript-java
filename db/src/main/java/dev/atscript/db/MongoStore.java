@@ -158,6 +158,11 @@ final class MongoStore extends RowStore {
     return MongoValues.stored(column, value);
   }
 
+  @Override
+  boolean repeats() {
+    return true;
+  }
+
   // ── Inserts ───────────────────────────────────────────────────────────────
 
   @Override

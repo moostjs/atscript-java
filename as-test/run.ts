@@ -4,10 +4,12 @@
  *
  *   POSTGRES_URI=postgresql://… node as-test/run.ts [--root <as-test>] [--parts 5] [<file filter>…]
  *   MYSQL_URI=mysql://… node as-test/run.ts --database mysql …
+ *   MONGODB_URI=mongodb://127.0.0.1:… node as-test/run.ts --database mongodb …
  *   node as-test/run.ts --database sqlite …
  *
- * Needs `./gradlew :as-test:bootJar` (with `-Pdatabase=sqlite` or `mysql` for those), and a server with PostGIS and pgvector where databases may be
- * made: each part of the tests has its own. With filters, only the files whose names hold one run.
+ * Needs `./gradlew :as-test:bootJar` (with `-Pdatabase=` for another than PostgreSQL), and a server
+ * where databases may be made: PostgreSQL with PostGIS and pgvector, MongoDB as a replica set. Each
+ * part of the tests has its own. With filters, only the files whose names hold one run.
  */
 import { spawn } from 'node:child_process'
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
@@ -17,8 +19,8 @@ import { parseArgs } from 'node:util'
 
 import { EXPECTED, type Expected } from './expected.ts'
 
-/** Of other databases, or of one the Java server does not serve yet. */
-const OTHERS = /^8[56]-mongo/
+/** They need Atlas Search: other databases skip them, and on MongoDB they would wait for it. */
+const OTHERS = /^(85-mongo|86-mongo|180-search-snippets)/
 
 interface Report {
   testResults: {
@@ -38,14 +40,19 @@ const { values, positionals } = parseArgs({
     database: { type: 'string', default: 'postgres' },
   },
 })
-const address = { postgres: 'POSTGRES_URI', mysql: 'MYSQL_URI' }[values.database]
+const address = { postgres: 'POSTGRES_URI', mysql: 'MYSQL_URI', mongodb: 'MONGODB_URI' }[values.database]
 if (address && !process.env[address]) {
   console.error(`${address} is not set`)
   process.exit(2)
 }
+// (as-test drops databases of its own there, whose names others may use on a shared server)
+if (address === 'MONGODB_URI' && !['127.0.0.1', 'localhost'].includes(new URL(process.env[address]!).hostname)) {
+  console.error(`${address} is not of this computer`)
+  process.exit(2)
+}
 const home = path.resolve(values.root, 'packages/db-ops')
 const files = readdirSync(path.join(home, 'test/suites'))
-  .filter(name => name.endsWith('.test.ts') && !OTHERS.test(name))
+  .filter(name => name.endsWith('.test.ts') && !(values.database === 'mongodb' && OTHERS.test(name)))
   .filter(name => positionals.length === 0 || positionals.some(one => name.includes(one)))
   .sort((a, b) => parseInt(a) - parseInt(b) || a.localeCompare(b))
 const parts = Math.min(Number(values.parts), files.length)
@@ -75,7 +82,10 @@ function run(part: number): Promise<Report> {
     child.on('error', reject)
     child.on('exit', () => {
       try {
-        resolve(JSON.parse(readFileSync(file, 'utf8')))
+        const report: Report = JSON.parse(readFileSync(file, 'utf8'))
+        // (the server did not start, or did not take the first rows)
+        if (report.testResults.length === 0) throw new Error('none')
+        resolve(report)
       } catch {
         reject(new Error(`Part ${part + 1} did not run:\n${said.slice(-3000)}`))
       }

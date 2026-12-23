@@ -18,7 +18,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -89,14 +91,19 @@ class Probes {
           Map.entry("rf_tag_uses", RfTagUse.TYPE),
           Map.entry("dc_orders", DcOrder.TYPE));
 
+  /** Those only one kind of database has. */
+  static final Map<String, AtType<?>> MORE = new ConcurrentHashMap<>();
+
   private final Tables tables;
   private final Database database;
+
+  /** Null on MongoDB. */
   private final JdbcClient jdbc;
 
-  Probes(Database database, JdbcClient jdbc) {
+  Probes(Database database, ObjectProvider<JdbcClient> jdbc) {
     this.tables = new Tables(database);
     this.database = database;
-    this.jdbc = jdbc;
+    this.jdbc = jdbc.getIfAvailable();
   }
 
   @SuppressWarnings("unchecked")
@@ -105,7 +112,7 @@ class Probes {
   }
 
   private static AtType<?> named(Object name) {
-    AtType<?> type = TABLES.get(String.valueOf(name));
+    AtType<?> type = TABLES.getOrDefault(String.valueOf(name), MORE.get(String.valueOf(name)));
     if (type == null) {
       throw Request.refusal(400, "Unknown table \"" + name + "\"");
     }
@@ -240,6 +247,10 @@ class Probes {
     String name = Request.current().getRequestURI().contains("jx-raw") ? "jx_docs" : "vp_items";
     List<?> rows = (List<?>) parse(raw);
     for (Object row : rows) {
+      if (tables.documents()) {
+        tables.insertRaw(name, object(row));
+        continue;
+      }
       List<String> names = new ArrayList<>();
       List<Object> values = new ArrayList<>();
       object(row)
@@ -288,7 +299,9 @@ class Probes {
             RfBoard.TYPE, RfLabel.TYPE)) {
       tables.delete(table(type), Map.of());
     }
-    jdbc.sql("UPDATE rf_tickets SET \"parentKey\" = NULL").update();
+    if (jdbc != null) {
+      jdbc.sql("UPDATE rf_tickets SET \"parentKey\" = NULL").update();
+    }
     tables.delete(table(RfTicket.TYPE), Map.of());
     tables.delete(table(RfTeam.TYPE), Map.of());
     tables.insert(
@@ -369,6 +382,14 @@ class Probes {
 
   @GetMapping("/db/versioned-renamed-tasks/raw/{id}")
   Map<String, Object> stored(@PathVariable("id") long id) {
+    if (tables.documents()) {
+      return tables.raw("versioned_renamed_tasks", id);
+    }
     return jdbc.sql("SELECT * FROM versioned_renamed_tasks WHERE id = ?").param(id).query().singleRow();
+  }
+
+  @GetMapping("/db/rf-probes/index-ops/{table}")
+  Map<String, Object> indexUses(@PathVariable("table") String table) {
+    return tables.indexUses(table);
   }
 }

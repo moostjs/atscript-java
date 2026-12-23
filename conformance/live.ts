@@ -1,0 +1,50 @@
+/**
+ * Compares the Java side with the TypeScript server on MySQL or MongoDB: both are asked some of the
+ * requests of `db.ts` and `writes.ts`, of the same tables. Nothing of it is kept.
+ *
+ *   node conformance/live.ts mysql://root:<password>@127.0.0.1:3306/library [--every 20]
+ *   node conformance/live.ts mongodb://127.0.0.1:27017/library?replicaSet=rs0 [--every 20]
+ *
+ * For a server of its own: the databases `library` and (MySQL) `warehouse` there are dropped and made
+ * anew. The address must name `library`; that of MySQL may need `?allowPublicKeyRetrieval=true`, and
+ * MongoDB has to be a replica set.
+ */
+import { spawnSync } from 'node:child_process'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { parseArgs } from 'node:util'
+
+const { values, positionals } = parseArgs({ allowPositionals: true, options: { every: { type: 'string', default: '20' } } })
+const url = new URL(positionals[0]!)
+const mongo = url.protocol === 'mongodb:'
+let address = url.href
+if (!mongo) {
+  const jdbc = new URL(url)
+  jdbc.username = jdbc.password = ''
+  jdbc.searchParams.set('user', decodeURIComponent(url.username))
+  jdbc.searchParams.set('password', decodeURIComponent(url.password))
+  address = `jdbc:${jdbc.href}`
+}
+
+const here = import.meta.dirname
+const run = (cwd: string, command: string, ...args: string[]) =>
+  spawnSync(command, args, { cwd, stdio: 'inherit' }).status === 0
+const checks = {
+  'db.ts': ['TableReaderTest.answersAsTheT*', 'TotalsReaderTest.answersAsTheT*', 'TableMetaTest.answersAsTheT*'],
+  'writes.ts': ['TableWriterTest.answersAsTheT*'],
+}
+const compare = (out: string, tests: string[]) =>
+  run(path.join(here, '..'), './gradlew', ':atscript-db:test', `-Ptables.dir=${out}`, `-Pdatabase.url=${address}`, ...tests.flatMap(test => ['--tests', `*${test}`]))
+let right = true
+for (const [script, tests] of Object.entries(checks)) {
+  const out = mkdtempSync(path.join(tmpdir(), 'atscript-live-'))
+  right =
+    run(here, process.execPath, path.join(here, script), '--database', url.href, '--out', out, '--every', values.every) &&
+    compare(out, tests) &&
+    right
+  // (last: it changes a row the answers are about)
+  if (script === 'writes.ts') right = compare(out, [mongo ? 'MongoTest' : 'MysqlTest']) && right
+  rmSync(out, { recursive: true })
+}
+process.exit(right ? 0 : 1)

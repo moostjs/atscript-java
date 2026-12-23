@@ -406,6 +406,7 @@ final class FieldGate {
     if (place == Place.FILTER
         && isNullTest(value)
         && !leaves.isEmpty()
+        && leaves.stream().noneMatch(AtColumn::within)
         && visible.size() == leaves.size()
         && leaves.stream().allMatch(leaf -> filterProblem(leaf, true) == null)) {
       return;
@@ -600,7 +601,10 @@ final class FieldGate {
       return;
     }
     if (table.objects().containsKey(path)) {
-      if (place == Place.SELECT || place == Place.FILTER && isNullTest(value)) {
+      if (place == Place.SELECT
+          || place == Place.FILTER
+              && isNullTest(value)
+              && table.below(path).stream().noneMatch(AtColumn::within)) {
         return;
       }
       throw badPart(

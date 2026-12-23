@@ -20,9 +20,14 @@ final class MongoValues {
 
   // ── Into the database ─────────────────────────────────────────────────────
 
+  /** A value a client gave to compare a field with. */
+  static Object compared(AtColumn column, Object value) {
+    return stored(column, column.loose() ? value : column.kinds().convert(value));
+  }
+
   /** A value to compare a field with, or to store in it. */
   static Object stored(AtColumn column, Object value) {
-    if (value == null || column.encrypted() || column.within()) {
+    if (value == null || column.encrypted() || column.loose()) {
       return plain(value);
     }
     if (column.design().equals("decimal") && value instanceof String text) {
@@ -35,7 +40,8 @@ final class MongoValues {
     return column.type() != null && column.path().indexOf('.') < 0 && objectId(column.type()) ? id(value) : plain(value);
   }
 
-  private static boolean objectId(AtNode type) {
+  /** Whether it is a key MongoDB makes, or a list of those. */
+  static boolean objectId(AtNode type) {
     return type.type().tags().contains("objectId") && type.type().tags().contains("mongo")
         || type.type().of() != null && objectId(type.type().of());
   }

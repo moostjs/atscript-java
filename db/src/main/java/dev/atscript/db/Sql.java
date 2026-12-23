@@ -31,7 +31,8 @@ public record Sql(String text, List<Object> params) implements Condition {
 
   @Override
   public Condition and(Condition other) {
-    return other == ALWAYS ? this : and((Sql) other);
+    // (that of all rows meets those of every database)
+    return this == ALWAYS ? other : other == ALWAYS ? this : and((Sql) other);
   }
 
   /** The statement with more text after it. */

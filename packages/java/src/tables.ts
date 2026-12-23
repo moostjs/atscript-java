@@ -283,7 +283,8 @@ function layoutOf(
     }
     const column: TColumnLayout = {
       path: fd.path,
-      column: fd.physicalName,
+      // (there a derived field is another name of its source)
+      column: documents && fd.derived ? table._meta.documentPath(fd.path) : fd.physicalName,
       design: fd.designType,
       // (MongoDB has no columns)
       sql: table.dbAdapter.typeMapper?.(fd) ?? '',
@@ -413,6 +414,8 @@ function searchIndexes(table: any, db: any): TSearchIndexLayout[] {
   return adapter
     .getSearchIndexes()
     .filter((info: any) => info.type !== 'vector')
+    // (those of `@db.mongo.search.*` need Atlas Search, which Java does not ask yet)
+    .filter((info: any) => dialect !== 'mongodb' || known.has(info.name))
     .map((info: any) => {
       const index = known.get(named ? info.name : info.aliases[0])
       const fields = index.fields.map((field: any, i: number) => ({ ...field, path: info.fields[i] }))

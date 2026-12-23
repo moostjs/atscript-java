@@ -21,7 +21,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 
-/** What the answers compared by {@code conformance/mysql.ts}, which runs this, do not show. */
+/** What the answers compared by {@code conformance/live.ts}, which runs this, do not show. */
 @EnabledIfSystemProperty(named = "database.url", matches = "jdbc:mysql:.*")
 class MysqlTest {
   private static HikariDataSource source;
