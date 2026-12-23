@@ -258,7 +258,7 @@ final class SqliteDialect extends Dialect {
   }
 
   @Override
-  boolean points() {
+  boolean places() {
     return false;
   }
 

@@ -1,4 +1,4 @@
-/** The models of a directory as the TypeScript server has them: tables of a PostgreSQL adapter, or of SQLite. */
+/** The models of a directory as the TypeScript server has them: tables of an adapter for PostgreSQL, SQLite or MySQL. */
 import { mkdirSync, rmSync } from 'node:fs'
 import path from 'node:path'
 
@@ -7,6 +7,7 @@ import * as db from '@atscript/db'
 import dbPlugin from '@atscript/db/plugin'
 import * as rel from '@atscript/db/rel'
 import { MongoPlugin } from '@atscript/db-mongo/plugin'
+import { MysqlAdapter, Mysql2Driver } from '@atscript/db-mysql'
 import { PgDriver, PostgresAdapter } from '@atscript/db-postgres'
 import { PostgresPlugin } from '@atscript/db-postgres/plugin'
 import { BetterSqlite3Driver, SqliteAdapter } from '@atscript/db-sqlite'
@@ -29,8 +30,11 @@ export interface TOpened {
   refused: string[]
 }
 
+export type TDriver = PgDriver | BetterSqlite3Driver | Mysql2Driver
+
 /** The driver for a database; that of a `sqlite:<file>` is created anew. */
-export function driverOf(url: string): PgDriver | BetterSqlite3Driver {
+export function driverOf(url: string): TDriver {
+  if (url.startsWith('mysql:')) return new Mysql2Driver(url)
   if (!url.startsWith('sqlite:')) return new PgDriver(url)
   const file = url.slice('sqlite:'.length)
   mkdirSync(path.dirname(file), { recursive: true })
@@ -45,10 +49,16 @@ export function sameEachTime(): void {
   Object.defineProperty(crypto, 'randomUUID', { value: () => `cccccccc-0000-4000-8000-${String(made++).padStart(12, '0')}`, configurable: true })
 }
 
+/** (a recorder counts as PostgreSQL) */
+function adapterOf(driver: unknown): unknown {
+  if (driver instanceof BetterSqlite3Driver) return new SqliteAdapter(driver)
+  return driver instanceof Mysql2Driver ? new MysqlAdapter(driver) : new PostgresAdapter(driver as never)
+}
+
 /** `driver`: one of `driverOf`, or one that records the statements sent to PostgreSQL. */
 export async function openTables(rootDir: string, driver: unknown, exclude?: string[], plugins: TAtscriptPlugin[] = []): Promise<TOpened> {
   const models = await loadModels({ rootDir, exclude, plugins: [dbPlugin(), MongoPlugin(), PostgresPlugin(), ...plugins] })
-  const space = new db.DbSpace(() => (driver instanceof BetterSqlite3Driver ? new SqliteAdapter(driver) : new PostgresAdapter(driver as never)), {
+  const space = new db.DbSpace(() => adapterOf(driver) as never, {
     encryption: { defaultKeyId: 'k', keys: { k: KEY } },
   } as never) as any
   space._encryption.encrypt = async (value: unknown) => sealed(value)

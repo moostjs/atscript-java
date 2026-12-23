@@ -5,9 +5,11 @@ import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.regex.Pattern;
@@ -24,12 +26,17 @@ final class InsertIgnoring {
   private static final String IGNORE = " ON CONFLICT DO NOTHING";
   private static final Pattern FRACTION = Pattern.compile("-?\\d+\\.\\d+");
 
+  /** The keys to look for in one statement. */
+  private static final int MAX_KEYS = 1000;
+
+  private final AtTable table;
   private final Database database;
   private final RowSql sql;
   private final List<List<AtColumn>> keys = new ArrayList<>();
   private final List<AtColumn> returned;
 
   InsertIgnoring(AtTable table, Database database, RowSql sql) {
+    this.table = table;
     this.database = database;
     this.sql = sql;
     if (!sql.keys().isEmpty()) {
@@ -85,7 +92,12 @@ final class InsertIgnoring {
     for (RowSql.Insert insert : sql.inserts(cells)) {
       List<Object[]> batch = cells.subList(insert.first(), insert.first() + insert.rows());
       List<Object> ids =
-          sql.writing(sql.written(batch.get(0)), () -> insert(insert.sql(), batch));
+          sql.writing(
+              sql.written(batch.get(0)),
+              () ->
+                  table.dialect().returnsRows()
+                      ? insert(insert.sql(), batch)
+                      : tried(insert, batch, true));
       for (int i = 0; i < ids.size(); i++) {
         out.set(sent.get(insert.first() + i), ids.get(i));
       }
@@ -118,6 +130,85 @@ final class InsertIgnoring {
       ids.addAll(insert(sql.inserts(row).get(0).sql(), row));
     }
     return ids;
+  }
+
+  // ── Without a word for it ─────────────────────────────────────────────────
+
+  /**
+   * A plain insert, which most often finds every key free. If not, the rows whose keys are there are
+   * looked up and the others inserted; if that fails as well, by halves: the database may take two
+   * keys for one that are not written the same.
+   */
+  private List<Object> tried(RowSql.Insert insert, List<Object[]> rows, boolean first) {
+    try {
+      List<Object> out = new ArrayList<>();
+      for (Object[] made : sql.insert(insert, rows)) {
+        out.add(sql.id(rows.get(out.size()), made));
+      }
+      return out;
+    } catch (ConstraintViolation e) {
+      if (e.kind() != ConstraintViolation.Kind.UNIQUE) {
+        throw e;
+      }
+      if (rows.size() == 1) {
+        return Collections.singletonList(CONFLICT);
+      }
+    }
+    if (!first) {
+      int half = rows.size() / 2;
+      List<Object> out = new ArrayList<>(again(rows.subList(0, half)));
+      out.addAll(again(rows.subList(half, rows.size())));
+      return out;
+    }
+    Set<Integer> there = there(rows);
+    List<Object[]> others = new ArrayList<>();
+    for (int i = 0; i < rows.size(); i++) {
+      if (!there.contains(i)) {
+        others.add(rows.get(i));
+      }
+    }
+    List<Object> stored = again(others);
+    List<Object> out = new ArrayList<>();
+    int next = 0;
+    for (int i = 0; i < rows.size(); i++) {
+      out.add(there.contains(i) ? CONFLICT : stored.get(next++));
+    }
+    return out;
+  }
+
+  private List<Object> again(List<Object[]> rows) {
+    List<Object> out = new ArrayList<>();
+    if (!rows.isEmpty()) {
+      for (RowSql.Insert insert : sql.inserts(rows)) {
+        out.addAll(
+            tried(insert, rows.subList(insert.first(), insert.first() + insert.rows()), false));
+      }
+    }
+    return out;
+  }
+
+  /** The places of the rows that have a key which is there already. */
+  private Set<Integer> there(List<Object[]> rows) {
+    Set<Integer> out = new HashSet<>();
+    for (List<AtColumn> key : keys) {
+      Map<String, List<Integer>> wanted = new LinkedHashMap<>();
+      List<List<Object>> values = new ArrayList<>();
+      for (int i = 0; i < rows.size(); i++) {
+        Object[] row = rows.get(i);
+        String text = given(row, key);
+        if (text != null && !out.contains(i)) {
+          wanted.computeIfAbsent(text, one -> new ArrayList<>()).add(i);
+          values.add(key.stream().map(column -> sql.given(row, column)).toList());
+        }
+      }
+      for (int from = 0; from < values.size(); from += MAX_KEYS) {
+        Sql found = sql.stored(key, values.subList(from, Math.min(values.size(), from + MAX_KEYS)));
+        for (Object[] cells : database.select(found, key)) {
+          out.addAll(wanted.getOrDefault(text(key, c -> cells[key.indexOf(c)]), List.of()));
+        }
+      }
+    }
+    return out;
   }
 
   private Object id(Object[] row, Object[] made) {

@@ -24,6 +24,16 @@ public interface Database {
   long update(Sql sql);
 
   /**
+   * Inserts rows and gives the numbers the database made for their keys, in the order of the rows.
+   * Asked only of databases whose writes give no columns back.
+   *
+   * @throws ConstraintViolation when it breaks a key
+   */
+  default List<Object> insert(Sql sql) {
+    throw new UnsupportedOperationException("A write gives its columns back here");
+  }
+
+  /**
    * Runs {@code work} in one transaction, taken back when it throws. Inside another one it is part of
    * that one.
    */

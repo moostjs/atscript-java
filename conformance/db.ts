@@ -205,6 +205,19 @@ for (const [name, layout] of Object.entries(graph.tables)) {
 }
 let nth = 0
 const some = () => nth++ % Number(args.every) === 0
+/** What a request to a real database is answered with, in the order of the requests: several are sent at once. */
+async function answersOf(mount: string, requests: string[]): Promise<Array<{ response: Response; text: string }>> {
+  const out: Array<{ response: Response; text: string }> = []
+  let next = 0
+  const send = async () => {
+    for (let i = next++; i < requests.length; i = next++) {
+      const response = (await http.request(`/${mount}/${requests[i]}`))!
+      out[i] = { response, text: await response.text() }
+    }
+  }
+  await Promise.all(Array.from({ length: args.database ? 8 : 0 }, send))
+  return out
+}
 const reads: Record<string, unknown> = {}
 const bodies = new Map<string, number>()
 let requests = 0
@@ -222,14 +235,16 @@ for (const [name, mount] of paths) {
     ...relationRequests(layout, graph.tables, Number(args.wide)),
     ...(args.database ? liveRequests[name] ?? [] : []),
   ]
-  for (const request of all.filter(some)) {
+  const asking = all.filter(some)
+  const answered = await answersOf(mount, asking)
+  for (const [i, request] of asking.entries()) {
     statements = []
     counted = undefined
     counting = request.includes('$count')
     // (every third request finds nothing)
     rows = !args.database && request.length % 3 === 0 && request.startsWith('one') ? [] : own
-    const response = await http.request(`/${mount}/${request}`)
-    const text = await response!.text()
+    const response = answered[i]?.response ?? (await http.request(`/${mount}/${request}`))
+    const text = answered[i]?.text ?? (await response!.text())
     const type = response!.headers.get('content-type')
     answers.push([request, rows.length, response!.status, type, at(bodies, text), statements.map(s => [s.sql, s.params])])
     requests++
@@ -242,11 +257,13 @@ for (const [name, mount] of paths) {
   const layout = graph.tables[name]!
   rows = args.database ? [] : rowsOf(layout, vectorsOf(name))
   const answers: unknown[] = []
-  for (const request of aggregateRequests(name, layout, Number(args.many), Number(args.wide)).filter(some)) {
+  const asking = aggregateRequests(name, layout, Number(args.many), Number(args.wide)).filter(some)
+  const answered = await answersOf(mount, asking)
+  for (const [i, request] of asking.entries()) {
     statements = []
     totals = []
-    const response = await http.request(`/${mount}/${request}`)
-    const text = await response!.text()
+    const response = answered[i]?.response ?? (await http.request(`/${mount}/${request}`))
+    const text = answered[i]?.text ?? (await response!.text())
     answers.push([request, response!.status, at(groupedBodies, text), statements.map(s => [s.sql, s.params]), totals])
     requests++
   }

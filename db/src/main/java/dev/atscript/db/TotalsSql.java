@@ -60,7 +60,9 @@ final class TotalsSql {
     }
     for (Computed one : level.overExpressions) {
       String of = expression(one.expr(), name -> Sql.quote(level.source(name).column().name()));
-      made.put(one.alias(), filtered(one, one.fn().toUpperCase(java.util.Locale.ROOT) + "(" + of + ")"));
+      made.put(
+          one.alias(),
+          filtered(one, one.fn().toUpperCase(java.util.Locale.ROOT) + "(" + gated(one, of) + ")"));
     }
     for (int i = 0; i < level.picks.size(); i++) {
       made.put(level.picks.get(i).alias(), dialect.any(pick(i), level.computed.get(level.picks.get(i).alias()).held()));
@@ -224,7 +226,11 @@ final class TotalsSql {
             name ->
                 new Operand(
                     level.result(name).column(),
-                    made.containsKey(name) ? made.get(name) : group(name)));
+                    made.containsKey(name)
+                        ? made.get(name)
+                        : level.buckets.containsKey(name) && dialect.namesBuckets()
+                            ? Sql.quote(name)
+                            : group(name)));
     return out.text().equals(Sql.ALWAYS.text())
         ? Sql.NOTHING
         : new Sql(" HAVING " + out.text(), out.params());
@@ -255,8 +261,7 @@ final class TotalsSql {
       boolean descending = key.descending() != reverse;
       boolean first = key.nulls() == null ? !descending : key.nulls().equals("first") != reverse;
       out.add(
-          Sql.quote(key.column()) + (descending ? " DESC" : " ASC")
-              + dialect.nulls(descending, first));
+          dialect.order(Sql.quote(key.column()), descending, first));
     }
     return String.join(", ", out);
   }
@@ -265,13 +270,25 @@ final class TotalsSql {
 
   private String filtered(Computed one, String call) {
     String flag = flags.get(one.alias());
-    return flag == null ? call : call + " FILTER (WHERE " + flag + ")";
+    return flag == null || !dialect.filters() ? call : call + " FILTER (WHERE " + flag + ")";
+  }
+
+  /** What a function is of, where it can have no condition: nothing for the rows left out. */
+  private String gated(Computed one, String of) {
+    String flag = flags.get(one.alias());
+    return flag == null || dialect.filters() ? of : "CASE WHEN " + flag + " THEN " + of + " END";
+  }
+
+  private String every(Computed one) {
+    String gated = gated(one, "1");
+    return gated.equals("1") ? "*" : gated;
   }
 
   private String call(Computed one) {
-    List<String> of = one.of().stream().map(column -> Sql.quote(column.name())).toList();
+    List<String> of =
+        one.of().stream().map(column -> gated(one, Sql.quote(column.name()))).toList();
     return switch (one.fn()) {
-      case "count" -> "COUNT(" + (of.isEmpty() ? "*" : of.get(0)) + ")";
+      case "count" -> "COUNT(" + (of.isEmpty() ? every(one) : of.get(0)) + ")";
       case "countDistinct" ->
           of.size() == 1
               ? "COUNT(DISTINCT " + of.get(0) + ")"

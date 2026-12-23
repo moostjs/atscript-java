@@ -4,6 +4,7 @@ import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Supplier;
@@ -83,6 +84,23 @@ public final class JdbcDatabase implements Database {
   }
 
   @Override
+  public List<Object> insert(Sql sql) {
+    return prepared(
+        sql,
+        true,
+        statement -> {
+          statement.executeLargeUpdate();
+          List<Object> out = new ArrayList<>();
+          try (ResultSet made = statement.getGeneratedKeys()) {
+            while (made.next()) {
+              out.add(made.getLong(1));
+            }
+          }
+          return out;
+        });
+  }
+
+  @Override
   public String columnType(AtTable table, AtColumn column) {
     String from = (table.schema() == null ? "" : Sql.quote(table.schema()) + ".");
     Sql none =
@@ -129,7 +147,9 @@ public final class JdbcDatabase implements Database {
 
   private void ready(Connection connection) throws SQLException {
     if (dialect == null) {
-      dialect = Dialect.ofProduct(connection.getMetaData().getDatabaseProductName());
+      Dialect found = Dialect.ofProduct(connection.getMetaData().getDatabaseProductName());
+      found.first(connection);
+      dialect = found;
     }
     dialect.ready(connection, transactions == null);
   }
@@ -153,22 +173,31 @@ public final class JdbcDatabase implements Database {
   }
 
   private <R> R prepared(Sql sql, Run<R> run) {
+    return prepared(sql, false, run);
+  }
+
+  private <R> R prepared(Sql sql, boolean keys, Run<R> run) {
     Connection own = open.get();
     try {
       if (own != null) {
-        return prepared(own, sql, run);
+        return prepared(own, sql, keys, run);
       }
       try (Connection connection = source.getConnection()) {
         ready(connection);
-        return prepared(connection, sql, run);
+        return prepared(connection, sql, keys, run);
       }
     } catch (SQLException e) {
       throw refused(sql, e);
     }
   }
 
-  private <R> R prepared(Connection connection, Sql sql, Run<R> run) throws SQLException {
-    try (PreparedStatement statement = connection.prepareStatement(sql.text())) {
+  private <R> R prepared(Connection connection, Sql sql, boolean keys, Run<R> run)
+      throws SQLException {
+    String text = dialect.text(sql.text());
+    try (PreparedStatement statement =
+        keys
+            ? connection.prepareStatement(text, Statement.RETURN_GENERATED_KEYS)
+            : connection.prepareStatement(text)) {
       int at = 1;
       for (Object param : sql.params()) {
         dialect.bind(statement, at++, param);

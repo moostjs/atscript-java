@@ -88,14 +88,25 @@ abstract class SearchIndex {
   /** What the term finds; {@code ranked}: whether how well it is met tells which rows are best. */
   abstract Match match(String term, boolean ranked);
 
+  /** Whether the database marks what is found in a text; the next three are for that. */
+  boolean excerpts() {
+    return false;
+  }
+
   /** What a page of rows has to give besides {@code columns} for {@link #excerpts}. */
-  abstract String withSource(List<AtColumn> columns, AtColumn column);
+  String withSource(List<AtColumn> columns, AtColumn column) {
+    throw new UnsupportedOperationException();
+  }
 
   /** {@code columns} of a page, with the marked text of a field in each row. */
-  abstract Sql excerpts(List<AtColumn> columns, Sql page, Excerpt excerpt);
+  Sql excerpts(List<AtColumn> columns, Sql page, Excerpt excerpt) {
+    throw new UnsupportedOperationException();
+  }
 
   /** The excerpt clients get for a marked text. */
-  abstract List<Map<String, Object>> told(Object marked, int size);
+  List<Map<String, Object>> told(Object marked, int size) {
+    throw new UnsupportedOperationException();
+  }
 
   /** The conditions that a number is the one of the term. */
   final List<Sql> numbers(String term) {

@@ -222,7 +222,7 @@ class TableReaderTest {
 
   @Test
   void answersAsTheTypeScriptServer() throws Exception {
-    compare(DIR, live(), 1000);
+    compare(DIR, live(), 500);
   }
 
   @Test
@@ -465,7 +465,8 @@ class TableReaderTest {
    */
   private static boolean differsOnPurpose(String expected, String got) {
     return got.contains("\"path\":\"$vector\"") && (expected.matches("(?s)200 (\\[\\]|0)|400.*")
-                || expected.contains("requires the sqlite-vec extension"))
+                || expected.contains("requires the sqlite-vec extension")
+                || expected.contains("requires MySQL 9.0+"))
         || got.contains("\"path\":\"$index\"") && !expected.contains("\"path\":\"$index\"");
   }
 

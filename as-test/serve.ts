@@ -5,10 +5,10 @@
  *   SERVER_CMD="node <atscript-java>/as-test/serve.ts" DB_ADAPTER=postgres POSTGRES_URI=… \
  *     vitest run        (in as-test/packages/db-ops)
  *
- * or DB_ADAPTER=sqlite, which needs no address.
+ * or DB_ADAPTER=mysql with a MYSQL_URI, or DB_ADAPTER=sqlite, which needs no address.
  *
  * The tables are made here, in a database of the run: the tests drop it, and a file of SQLite
- * goes with the server. Needs `:as-test:bootJar`, with `-Pdatabase=sqlite` for that one.
+ * goes with the server. Needs `:as-test:bootJar`, with `-Pdatabase=sqlite` or `mysql` for those.
  */
 import { spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
@@ -18,14 +18,15 @@ import path from 'node:path'
 
 import { isDbEntityType } from '@atscript/db'
 import { SchemaSync } from '@atscript/db/sync'
+import { Mysql2Driver } from '@atscript/db-mysql'
 import { PgDriver } from '@atscript/db-postgres'
 import { BetterSqlite3Driver } from '@atscript/db-sqlite'
 import { openModels } from './models.ts'
 
-const { PORT, DB_ADAPTER, POSTGRES_URI, E2E_RUN_ID, JAVA_HOME } = process.env
+const { PORT, DB_ADAPTER, POSTGRES_URI, MYSQL_URI, E2E_RUN_ID, JAVA_HOME } = process.env
 
 interface Made {
-  driver: PgDriver | BetterSqlite3Driver
+  driver: PgDriver | BetterSqlite3Driver | Mysql2Driver
   /** Where the Java server finds it. */
   env: Record<string, string>
   drop?: () => void
@@ -53,6 +54,23 @@ async function postgres(uri: string): Promise<Made> {
   }
 }
 
+async function mysql(uri: string): Promise<Made> {
+  const name = `astest_${E2E_RUN_ID}_${randomBytes(4).toString('hex')}`
+  const url = new URL(uri)
+  const admin = new Mysql2Driver(uri)
+  await admin.exec(`CREATE DATABASE \`${name}\``)
+  await admin.close()
+  const own = Object.assign(new URL(url), { pathname: `/${name}` })
+  return {
+    driver: new Mysql2Driver(own.href),
+    env: {
+      SPRING_DATASOURCE_URL: `jdbc:mysql://${url.host}/${name}${url.search}`,
+      SPRING_DATASOURCE_USERNAME: decodeURIComponent(url.username),
+      SPRING_DATASOURCE_PASSWORD: decodeURIComponent(url.password),
+    },
+  }
+}
+
 function sqlite(): Made {
   const home = mkdtempSync(path.join(tmpdir(), 'as-test-db-'))
   const file = path.join(home, 'test.db')
@@ -66,11 +84,16 @@ function sqlite(): Made {
   }
 }
 
-if (DB_ADAPTER !== 'sqlite' && (DB_ADAPTER !== 'postgres' || !POSTGRES_URI)) {
-  console.error('Only DB_ADAPTER=sqlite, or DB_ADAPTER=postgres with a POSTGRES_URI')
+const made =
+  DB_ADAPTER === 'sqlite' ? sqlite()
+  : DB_ADAPTER === 'postgres' && POSTGRES_URI ? await postgres(POSTGRES_URI)
+  : DB_ADAPTER === 'mysql' && MYSQL_URI ? await mysql(MYSQL_URI)
+  : undefined
+if (!made) {
+  console.error('Only DB_ADAPTER=sqlite, or postgres with a POSTGRES_URI, or mysql with a MYSQL_URI')
   process.exit(2)
 }
-const { driver, env, drop } = DB_ADAPTER === 'sqlite' ? sqlite() : await postgres(POSTGRES_URI!)
+const { driver, env, drop } = made
 const { models, space } = await openModels(path.resolve('src'), driver)
 const tables = [...models.values()].flatMap(types => [...types.values()].filter(isDbEntityType))
 await new SchemaSync(space).run(tables as never, { force: true })

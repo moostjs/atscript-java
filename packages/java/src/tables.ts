@@ -144,7 +144,7 @@ export interface TSearchIndexLayout {
 export interface TTableLayout {
   node: number
   /** The database the table is in; PostgreSQL where nothing is said. */
-  dialect?: 'sqlite'
+  dialect?: 'sqlite' | 'mysql'
   name: string
   schema?: string
   view?: 1
@@ -211,7 +211,7 @@ export async function configRuntime(
   const { adapter, options } = config.db as { adapter: string; options?: object }
   const { createAdapter } = await load(adapter)
   // (nothing is asked of the database: one that needs an address gets any)
-  const address = adapter.endsWith('/db-sqlite') ? ':memory:' : 'postgresql://localhost/none'
+  const address = adapter.endsWith('/db-sqlite') ? ':memory:' : `${adapter.endsWith('/db-mysql') ? 'mysql' : 'postgresql'}://localhost/none`
   return { db, rel, space: createAdapter(address, options) }
 }
 
@@ -340,7 +340,7 @@ function layoutOf(
     ...(dialect ? { dialect } : {}),
     name: table.tableName,
     // (SQLite has none: the TypeScript adapter leaves it out)
-    ...(table.schema && !dialect ? { schema: table.schema } : {}),
+    ...(table.schema && dialect !== 'sqlite' ? { schema: table.schema } : {}),
     ...(table.isView ? { view: 1 as const } : {}),
     primaryKey: [...table.primaryKeys],
     preferredId: [...table.preferredId],
@@ -370,6 +370,7 @@ function dialectOf(table: any): TTableLayout['dialect'] {
   for (let at = Object.getPrototypeOf(table.dbAdapter); at; at = Object.getPrototypeOf(at)) {
     if (at.constructor.name === 'PostgresAdapter') return undefined
     if (at.constructor.name === 'SqliteAdapter') return 'sqlite'
+    if (at.constructor.name === 'MysqlAdapter') return 'mysql'
   }
   throw new Error(`"${table.tableName}" is in a database Java cannot read: ${table.dbAdapter.constructor.name}`)
 }
@@ -390,7 +391,7 @@ function searchIndexes(table: any, db: any): TSearchIndexLayout[] {
         name: info.name,
         ...(sqlite ? {} : { key: index.key }),
         description: info.description,
-        ...(sqlite ? tokenizer(adapter, index) : { config: adapter._textSearchConfig(index) }),
+        ...(sqlite ? tokenizer(adapter, index) : dialectOf(table) === 'mysql' ? {} : { config: adapter._textSearchConfig(index) }),
         ...(index.match ? { match: index.match } : {}),
         ...(info.isDefault ? { default: 1 } : {}),
         text: text.map((f: any) => ({ path: f.path, ...(f.weight === undefined ? {} : { weight: f.weight }) })),

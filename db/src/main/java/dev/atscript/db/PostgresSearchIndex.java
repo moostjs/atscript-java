@@ -80,6 +80,11 @@ final class PostgresSearchIndex extends SearchIndex {
   }
 
   @Override
+  boolean excerpts() {
+    return true;
+  }
+
+  @Override
   String withSource(List<AtColumn> columns, AtColumn column) {
     return RowSql.names(RowSource.with(columns, List.of(column)));
   }

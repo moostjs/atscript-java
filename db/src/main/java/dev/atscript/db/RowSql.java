@@ -12,6 +12,7 @@ import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import java.util.stream.IntStream;
 
 /** The write statements of a table. Columns go in the order of the model: few texts, planned once. */
 final class RowSql {
@@ -27,8 +28,11 @@ final class RowSql {
   private final String name;
   private final String returning;
 
-  /** Whether each point column is of the type of PostGIS; asked once. */
-  private final Map<AtColumn, Boolean> points = new ConcurrentHashMap<>();
+  /** Which of the keys the database makes, when it only tells the numbers it made; else -1. */
+  private final int numbered;
+
+  /** The type each point column really has; asked once. */
+  private final Map<AtColumn, String> places = new ConcurrentHashMap<>();
 
   RowSql(AtTable table, Database database) {
     this.table = table;
@@ -37,15 +41,29 @@ final class RowSql {
     this.keys = table.primaryKey().stream().map(table.columns()::get).toList();
     this.name =
         (table.schema() == null ? "" : Sql.quote(table.schema()) + ".") + Sql.quote(table.name());
-    this.returning = keys.isEmpty() ? "" : " RETURNING " + names(keys);
+    this.numbered =
+        table.dialect().returnsRows()
+            ? -1
+            : IntStream.range(0, keys.size())
+                .filter(i -> "increment".equals(keys.get(i).defaultKind()))
+                .findFirst()
+                .orElse(-1);
+    this.returning =
+        keys.isEmpty() || !table.dialect().returnsRows() ? "" : " RETURNING " + names(keys);
   }
 
   List<AtColumn> keys() {
     return keys;
   }
 
-  String returningKeys() {
-    return returning;
+  /** Whether the database makes the number that is, or is in, the key of the row. */
+  private boolean numbered(Object[] cells) {
+    return numbered >= 0 && (given(cells, keys.get(numbered)) == null || zero(cells));
+  }
+
+  /** (the database makes a number for a zero as well, unless it is told not to) */
+  private boolean zero(Object[] cells) {
+    return String.valueOf(given(cells, keys.get(numbered))).matches("-?0+(\\.0*)?");
   }
 
   /** The value a row gives a column, or null; the database computes derived ones. */
@@ -62,7 +80,7 @@ final class RowSql {
     Map<String, Object> out = new LinkedHashMap<>();
     for (int i = 0; i < keys.size(); i++) {
       AtColumn key = keys.get(i);
-      Object value = given(cells, key);
+      Object value = i == numbered && made[i] != null ? null : given(cells, key);
       // (as clients have it, whatever the database was given)
       value = RowPlan.value(key, value == null ? made[i] : value);
       if (value == null || keys.size() == 1) {
@@ -126,12 +144,11 @@ final class RowSql {
     if (column.encrypted()) {
       return database.cipher().seal(value);
     }
-    if (column.point()
-        && value instanceof List<?> point
-        && point.size() == 2
-        && nativePoint(column)) {
-      return "SRID=4326;POINT(" + JsValues.string(point.get(0)) + " "
-          + JsValues.string(point.get(1)) + ")";
+    if (column.point() && value instanceof List<?> point && point.size() == 2) {
+      Object place = place(column, point);
+      if (place != null) {
+        return place;
+      }
     }
     if (column.storage() == AtColumn.Storage.JSON
         || value instanceof Map
@@ -148,10 +165,16 @@ final class RowSql {
     };
   }
 
-  private boolean nativePoint(AtColumn column) {
-    return table.dialect().points()
-        && points.computeIfAbsent(
-            column, c -> database.columnType(table, c).endsWith("geography"));
+  private Object place(AtColumn column, List<?> point) {
+    if (!table.dialect().places()) {
+      return null;
+    }
+    return table
+        .dialect()
+        .place(
+            places.computeIfAbsent(column, c -> database.columnType(table, c)),
+            Numbers.ofJs(point.get(0)),
+            Numbers.ofJs(point.get(1)));
   }
 
   // ── Statements ────────────────────────────────────────────────────────────
@@ -174,9 +197,35 @@ final class RowSql {
     }
     int size = Math.max(1, MAX_PARAMS / Math.max(1, used.size()));
     List<Insert> out = new ArrayList<>();
-    for (int from = 0; from < rows.size(); from += size) {
-      int to = Math.min(rows.size(), from + size);
-      out.add(insert(rows.subList(from, to), used, from));
+    int from = 0;
+    for (int to = 1; to <= rows.size(); to++) {
+      // (the numbers made for the rows of a statement are only told when it is all of its rows)
+      if (to == rows.size()
+          || to - from == size
+          || numbered >= 0 && numbered(rows.get(to)) != numbered(rows.get(from))) {
+        out.add(insert(rows.subList(from, to), used, from));
+        from = to;
+      }
+    }
+    return out;
+  }
+
+  /** Runs an insert of the rows and gives what the database made of their keys. */
+  List<Object[]> insert(Insert insert, List<Object[]> rows) {
+    if (!returning.isEmpty()) {
+      return database.select(insert.sql().then(returning), keys);
+    }
+    List<Object[]> out = new ArrayList<>(rows.size());
+    if (numbered < 0 || !numbered(rows.get(0))) {
+      database.update(insert.sql());
+      rows.forEach(row -> out.add(new Object[keys.size()]));
+      return out;
+    }
+    List<Object> made = database.insert(insert.sql());
+    for (int i = 0; i < rows.size(); i++) {
+      Object[] key = new Object[keys.size()];
+      key[numbered] = i < made.size() ? made.get(i) : null;
+      out.add(key);
     }
     return out;
   }
@@ -187,7 +236,7 @@ final class RowSql {
   private Insert insert(List<Object[]> rows, List<Integer> used, int first) {
     if (used.isEmpty()) {
       // (rows without a column: DEFAULT VALUES makes only one)
-      String none = " SELECT FROM generate_series(1, " + rows.size() + ")";
+      String none = table.dialect().noColumns(rows.size());
       return new Insert(new Sql("INSERT INTO " + name + none, List.of()), first, rows.size());
     }
     StringBuilder text =
@@ -223,7 +272,7 @@ final class RowSql {
     }
     String text =
         given.isEmpty()
-            ? "INSERT INTO " + name + " (" + table.dialect().rowId() + ") VALUES (NULL)"
+            ? "INSERT INTO " + name + table.dialect().noColumns(1)
             : "INSERT INTO " + name + " (" + names(given) + ") VALUES ("
                 + String.join(", ", Collections.nCopies(params.size(), "?")) + ")";
     return new Insert(new Sql(text, params), at, 1);
@@ -301,7 +350,7 @@ final class RowSql {
       next(column)
           .append("COALESCE(").append(Sql.quote(column.name())).append(", 0) ")
           .append(op.multiply() ? '*' : '+').append(" ?");
-      params.add(table.dialect().param(column, op.operand()));
+      params.add(table.dialect().operand(column, op.operand()));
       return this;
     }
 
@@ -320,7 +369,7 @@ final class RowSql {
         text += " AND " + Sql.quote(version.name()) + " = ?";
         all.add(expected);
       }
-      return new Sql(returnKeys ? text + returning : text, all);
+      return new Sql(text + last() + (returnKeys ? returning : ""), all);
     }
   }
 
@@ -370,9 +419,9 @@ final class RowSql {
   }
 
   Sql delete(Map<String, Object> filter) {
-    Sql where = FilterSql.where(table, filter);
-    if (exactKey(filter)) {
-      return new Sql("DELETE FROM " + name + " WHERE " + where.text(), where.params());
+    Sql where = changed(filter);
+    if (exactKey(filter) || table.dialect().limitsWrites()) {
+      return new Sql("DELETE FROM " + name + " WHERE " + where.text() + last(), where.params());
     }
     // (the filter twice: a row changed out of it meanwhile stays)
     List<Object> params = new ArrayList<>(where.params());
@@ -382,7 +431,7 @@ final class RowSql {
   }
 
   Sql deleteAll(Map<String, Object> filter) {
-    Sql where = FilterSql.where(table, filter);
+    Sql where = changed(filter);
     return new Sql("DELETE FROM " + name + " WHERE " + where.text(), where.params());
   }
 
@@ -398,10 +447,51 @@ final class RowSql {
         where.params());
   }
 
-  /** The condition for one row at most. */
+  /** The stored rows with any of the values of a key. */
+  Sql stored(List<AtColumn> key, List<List<Object>> values) {
+    String one = "(" + String.join(", ", Collections.nCopies(key.size(), "?")) + ")";
+    return new Sql(
+        "SELECT " + names(key) + " FROM " + name + " WHERE (" + names(key) + ") IN ("
+            + String.join(", ", Collections.nCopies(values.size(), one)) + ")",
+        values.stream().flatMap(List::stream).toList());
+  }
+
+  /** The condition for one row at most, with {@link #last}. */
   private Sql one(Map<String, Object> filter) {
+    Sql where = changed(filter);
+    return exactKey(filter) || table.dialect().limitsWrites()
+        ? where
+        : new Sql(limitOne(where), where.params());
+  }
+
+  private String last() {
+    return table.dialect().limitsWrites() ? " LIMIT 1" : "";
+  }
+
+  /**
+   * The condition of a write. Where a write may not read its own table, as one about related rows of
+   * the same table does, the keys are collected first.
+   */
+  private Sql changed(Map<String, Object> filter) {
     Sql where = FilterSql.where(table, filter);
-    return exactKey(filter) ? where : new Sql(limitOne(where), where.params());
+    if (!table.dialect().limitsWrites()
+        || !where.text().contains(" FROM " + name + " ")
+            && !where.text().contains(" JOIN " + name + " ")) {
+      return where;
+    }
+    if (keys.isEmpty()) {
+      throw RequestException.badRequest(
+          "",
+          "MySQL cannot update or delete by a relational predicate that reads the table itself when"
+              + " the table has no primary key",
+          "REL_FILTER_NOT_SUPPORTED",
+          null);
+    }
+    String key = names(keys);
+    return new Sql(
+        (keys.size() > 1 ? "(" + key + ")" : key) + " IN (SELECT * FROM (SELECT DISTINCT " + key
+            + " FROM " + name + " WHERE " + where.text() + ") AS \"_rfm\")",
+        where.params());
   }
 
   /** By key, not by place: a row changed by another transaction meanwhile is still found. */

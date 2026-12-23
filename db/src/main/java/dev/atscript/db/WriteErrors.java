@@ -71,7 +71,7 @@ final class WriteErrors {
   }
 
   private Unique resolve(ConstraintViolation e) {
-    if (e.name() != null && e.name().endsWith("_pkey")) {
+    if (e.name() != null && (e.name().endsWith("_pkey") || e.name().equals("PRIMARY"))) {
       return new Unique("primaryKey", table.primaryKey());
     }
     for (WriteLayout.Unique unique : layout.uniques) {

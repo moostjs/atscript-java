@@ -10,6 +10,7 @@
     "@atscript/core": "0.2.49",
     "@atscript/db": "0.1.238",
     "@atscript/db-mongo": "0.1.238",
+    "@atscript/db-mysql": "0.1.238",
     "@atscript/db-postgres": "0.1.238",
     "@atscript/db-sqlite": "0.1.238",
     "@atscript/moost-db": "0.1.238",
@@ -20,6 +21,7 @@
     "@uniqu/url": "0.6.1",
     "better-sqlite3": "^12.11.1",
     "moost": "0.7.26",
+    "mysql2": "^3.27.0",
     "pg": "8.23.1",
     "typescript": "~5.9.0"
   },

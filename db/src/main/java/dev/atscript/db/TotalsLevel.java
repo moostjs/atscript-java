@@ -185,6 +185,7 @@ final class TotalsLevel {
                   alias,
                   kind,
                   ValueKinds.computed(kind.equals("long") ? "longs" : kind),
+                  "",
                   true),
               exact ? of.held : null,
               kind,
@@ -196,6 +197,7 @@ final class TotalsLevel {
             alias,
             design(of.kind),
             of.held == null ? ValueKinds.computed(of.kind) : of.held.kinds(),
+            of.column.sqlType(),
             of.column.summed());
     computed.put(alias, new Source(column, of.held, of.kind, false));
   }

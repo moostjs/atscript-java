@@ -9,6 +9,7 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { parseArgs } from 'node:util'
 
+import { Mysql2Driver } from '@atscript/db-mysql'
 import { BetterSqlite3Driver } from '@atscript/db-sqlite'
 import { AsDbController, TableController } from '@atscript/moost-db'
 import { MoostHttp } from '@moostjs/event-http'
@@ -103,6 +104,7 @@ const recorder = { ...connection, getConnection: async () => connection }
 
 const driver = args.database ? driverOf(args.database) : recorder
 const sqlite = driver instanceof BetterSqlite3Driver
+const mysql = driver instanceof Mysql2Driver
 const { models, space, runtime } = await openTables(args.root, driver)
 const graph = dumpGraph(models, runtime) as unknown as { tables: Record<string, TTableLayout> }
 const mounts = new Map<string, string>()
@@ -133,7 +135,21 @@ Object.defineProperty(crypto, 'randomUUID', { value: () => UUID, configurable: t
 
 class Undo extends Error {}
 
-const quoted = (layout: TTableLayout) => `${layout.schema ? `"${layout.schema}".` : ''}"${layout.name}"`
+const quoted = (layout: TTableLayout) =>
+  `${layout.schema ? `"${layout.schema}".` : ''}"${layout.name}"`.replaceAll('"', mysql ? '`' : '"')
+
+/**
+ * MySQL: no transaction takes a counter back, so ids to come are told by their size and compared by
+ * their order. The statements that set the counters, by the table's name in SQL.
+ */
+const counters = new Map(
+  Object.values(graph.tables)
+    .filter(layout => mysql && !layout.view && layout.columns.some(c => c.default === 'increment'))
+    .map((layout, i) => [quoted(layout), `ALTER TABLE ${quoted(layout)} AUTO_INCREMENT = ${(400 + i) * 1_000_000}`])
+)
+for (const sql of counters.values()) await (driver as Mysql2Driver).exec(sql)
+/** A row with such an id moves the counter past all others, even when it is taken back. */
+const LARGE_ID = /"id":\d{9,}/
 
 /** All rows of the tables, but for what the database fills in by itself: that is never the same twice. */
 function dumpOf(layouts: TTableLayout[]): string {
@@ -142,6 +158,10 @@ function dumpOf(layouts: TTableLayout[]): string {
     if (sqlite) {
       const kept = layout.columns.filter(c => !filled(c)).map(c => `'${c.column}', "${c.column}"`)
       return `SELECT '${layout.name} ' || json_object(${kept.join(', ')}) AS line FROM ${quoted(layout)}`
+    }
+    if (mysql) {
+      const kept = layout.columns.filter(c => !filled(c)).map(c => `'${c.column}', \`${c.column}\``)
+      return `SELECT CONCAT('${layout.name} ', JSON_OBJECT(${kept.join(', ')})) AS line FROM ${quoted(layout)}`
     }
     const own = layout.columns.filter(filled).map(c => `'${c.column}'`)
     const less = own.length > 0 ? ` - ARRAY[${own.join(', ')}]::text[]` : ''
@@ -244,12 +264,13 @@ for (const [name, mount] of [...mounts].filter((_, i) => i % parts === part)) {
   const lines = async () => (await all(dump)).map((line: any) => line.line) as string[]
   const before = args.database ? await lines() : []
   const counted = tables.filter(at => graph.tables[at]!.columns.some(c => c.default === 'increment')).map(at => `'${graph.tables[at]!.name}'`)
-  const counters = tables.flatMap(at =>
+  const recount = tables.flatMap(at => counters.get(quoted(graph.tables[at]!)) ?? [])
+  const sequences = tables.flatMap(at =>
     graph.tables[at]!.columns
       .filter(c => c.default === 'increment')
       .map(c => `setval(pg_get_serial_sequence('${quoted(graph.tables[at]!)}', '${c.column}'), 1001, false)`)
   )
-  const restart = counters.length === 0 ? undefined : sqlite ? `UPDATE sqlite_sequence SET seq = 1000 WHERE name IN (${counted.join(', ')}) RETURNING name AS line` : `SELECT (${counters.join(' + ')})::text AS line`
+  const restart = mysql || sequences.length === 0 ? undefined : sqlite ? `UPDATE sqlite_sequence SET seq = 1000 WHERE name IN (${counted.join(', ')}) RETURNING name AS line` : `SELECT (${sequences.join(' + ')})::text AS line`
   const requested = [
     ...writesOf(layout, typeOf(base), base, Number(args.count), !!args.database),
     ...nestedWritesOf(nestedTables.get(layout.node)!, node => nestedTables.get(node), Number(args.nested)),
@@ -291,12 +312,15 @@ for (const [name, mount] of [...mounts].filter((_, i) => i % parts === part)) {
       } catch (error) {
         if (!(error instanceof Undo)) throw error
       }
+      if (LARGE_ID.test(JSON.stringify(body) ?? '')) {
+        for (const sql of recount) await (driver as Mysql2Driver).exec(sql)
+      }
     }
     requests++
   }
   const crud = JSON.parse(await (await http.request(`/${mount}/meta`))!.text()).crud
   const rows = args.database ? undefined : Object.fromEntries(tables.map(at => [quoted(graph.tables[at]!), recorded.get(at)]))
-  writes[name] = { crud, table: quoted(layout), rows, restart, dump: args.database && dump, answers }
+  writes[name] = { crud, table: quoted(layout), rows, restart, recount: recount.length > 0 ? recount : undefined, dump: args.database && dump, answers }
 }
 
 mkdirSync(args.out, { recursive: true })

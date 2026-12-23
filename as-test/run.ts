@@ -3,9 +3,10 @@
  * `expected.ts`.
  *
  *   POSTGRES_URI=postgresql://… node as-test/run.ts [--root <as-test>] [--parts 5] [<file filter>…]
+ *   MYSQL_URI=mysql://… node as-test/run.ts --database mysql …
  *   node as-test/run.ts --database sqlite …
  *
- * Needs `./gradlew :as-test:bootJar` (with `-Pdatabase=sqlite` for that one), and a server with PostGIS and pgvector where databases may be
+ * Needs `./gradlew :as-test:bootJar` (with `-Pdatabase=sqlite` or `mysql` for those), and a server with PostGIS and pgvector where databases may be
  * made: each part of the tests has its own. With filters, only the files whose names hold one run.
  */
 import { spawn } from 'node:child_process'
@@ -37,8 +38,9 @@ const { values, positionals } = parseArgs({
     database: { type: 'string', default: 'postgres' },
   },
 })
-if (values.database === 'postgres' && !process.env.POSTGRES_URI) {
-  console.error('POSTGRES_URI is not set')
+const address = { postgres: 'POSTGRES_URI', mysql: 'MYSQL_URI' }[values.database]
+if (address && !process.env[address]) {
+  console.error(`${address} is not set`)
   process.exit(2)
 }
 const home = path.resolve(values.root, 'packages/db-ops')
@@ -108,7 +110,7 @@ for (const { testResults } of reports) {
       if (failed && reason) count[reason.kind]++
       else if (failed) problems.push(`${name}: ${title}\n    ${failureMessages[0]?.split('\n    at ')[0]?.slice(0, 700)}`)
       else count[status === 'passed' ? 'passed' : 'skipped']++
-      if (reason && (failed || status === 'passed')) {
+      if (reason && !reason.either && (failed || status === 'passed')) {
         outcomes.set(id, { failed: failed || (outcomes.get(id)?.failed ?? false), title })
       }
     }

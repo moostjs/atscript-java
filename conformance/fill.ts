@@ -1,8 +1,9 @@
 /** The sample tables in a real database: created anew, with rows that sort, compare and round badly. */
-import type { PgDriver } from '@atscript/db-postgres'
-import { BetterSqlite3Driver } from '@atscript/db-sqlite'
+import { Mysql2Driver } from '@atscript/db-mysql'
+import { PgDriver } from '@atscript/db-postgres'
 import { syncSchema } from '@atscript/db/sync'
 
+import type { TDriver } from './space.ts'
 import type { TLoadedModels } from '../packages/java/src/graph.ts'
 import { random } from './payloads.ts'
 
@@ -301,17 +302,44 @@ async function clear(driver: PgDriver): Promise<void> {
   await driver.exec('DROP SCHEMA IF EXISTS library CASCADE; CREATE SCHEMA library')
 }
 
-export async function fill(driver: PgDriver | BetterSqlite3Driver, space: any, models: TLoadedModels): Promise<void> {
+/** The database of the address, and those that stand for the schemas of the models. */
+async function clearMysql(driver: Mysql2Driver): Promise<void> {
+  const { name } = (await driver.get<{ name: string }>('SELECT DATABASE() AS name'))!
+  // (a foreign key to a table of another one is not made: the address names `library`)
+  const all = [...new Set(['warehouse', 'library', name])]
+  for (const each of all) await driver.exec(`DROP DATABASE IF EXISTS \`${each}\``)
+  for (const each of all) await driver.exec(`CREATE DATABASE \`${each}\``)
+  await driver.exec(`USE \`${name}\``)
+}
+
+export async function fill(driver: TDriver, space: any, models: TLoadedModels): Promise<void> {
   const all = new Map([...models.values()].flatMap(types => [...types]))
   const types = Object.keys(MAKE).map(name => [name, all.get(name)!] as const)
-  const postgres = !(driver instanceof BetterSqlite3Driver)
+  const postgres = driver instanceof PgDriver
   if (postgres) await clear(driver)
+  if (driver instanceof Mysql2Driver) await clearMysql(driver)
   await syncSchema(space, [...types.map(([, type]) => type), ...['TicketRow', 'AgentLoad'].map(name => all.get(name)!)])
   for (const [name, type] of types) {
-    await space.getTable(type).insertMany(Array.from({ length: ROWS }, (_, i) => MAKE[name]!(i)))
+    const rows = Array.from({ length: ROWS }, (_, i) => MAKE[name]!(i))
+    if (!(driver instanceof Mysql2Driver)) {
+      await space.getTable(type).insertMany(rows)
+      continue
+    }
+    // (`Ann` and `ann` are one key there: the second is left out, and what refers to it)
+    let left = 0
+    for (const row of rows) {
+      await space.getTable(type).insertOne(row).catch((error: any) => {
+        if (!['CONFLICT', 'FK_VIOLATION'].includes(error.code)) throw error
+        left++
+      })
+    }
+    if (left > 0) process.stdout.write(`${name}: ${left} rows left out\n`)
   }
   // (they find the nearest rows only nearly, and not the same ones each time)
   if (postgres) await driver.exec(`DO $$ DECLARE name text; BEGIN FOR name IN SELECT indexname FROM pg_indexes WHERE indexdef LIKE '%USING hnsw%' AND schemaname = 'public' LOOP EXECUTE format('DROP INDEX %I', name); END LOOP; END $$`)
   // (update-only: an insert leaves it out)
-  if (all.has('Review')) await driver.exec('UPDATE reviews SET "projectId" = 1 + id % 9 WHERE id % 3 > 0')
+  if (all.has('Review')) {
+    const field = driver instanceof Mysql2Driver ? '`projectId`' : '"projectId"'
+    await driver.exec(`UPDATE reviews SET ${field} = 1 + id % 9 WHERE id % 3 > 0`)
+  }
 }

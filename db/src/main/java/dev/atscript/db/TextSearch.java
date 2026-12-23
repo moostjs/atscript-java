@@ -94,7 +94,7 @@ final class TextSearch {
   Set<String> without(ReadRules rules) {
     Set<String> out = new HashSet<>();
     boolean none = indexes(rules).isEmpty();
-    if (none) {
+    if (indexes(rules).stream().noneMatch(SearchIndex::excerpts)) {
       out.add("snippet");
     }
     if (none && !indexes.isEmpty()) {
@@ -231,6 +231,12 @@ final class TextSearch {
       throw RequestException.invalidQuery(
           "$snippet",
           "$snippet applies to the rows of a text search ($search) — not to this read");
+    }
+    if (!search.index.excerpts()) {
+      throw RequestException.unsupported(
+          "$snippet",
+          "Search index \"" + search.index.name + "\" of table \"" + table.name()
+              + "\" cannot return snippets ($snippet)");
     }
     Snippet asked = Snippet.parse(raw);
     AtColumn column = table.columns().get(asked.field());

@@ -3,12 +3,13 @@
  * serves without rules of its own. Those with rules are written by hand in `src/main/java`: a path
  * found there is left out here.
  *
- *   node as-test/generate.ts --root <as-test>/packages/db-ops/src --out <dir> [--database sqlite]
+ *   node as-test/generate.ts --root <as-test>/packages/db-ops/src --out <dir> [--database sqlite|mysql]
  */
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { parseArgs } from 'node:util'
 
+import { Mysql2Driver } from '@atscript/db-mysql'
 import { BetterSqlite3Driver } from '@atscript/db-sqlite'
 
 import { dumpGraph } from '../packages/java/src/graph.ts'
@@ -20,7 +21,12 @@ const { values: args } = parseArgs({ options: { root: { type: 'string' }, out: {
 const root = path.resolve(args.root!)
 const out = path.resolve(args.out!)
 
-const { models: types, runtime, refused } = await openModels(root, args.database === 'sqlite' ? new BetterSqlite3Driver(':memory:') : {})
+// (none of a server is used: only what its kind makes of the models)
+const drivers: Record<string, () => unknown> = {
+  sqlite: () => new BetterSqlite3Driver(':memory:'),
+  mysql: () => new Mysql2Driver('mysql://127.0.0.1/none'),
+}
+const { models: types, runtime, refused } = await openModels(root, drivers[args.database]?.() ?? {})
 rmSync(out, { recursive: true, force: true })
 const classes = new Set<string>()
 for (const file of renderJava(dumpGraph(types, runtime), { package: `${PACKAGE}.models` })) {

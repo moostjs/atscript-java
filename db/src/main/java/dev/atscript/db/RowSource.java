@@ -159,6 +159,10 @@ final class RowSource {
     return found(columns, columns, sql).rows();
   }
 
+  void checkZone(String zone) {
+    table.dialect().checkZone(database, zone);
+  }
+
   /** The number a statement gives. */
   long number(Sql sql) {
     return database.count(sql);

@@ -62,6 +62,13 @@ final class SearchTerm {
     return out;
   }
 
+  /** What is in the quotes of a phrase; null for a word. */
+  static String phrase(String token) {
+    return token.length() > 1 && token.startsWith("\"") && token.endsWith("\"")
+        ? token.substring(1, token.length() - 1)
+        : null;
+  }
+
   /** The text as it is, with a space for each bar outside of phrases. */
   static String withoutBars(String term) {
     if (term.indexOf('|') < 0) {

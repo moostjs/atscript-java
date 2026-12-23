@@ -65,11 +65,11 @@ final class Sorting {
   }
 
   private String order(AtColumn column, boolean descending, Object asked) {
-    String key = Sql.quote(column.name()) + (descending ? " DESC" : " ASC");
+    String key = Sql.quote(column.name());
     Object nulls = asked == null ? column.type().meta("db.sort.nulls") : asked;
     if (nulls == null || !nullable(table, column)) {
-      return key;
+      return key + (descending ? " DESC" : " ASC");
     }
-    return key + table.dialect().nulls(descending, nulls.equals("first"));
+    return table.dialect().order(key, descending, nulls.equals("first"));
   }
 }

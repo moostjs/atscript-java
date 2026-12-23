@@ -94,6 +94,11 @@ final class SqliteSearchIndex extends SearchIndex {
   // ── Excerpts ──────────────────────────────────────────────────────────────
 
   @Override
+  boolean excerpts() {
+    return true;
+  }
+
+  @Override
   String withSource(List<AtColumn> columns, AtColumn column) {
     return RowSql.names(columns) + (columns.isEmpty() ? "" : ", ") + rows + ".rowid AS " + ROW;
   }
@@ -162,20 +167,14 @@ final class SqliteSearchIndex extends SearchIndex {
 
   /** Whether the index knows anything of a word. */
   private boolean known(String token) {
-    String phrase = phrase(token);
+    String phrase = SearchTerm.phrase(token);
     String text = phrase == null ? STARS.matcher(token).replaceFirst("") : phrase;
     return trigram ? text.codePointCount(0, text.length()) >= 3 : LETTER.matcher(text).find();
   }
 
-  private static String phrase(String token) {
-    return token.length() > 1 && token.startsWith("\"") && token.endsWith("\"")
-        ? token.substring(1, token.length() - 1)
-        : null;
-  }
-
   /** The word or phrase, with the star for more letters after it; null for one of nothing. */
   private static String quoted(String token) {
-    String phrase = phrase(token);
+    String phrase = SearchTerm.phrase(token);
     if (phrase != null) {
       return SearchTerm.blank(phrase) ? null : Sql.quote(phrase);
     }

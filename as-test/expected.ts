@@ -14,7 +14,9 @@ export interface Expected {
   kind: 'missing' | 'differs' | 'inside'
   why: string
   /** The database it is about; all where nothing is said. */
-  on?: 'postgres' | 'sqlite'
+  on?: 'postgres' | 'sqlite' | 'mysql'
+  /** It may pass as well, for reasons that are not of the Java server. */
+  either?: true
   tests: string[]
 }
 
@@ -95,7 +97,12 @@ export const EXPECTED: Expected[] = [
       '167.14',
     ],
   },
-  { kind: 'inside', why: 'a second server of its own, with its controllers in another order', tests: ['161R.*'] },
+  {
+    kind: 'inside',
+    why: 'a second server, the TypeScript one, with its controllers in another order: it starts or not as its packages are linked',
+    either: true,
+    tests: ['161R.*'],
+  },
   {
     kind: 'inside',
     why: 'the filter a search becomes, before it is SQL',

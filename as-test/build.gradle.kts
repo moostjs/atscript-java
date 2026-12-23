@@ -4,7 +4,7 @@ plugins {
   id("org.springframework.boot")
 }
 
-// -Pdatabase=sqlite for a server of that one: what is generated depends on the database
+// -Pdatabase=sqlite or mysql for a server of that one: what is generated depends on the database
 val database = providers.gradleProperty("database").getOrElse("postgres")
 val generated = layout.buildDirectory.dir("generated/$database")
 val models = rootDir.resolve("../as-test/packages/db-ops/src")
@@ -32,6 +32,7 @@ dependencies {
   implementation("org.springframework.boot:spring-boot-starter-jdbc")
   runtimeOnly("org.postgresql:postgresql")
   runtimeOnly("org.xerial:sqlite-jdbc:3.55.0.0")
+  runtimeOnly("com.mysql:mysql-connector-j")
 }
 
 tasks.bootJar { archiveClassifier = database }

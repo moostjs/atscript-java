@@ -1,6 +1,6 @@
 plugins { `java-library` }
 
-description = "Atscript tables: reading them from PostgreSQL or SQLite as their clients ask."
+description = "Atscript tables: reading them from PostgreSQL, MySQL or SQLite as their clients ask."
 
 dependencies {
   api(project(":atscript-runtime"))
@@ -9,6 +9,7 @@ dependencies {
   // (an application on SQLite brings the driver)
   compileOnly("org.xerial:sqlite-jdbc:3.55.0.0")
   testImplementation("org.xerial:sqlite-jdbc:3.55.0.0")
+  testRuntimeOnly("com.mysql:mysql-connector-j:26.10.0")
   testImplementation("com.zaxxer:HikariCP:7.0.2")
 }
 

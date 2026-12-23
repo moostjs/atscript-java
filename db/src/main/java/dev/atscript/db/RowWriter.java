@@ -218,8 +218,8 @@ final class RowWriter {
         out.addAll(Collections.nCopies(insert.rows(), null));
         continue;
       }
-      Sql text = insert.sql().then(sql.returningKeys());
-      for (Object[] made : sql.writing(written, () -> database.select(text, sql.keys()))) {
+      List<Object[]> rows = cells.subList(insert.first(), insert.first() + insert.rows());
+      for (Object[] made : sql.writing(written, () -> sql.insert(insert, rows))) {
         out.add(sql.id(cells.get(out.size()), made));
       }
     }
@@ -475,7 +475,7 @@ final class RowWriter {
         // (nothing to write, but the client learns whether there is such a row)
         matched[i] = database.count(sql.count(item.filter)) > 0;
         if (returnKeys) {
-          stored.addAll(keysOf(item.filter));
+          stored.addAll(keysOf(item.filter, ""));
         }
       } else {
         boolean bumps =
@@ -484,15 +484,21 @@ final class RowWriter {
         if (bumps) {
           update.bump(version);
         }
-        Sql text = update.where(item.filter, version, item.expected, returnKeys);
+        boolean returned = returnKeys && table.dialect().returnsRows();
+        List<Map<String, Object>> found =
+            returnKeys && !returned ? keysOf(item.filter, table.dialect().locked()) : List.of();
+        Sql text =
+            update.where(
+                found.isEmpty() ? item.filter : found.get(0), version, item.expected, returned);
         long changed;
-        if (returnKeys) {
+        if (returned) {
           List<Object[]> keys =
               sql.writing(update.written(), () -> database.select(text, sql.keys()));
           keys.forEach(cells -> stored.add(filter(cells)));
           changed = keys.size();
         } else {
           changed = sql.writing(update.written(), () -> database.update(text));
+          stored.addAll(changed > 0 ? found : List.of());
         }
         matched[i] = changed > 0;
         modified += changed;
@@ -856,8 +862,8 @@ final class RowWriter {
     return found.isEmpty() ? null : found.get(0)[0];
   }
 
-  private List<Map<String, Object>> keysOf(Map<String, Object> filter) {
-    return database.select(sql.select(sql.keys(), filter, " LIMIT 1"), sql.keys()).stream()
+  private List<Map<String, Object>> keysOf(Map<String, Object> filter, String after) {
+    return database.select(sql.select(sql.keys(), filter, " LIMIT 1" + after), sql.keys()).stream()
         .map(this::filter)
         .toList();
   }

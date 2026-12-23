@@ -24,6 +24,9 @@ abstract class Dialect {
     if (name.equals("sqlite")) {
       return SqliteDialect.INSTANCE;
     }
+    if (name.equals("mysql")) {
+      return MysqlDialect.INSTANCE;
+    }
     throw new IllegalArgumentException("Unknown database: " + name);
   }
 
@@ -35,10 +38,23 @@ abstract class Dialect {
     if (name.equals("SQLite")) {
       return SqliteDialect.INSTANCE;
     }
+    if (name.equals("MySQL")) {
+      return MysqlDialect.INSTANCE;
+    }
     throw new IllegalArgumentException("Unsupported database: " + name);
   }
 
+  // ── Statements ────────────────────────────────────────────────────────────
+
+  /** A statement with names in double quotes as the database reads it. */
+  String text(String sql) {
+    return sql;
+  }
+
   // ── Connections ───────────────────────────────────────────────────────────
+
+  /** Looks at the first connection of a database. */
+  void first(Connection connection) throws SQLException {}
 
   /**
    * Makes a connection ready for statements, each time one is to be used.
@@ -64,6 +80,11 @@ abstract class Dialect {
     return value;
   }
 
+  /** What a stored value is counted up by, or multiplied with. */
+  Object operand(AtColumn column, Object value) {
+    return param(column, value);
+  }
+
   /** That a column holds one of some values, however many they are. */
   abstract Sql oneOf(AtColumn column, List<Object> values);
 
@@ -78,16 +99,27 @@ abstract class Dialect {
   /** Whether NULL is ordered after every value. */
   abstract boolean nullsLargest();
 
-  /** What to say after a key of an order for its rows without a value to come first, or last. */
-  final String nulls(boolean descending, boolean first) {
-    // (nothing where they are by themselves: naming that order would keep an index unused)
-    return first == (descending == nullsLargest()) ? "" : first ? " NULLS FIRST" : " NULLS LAST";
+  /** A key of an order, with its rows without a value first or last. */
+  String order(String key, boolean descending, boolean first) {
+    // (nothing is said where they are by themselves: naming that order would keep an index unused)
+    return key + (descending ? " DESC" : " ASC")
+        + (first == (descending == nullsLargest()) ? "" : first ? " NULLS FIRST" : " NULLS LAST");
   }
 
   /** Before an OFFSET, where nothing limits the rows. */
   abstract String unlimited();
 
   // ── Totals ────────────────────────────────────────────────────────────────
+
+  /** Whether a function may have a condition: {@code FILTER (WHERE …)}. */
+  boolean filters() {
+    return true;
+  }
+
+  /** Whether a condition on groups has to name a bucket, not to say it again. */
+  boolean namesBuckets() {
+    return false;
+  }
 
   abstract String floating(String expression);
 
@@ -98,14 +130,16 @@ abstract class Dialect {
   abstract String any(String column, AtColumn held);
 
   /** The number of different combinations; one with a missing value is none. */
-  final String countDistinct(List<String> columns) {
+  String countDistinct(List<String> columns) {
     return "COUNT(DISTINCT CASE WHEN "
         + columns.stream().map(name -> name + " IS NOT NULL").collect(Collectors.joining(" AND "))
         + " THEN " + together(columns) + " END)";
   }
 
   /** Several values as one. */
-  abstract String together(List<String> columns);
+  String together(List<String> columns) {
+    throw new UnsupportedOperationException();
+  }
 
   /**
    * The first day of the bucket in its time zone ({@code 2024-02-26}), or the hour. The zone, whose
@@ -113,6 +147,9 @@ abstract class Dialect {
    * of the column.
    */
   abstract String bucket(String column, Bucket bucket);
+
+  /** Refuses a zone the database cannot reckon with and would not say so. */
+  void checkZone(Database database, String zone) {}
 
   // ── Places ────────────────────────────────────────────────────────────────
 
@@ -144,11 +181,36 @@ abstract class Dialect {
   /** Whether one statement may insert several rows, with {@code DEFAULT} for what one leaves out. */
   abstract boolean insertsRows();
 
+  /** The rest of an insert of rows that leave out every column. */
+  String noColumns(int rows) {
+    return " (" + rowId() + ") VALUES (NULL)";
+  }
+
+  /** Whether a write gives columns of the rows it wrote: {@code RETURNING}. */
+  boolean returnsRows() {
+    return true;
+  }
+
+  /** Whether a write may have a {@code LIMIT}, but no query of its own table. */
+  boolean limitsWrites() {
+    return false;
+  }
+
   /** After a statement that reads a row which is to stay as it is until the transaction ends. */
   abstract String locked();
 
-  /** Whether points may be of a type of the database, and not JSON. */
-  abstract boolean points();
+  /** Whether the database may have a type for places. */
+  boolean places() {
+    return true;
+  }
+
+  /**
+   * A point for a column that really has that type; null when it is no type for places, and points
+   * are JSON.
+   */
+  Object place(String columnType, double lng, double lat) {
+    return null;
+  }
 
   /** Whether the database tells which foreign key leads nowhere. */
   abstract boolean namesKeys();

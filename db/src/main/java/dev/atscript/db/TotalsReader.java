@@ -201,6 +201,7 @@ final class TotalsReader {
             this::nulls,
             table.columns(table.primaryKey()).stream().map(AtColumn::name).toList());
     values(level);
+    level.buckets.values().forEach(bucket -> source.checkZone(bucket.zone()));
     TotalsSql sql =
         new TotalsSql(
             table.dialect(),
@@ -249,6 +250,7 @@ final class TotalsReader {
             // (one row for each group there: its keys tell them apart)
             inner.groupBy.stream().map(key -> inner.result(key).column().name()).toList());
     values(level);
+    level.buckets.values().forEach(bucket -> source.checkZone(bucket.zone()));
     TotalsSql sql =
         new TotalsSql(
             table.dialect(),

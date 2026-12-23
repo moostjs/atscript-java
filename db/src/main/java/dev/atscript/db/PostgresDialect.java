@@ -191,8 +191,15 @@ final class PostgresDialect extends Dialect {
   }
 
   @Override
-  boolean points() {
-    return true;
+  String noColumns(int rows) {
+    return " SELECT FROM generate_series(1, " + rows + ")";
+  }
+
+  @Override
+  Object place(String columnType, double lng, double lat) {
+    return columnType.endsWith("geography")
+        ? "SRID=4326;POINT(" + JsValues.number(lng) + " " + JsValues.number(lat) + ")"
+        : null;
   }
 
   @Override
