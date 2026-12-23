@@ -75,6 +75,21 @@ final class FieldGate {
     check(path, Place.SELECT, null, At.root(), rules);
   }
 
+  /** A field the application reads for a request. */
+  void read(String path, ReadRules rules) {
+    select(path, rules);
+    if (table.host().has(path)) {
+      throw RequestException.unknownField(path);
+    }
+    if (writeOnly(path)) {
+      throw RequestException.badRequest(
+          path,
+          "Field \"" + path + "\" is @db.writeOnly and cannot be selected",
+          "FIELD_WRITE_ONLY",
+          Map.of("field", path, "op", "select"));
+    }
+  }
+
   /** A field that is shown of groups. */
   void column(String path, ReadRules rules) {
     select(path, rules);

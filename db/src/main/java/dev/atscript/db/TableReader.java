@@ -536,6 +536,50 @@ public final class TableReader {
     return digits instanceof String text && !text.isEmpty() ? Double.parseDouble(text) : otherwise;
   }
 
+  // ── For the application ───────────────────────────────────────────────────
+
+  /**
+   * The rows a query of a client finds, for what the application is to do with them.
+   *
+   * @param query the query string of {@code /query}, without controls but {@code $search}; or an
+   *     object of a client, {@code {q, exclude?, expectCount?, maxRows?}}
+   * @param action the name of the action that is run, for clients to tell a refusal by; or an empty
+   *     text
+   * @return for each row its key, and what the options select
+   */
+  public List<Map<String, Object>> matching(
+      Object query, Matching options, ReadRules rules, String action) {
+    Object asked = query instanceof String text ? Map.of("q", text) : query;
+    if (asked instanceof Map<?, ?> target && target.containsKey("dryRun")) {
+      throw QueryRows.invalid(action, "Unknown query target key \"dryRun\"");
+    }
+    options.select.forEach(path -> source.gate.read(path, rules));
+    List<String> key = table.preferredId().isEmpty() ? table.primaryKey() : table.preferredId();
+    if (key.isEmpty()) {
+      key = options.select;
+      if (key.isEmpty()) {
+        throw new IllegalArgumentException(
+            table.name() + " has no key: say which fields to select of its rows");
+      }
+      key.forEach(path -> source.gate.sort(path, rules));
+    }
+    return QueryRows.of(
+            new QueryRows.Ask(
+                actions,
+                action,
+                options.most,
+                options.most,
+                rules,
+                source.within(rules.scope()).and(source.within(options.within)),
+                key,
+                List.of(),
+                options.select.isEmpty()
+                    ? List.of()
+                    : source.selection.columns(options.select, rules).columns()),
+            asked)
+        .rows();
+  }
+
   // ── Rows ──────────────────────────────────────────────────────────────────
 
   /** The actions to list for each row, or null when none are asked for or there are none. */

@@ -20,6 +20,7 @@ final class QueryRows {
    * @param within the rows of the request
    * @param key the fields to read of each row, by which they are ordered too
    * @param named more fields by which the client may name the rows to leave out, or none
+   * @param shown the columns to read beside the key
    */
   record Ask(
       TableActions on,
@@ -29,11 +30,13 @@ final class QueryRows {
       ReadRules reads,
       Condition within,
       List<String> key,
-      List<String> named) {}
+      List<String> named,
+      List<AtColumn> shown) {}
 
   private final RowIds ids;
   private final Condition condition;
   private final List<Map<String, Object>> found;
+  private final List<Map<String, Object>> rows;
   private final Long most;
   private final boolean dryRun;
   private final Set<AtColumn> known;
@@ -44,6 +47,7 @@ final class QueryRows {
       RowIds ids,
       Condition condition,
       List<Map<String, Object>> found,
+      List<Map<String, Object>> rows,
       Long most,
       boolean dryRun,
       List<AtColumn> key,
@@ -52,6 +56,7 @@ final class QueryRows {
     this.ids = ids;
     this.condition = condition;
     this.found = found;
+    this.rows = rows;
     this.most = most;
     this.dryRun = dryRun;
     this.known = new HashSet<>(key);
@@ -92,7 +97,10 @@ final class QueryRows {
     List<Map<String, Object>> rows =
         search.blank()
             ? List.of()
-            : on.source.find(columns, List.of(), condition, order, most + 1, null).rows();
+            : on.source
+                .find(
+                    RowSource.with(columns, ask.shown), List.of(), condition, order, most + 1, null)
+                .rows();
     if (rows.size() > most) {
       throw RequestException.badTarget(
           action,
@@ -114,6 +122,7 @@ final class QueryRows {
         on.ids,
         condition,
         found,
+        rows,
         // (one id is one row, unless it is by other fields)
         ask.named.isEmpty() ? Long.valueOf(most + 1) : null,
         Boolean.TRUE.equals(query.get("dryRun")),
@@ -160,6 +169,11 @@ final class QueryRows {
   /** The ids of the rows that matched, in their order. */
   List<Map<String, Object>> ids() {
     return found;
+  }
+
+  /** The rows with what was to be shown of them. */
+  List<Map<String, Object>> rows() {
+    return rows;
   }
 
   /** The ids the client left out. */

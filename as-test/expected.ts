@@ -25,11 +25,6 @@ export const EXPECTED: Expected[] = [
   { kind: 'missing', why: 'old ids that lead to a row (`resolveRowIds`)', tests: ['109.1', '109.4', '109.5', '109.6', '109.8', '109.9', '109.1*', '109.20', '109.21', '109.22', '109.23', '109.24'] },
   {
     kind: 'missing',
-    why: 'the rows of a client\'s query, for an endpoint of the application (`resolveQuery`)',
-    tests: ['159.*', '160.8', '181.11', '181.17'],
-  },
-  {
-    kind: 'missing',
     why: 'rules for the controls of a request: refuse some, switch off totals of totals, change a limit',
     tests: ['95.3', '95.5', '103.16', '169.1', '169.13', '169.14'],
   },

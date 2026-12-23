@@ -23,6 +23,7 @@ import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.bind.support.WebDataBinderFactory;
 import org.springframework.web.context.request.NativeWebRequest;
 import org.springframework.web.context.request.RequestAttributes;
+import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.method.HandlerMethod;
 import org.springframework.web.method.support.HandlerMethodArgumentResolver;
 import org.springframework.web.method.support.ModelAndViewContainer;
@@ -138,6 +139,15 @@ final class ActionSupport
   private static void write(HttpServletResponse response, Object body) throws IOException {
     response.setContentType(MediaType.APPLICATION_JSON_VALUE);
     response.getOutputStream().write(AtReadOnlyTableController.json(body));
+  }
+
+  /** The name of the action the current request runs, or an empty text. */
+  static String current() {
+    RequestAttributes request = RequestContextHolder.getRequestAttributes();
+    return request != null
+            && request.getAttribute(RUN, RequestAttributes.SCOPE_REQUEST) instanceof ActionRun run
+        ? run.name()
+        : "";
   }
 
   // ── Its arguments ─────────────────────────────────────────────────────────

@@ -8,6 +8,7 @@ import dev.atscript.db.ActionRun;
 import dev.atscript.db.AtTable;
 import dev.atscript.db.Database;
 import dev.atscript.db.Embedding;
+import dev.atscript.db.Matching;
 import dev.atscript.db.ReadRules;
 import dev.atscript.db.TableActions;
 import dev.atscript.db.TableMeta;
@@ -22,8 +23,10 @@ import java.lang.annotation.RetentionPolicy;
 import java.lang.annotation.Target;
 import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import org.slf4j.Logger;
@@ -153,6 +156,39 @@ public abstract class AtReadOnlyTableController<T extends AtModel> {
 
   AtTable table() {
     return reader.table();
+  }
+
+  /**
+   * The rows a query of a client finds, as the current request sees them: for an endpoint of the
+   * application, also one of another controller, that does something with "all rows that match".
+   *
+   * <pre>{@code
+   * @PostMapping("/api/tickets/{id}/attach")
+   * void attach(@PathVariable long id, @RequestBody Map<String, Object> query) {
+   *   for (var issue : issues.matching(query, Matching.DEFAULT)) {
+   *     links.insert(Map.of("ticketId", id, "issueId", issue.get("id")));
+   *   }
+   * }
+   * }</pre>
+   *
+   * <p>{@link #rules()} are asked; what secures the path of this controller is not, as nothing is
+   * requested from it.
+   *
+   * @param query a query string as for {@code /query}, with filters and {@code $search}; or the object
+   *     clients send for it, {@code {q, exclude?, expectCount?, maxRows?}}, as a map or a generated
+   *     class
+   * @return for each row the fields of its key and what the options select
+   * @throws dev.atscript.db.RequestException for a query that is not valid, that finds too many rows,
+   *     or other than {@code expectCount}
+   */
+  public List<Map<String, Object>> matching(Object query, Matching options) {
+    Object given = query;
+    if (query instanceof AtModel model) {
+      Map<String, Object> asked = new LinkedHashMap<>(model.toMap());
+      asked.values().removeIf(Objects::isNull);
+      given = asked;
+    }
+    return reader.matching(given, options, rules(), ActionSupport.current());
   }
 
   /** {@code skips}: whether rows that cannot have the action are left out. */

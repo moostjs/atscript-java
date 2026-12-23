@@ -250,7 +250,8 @@ final class OfferedActions {
                 reads,
                 view.source.within(reads.scope()),
                 List.copyOf(read),
-                paths),
+                paths,
+                List.of()),
             given.get("query"));
     int matched = query.ids().size();
     if (query.dryRun()) {

@@ -112,6 +112,7 @@ public final class ActionRun {
             reads,
             overlay,
             key.isEmpty() ? on.table.primaryKey() : key,
+            List.of(),
             List.of()),
         body().get("query"));
   }
@@ -145,6 +146,11 @@ public final class ActionRun {
   }
 
   // ── For the handler ───────────────────────────────────────────────────────
+
+  /** What programs call the action. */
+  public String name() {
+    return action.name;
+  }
 
   /** The answer when there is nothing to run, else null. */
   public Map<String, Object> reply() {
