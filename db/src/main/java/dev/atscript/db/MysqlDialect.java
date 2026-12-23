@@ -52,6 +52,9 @@ final class MysqlDialect extends Dialect {
 
   private static final int WGS84 = 4326;
 
+  private static final Pattern NO_TIME =
+      Pattern.compile("^Incorrect (?:datetime|timestamp|date) value", Pattern.CASE_INSENSITIVE);
+
   private static final Pattern DUPLICATE = Pattern.compile("(?s).*for key '(?:[^']*\\.)?([^'.]+)'");
   private static final Pattern REFERRING = Pattern.compile("fails \\((?:`[^`]*`\\.)?`([^`]+)`");
   private static final Pattern KEY = Pattern.compile("FOREIGN KEY \\(([^)]+)\\)");
@@ -156,10 +159,10 @@ final class MysqlDialect extends Dialect {
     try {
       date = LocalDateTime.ofInstant(Instant.ofEpochMilli((long) time), ZoneOffset.UTC);
     } catch (DateTimeException e) {
-      throw outOfRange();
+      throw noTime(time);
     }
     if (date.getYear() < 0 || date.getYear() > 9999) {
-      throw outOfRange();
+      throw noTime(time);
     }
     String text =
         String.format(
@@ -176,6 +179,12 @@ final class MysqlDialect extends Dialect {
         : text
             + String.format(Locale.ROOT, ".%03d", date.getNano() / 1_000_000)
                 .substring(0, 1 + Math.min(digits, 3));
+  }
+
+  /** (the database would say so of the text of the date, and there is none) */
+  private static RequestException noTime(double time) {
+    return RequestException.invalidQuery(
+        "", "Invalid date or time: " + AtJson.write(time) + " is past the calendar");
   }
 
   private static RequestException outOfRange() {
@@ -532,6 +541,11 @@ final class MysqlDialect extends Dialect {
       case 1205, 3572 -> RequestException.busy("LOCK_TIMEOUT", message);
       case 1264, 1690 -> outOfRange();
       case 1406 -> RequestException.invalidQuery("", "Value too long: " + message);
+      // (the first of a write, the other of a comparison)
+      case 1292, 1525 ->
+          NO_TIME.matcher(message).find()
+              ? RequestException.invalidQuery("", "Invalid date or time: " + message)
+              : new DatabaseException(sql, e);
       default ->
           // (the errors of its regular expressions)
           code >= 3684 && code <= 3700 || code == 3887 || code == 3900

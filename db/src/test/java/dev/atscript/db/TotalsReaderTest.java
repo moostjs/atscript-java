@@ -166,8 +166,8 @@ class TotalsReaderTest {
   private static boolean refusedOnPurpose(String request, String expected, String got) {
     return got.startsWith("400")
         && (got.contains("Search index ") && expected.startsWith("500")
-            // (MySQL: a time past its calendar)
-            || expected.contains("NaN-NaN-NaN")
+            // (MySQL: a time past its calendar, in words of its own)
+            || expected.contains("Invalid date or time") && got.contains("Invalid date or time")
             || got.contains("Invalid filter value for ")
                 && request.contains("$from=")
                 && !expected.startsWith("500"));

@@ -480,6 +480,8 @@ class TableReaderTest {
     return got.contains("\"path\":\"$vector\"") && (expected.matches("(?s)200 (\\[\\]|0)|400.*")
                 || expected.contains("requires the sqlite-vec extension")
                 || expected.contains("requires MySQL 9.0+"))
+        // (a time past the calendar of MySQL, in words of its own)
+        || got.contains("Invalid date or time") && expected.contains("Invalid date or time")
         || got.contains("\"path\":\"$index\"") && !expected.contains("\"path\":\"$index\"");
   }
 

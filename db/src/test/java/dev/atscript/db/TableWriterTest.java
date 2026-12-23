@@ -418,10 +418,10 @@ class TableWriterTest {
     return expected.contains("Batch cannot be empty") && got.startsWith("201")
         || expected.startsWith(
             "500 {\"error\":\"Internal Server Error\",\"message\":\"Unsupported filter operator")
-        // MySQL: a time past its calendar, and a value no column holds in a row that is there already
-        // (inside a transaction, as here, the other one looks for the row first)
-        || (expected.contains("NaN-NaN-NaN") || expected.contains("\"matchedCount\":0"))
-            && got.contains(RequestException.OUT_OF_RANGE)
+        // MySQL: a time past its calendar, in words of its own, and a value no column holds in a row that
+        // is there already (inside a transaction, as here, the other one looks for the row first)
+        || expected.contains("Invalid date or time") && got.contains("Invalid date or time")
+        || expected.contains("\"matchedCount\":0") && got.contains(RequestException.OUT_OF_RANGE)
         || expected.contains("\"conflict")
             && (got.startsWith("500") || got.contains(RequestException.OUT_OF_RANGE));
   }

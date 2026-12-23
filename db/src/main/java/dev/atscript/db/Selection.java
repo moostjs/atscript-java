@@ -38,9 +38,10 @@ final class Selection {
 
   /**
    * The columns for a checked {@code $select}: paths, {@code {path: 1}} or {@code {path: 0}} flags,
-   * or null for all. The fields rows are addressed by always come along. A selection of nothing
-   * readable never reads more than was asked: it gives those fields. Where there are none, a list is
-   * refused and exclusions give no column, which is refused by reading rows, not by counting them.
+   * or null for all. The fields rows are addressed by always come along, and the version with fields
+   * that are named. A selection of nothing readable never reads more than was asked: it gives those
+   * fields. Where there are none, a list is refused and exclusions give no column, which is refused by
+   * reading rows, not by counting them.
    */
   Selected columns(Object select, ReadRules rules) {
     List<AtColumn> open = open(rules);
@@ -60,6 +61,10 @@ final class Selection {
         if (companions.containsKey(path)) {
           add(out, List.of(companions.get(path)), open);
         }
+      }
+      // (a row that is saved without it is not checked for conflicts)
+      if (table.versionColumn() != null) {
+        add(out, List.of(table.versionColumn()), open);
       }
     }
     add(out, table.preferredId(), open);
