@@ -114,6 +114,12 @@ public final class AtGraph {
       if (layout.containsKey("entry")) {
         object(layout.get("entry")).computeIfPresent("target", (key, at) -> nodes[index(at)]);
       }
+      Map<String, Object> writes = object(layout.getOrDefault("writes", Map.of()));
+      for (String links : List.of("foreignKeys", "references")) {
+        for (Object link : list(writes.getOrDefault(links, List.of()))) {
+          object(link).computeIfPresent("table", (key, at) -> nodes[index(at)]);
+        }
+      }
       nodes[index(layout.get("node"))].layout = Collections.unmodifiableMap(layout);
     }
     Map<String, Map<String, AtNode>> files = new LinkedHashMap<>();

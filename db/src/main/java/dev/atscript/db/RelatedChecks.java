@@ -451,7 +451,7 @@ final class RelatedChecks {
     Set<String> linked = new HashSet<>();
     List<String> both = List.of(here, there);
     between
-        .find(both, any(filters), ReadRules.ALL, "")
+        .find(both, any(filters), ReadRules.ALL, false)
         .forEach(row -> linked.add(text(row, both)));
     for (int i = 0; i < claims.size(); i++) {
       Claim claim = claims.get(i);
@@ -551,7 +551,7 @@ final class RelatedChecks {
       List<Map<String, Object>> rows, WriteMode mode, Level level, Plan plan, boolean whole) {
     if (level.depth() > 0) {
       if (whole) {
-        checkChildren(rows);
+        checkChildren(rows, Set.of(table));
       }
       return;
     }
@@ -560,7 +560,7 @@ final class RelatedChecks {
     collect(rows, mode, level, plan, written);
     checkBelow(rows, mode, level, plan, written, true);
     if (whole) {
-      checkChildren(rows);
+      checkChildren(rows, written);
     }
     checkBelow(rows, mode, level, plan, written, false);
   }
@@ -617,7 +617,7 @@ final class RelatedChecks {
       if (links) {
         planInsert(rows, level, written);
       } else {
-        checkChildren(rows);
+        checkChildren(rows, written);
       }
     } else if (links) {
       for (AtTable.Relation relation : table.relations()) {
@@ -635,7 +635,7 @@ final class RelatedChecks {
   }
 
   /** Validates the rows that refer to new ones, with the keys that are known by now. */
-  private void checkChildren(List<Map<String, Object>> rows) {
+  private void checkChildren(List<Map<String, Object>> rows, Set<AtTable> written) {
     for (AtTable.Relation relation : table.relations()) {
       RowWriter writer =
           from(relation) && carry(rows, relation) ? writer(relation, rows) : null;
@@ -661,7 +661,7 @@ final class RelatedChecks {
         }
       }
       if (!children.isEmpty()) {
-        inside(relation.name(), () -> writer.checkNew(children));
+        inside(relation.name(), () -> writer.checkNew(children, written));
       }
     }
   }

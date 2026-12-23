@@ -177,7 +177,7 @@ final class RelatedEntries {
     List<String> key = writer.table().primaryKey();
     List<Map<String, Object>> filters = entries.stream().map(entry -> only(entry, key)).toList();
     Map<String, Map<String, Object>> found = new HashMap<>();
-    for (Map<String, Object> row : writer.find(select, both(within, any(filters)), reads, "")) {
+    for (Map<String, Object> row : writer.find(select, both(within, any(filters)), reads, false)) {
       found.put(text(row, key), row);
     }
     List<Map<String, Object>> missed = new ArrayList<>();
@@ -211,12 +211,12 @@ final class RelatedEntries {
     }
     List<Map<String, Object>> filters = texts.stream().map(entry -> only(entry, key)).toList();
     List<Map<String, Object>> found =
-        writer.find(select, both(within, any(filters)), reads, "");
+        writer.find(select, both(within, any(filters)), reads, false);
     for (int i = 0; i < texts.size() && !found.isEmpty(); i++) {
       List<Map<String, Object>> own =
           texts.size() == 1
               ? found
-              : writer.find(select, both(within, filters.get(i)), reads, " LIMIT 1");
+              : writer.find(select, both(within, filters.get(i)), reads, true);
       if (!own.isEmpty()) {
         out.put(texts.get(i), own.get(0));
       }

@@ -12,8 +12,7 @@ import java.util.regex.Pattern;
 import org.bson.Document;
 
 /**
- * A database of MongoDB. Its tables are collections: nothing is asked of it in SQL. Rows are read
- * from it so far, not searched, summed up or written.
+ * A database of MongoDB. Its tables are collections: nothing is asked of it in SQL.
  */
 public final class MongoDatabase implements Database {
   /** A pattern the server cannot read. */
@@ -50,6 +49,10 @@ public final class MongoDatabase implements Database {
 
   MongoCollection<Document> collection(AtTable table) {
     return client.getDatabase(name).getCollection(table.name());
+  }
+
+  MongoCollection<Document> collection(String collection) {
+    return client.getDatabase(name).getCollection(collection);
   }
 
   /** The session to read and write in, or null outside of a transaction. */

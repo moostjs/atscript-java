@@ -74,15 +74,30 @@ final class MongoValues {
       boolean small = d == Math.rint(d) && Math.abs(d) <= Integer.MAX_VALUE;
       return small && !(d == 0 && 1 / d < 0) ? (Object) (int) d : (Object) d;
     }
+    if (value instanceof String text) {
+      return whole(text);
+    }
     if (value instanceof List<?> list) {
       return mapped(list, MongoValues::plain);
     }
     if (value instanceof Map<?, ?> map) {
       Document out = new Document();
-      map.forEach((key, one) -> out.put((String) key, plain(one)));
+      map.forEach((key, one) -> out.put(whole((String) key), plain(one)));
       return out;
     }
     return value;
+  }
+
+  /** Half of a character is no text: the driver would store bytes no other one can read. */
+  private static String whole(String text) {
+    for (int i = 0; i < text.length(); i++) {
+      if (Character.isSurrogate(text.charAt(i))) {
+        return new String(
+                text.getBytes(java.nio.charset.StandardCharsets.UTF_16BE),
+                java.nio.charset.StandardCharsets.UTF_16BE);
+      }
+    }
+    return text;
   }
 
   private static List<Object> mapped(

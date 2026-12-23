@@ -64,6 +64,10 @@ class TableReaderTest {
     return live("");
   }
 
+  static ConnectionString address(String part) {
+    return new ConnectionString(System.getProperty("database.url").replace("{part}", part));
+  }
+
   /** {@code {part}} in the address is that part of a recording. */
   static Database live(String part) {
     String url = System.getProperty("database.url");
@@ -71,7 +75,7 @@ class TableReaderTest {
       return null;
     }
     if (url.startsWith("mongodb:")) {
-      ConnectionString address = new ConnectionString(url.replace("{part}", part));
+      ConnectionString address = address(part);
       return new MongoDatabase(MongoClients.create(address), address.getDatabase(), CIPHER);
     }
     HikariConfig config = new HikariConfig();

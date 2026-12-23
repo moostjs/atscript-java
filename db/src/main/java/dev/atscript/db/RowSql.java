@@ -321,7 +321,7 @@ final class RowSql {
   }
 
   /** What an UPDATE sets, and where. */
-  final class Update {
+  final class Update implements RowStore.Change {
     private final StringBuilder set = new StringBuilder();
     private final List<Object> params = new ArrayList<>();
     private final Map<String, Object> written = new HashMap<>();
@@ -354,9 +354,9 @@ final class RowSql {
       return this;
     }
 
-    Update bump(AtColumn version) {
+    @Override
+    public void bump(AtColumn version) {
       next(version).append(Sql.quote(version.name())).append(" + 1");
-      return this;
     }
 
     /** The one row of a filter, when its version is still {@code expected}. */

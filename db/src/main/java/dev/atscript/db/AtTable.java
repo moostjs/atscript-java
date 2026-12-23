@@ -76,6 +76,9 @@ public final class AtTable {
   /** This table and those its relations lead to, made when they are asked for. */
   private final Map<AtNode, AtTable> known;
 
+  /** Objects a patch does not change field by field: a new one takes their place. */
+  private final Set<String> wholeObjects;
+
   private volatile FieldGate gate;
 
   private AtTable(AtNode type, Map<AtNode, AtTable> known) {
@@ -91,12 +94,17 @@ public final class AtTable {
       columns.put(column.path(), column);
     }
     Map<String, Empty> objects = new LinkedHashMap<>();
+    Set<String> whole = new java.util.HashSet<>();
     for (Object raw : list("objects")) {
       Map<String, Object> object = object(raw);
       objects.put(
           (String) object.get("path"),
           Empty.valueOf(((String) object.get("empty")).toUpperCase(java.util.Locale.ROOT)));
+      if (object.containsKey("whole")) {
+        whole.add((String) object.get("path"));
+      }
     }
+    this.wholeObjects = Set.copyOf(whole);
     List<RowId> rowIds = new ArrayList<>();
     for (Object raw : list("ids")) {
       rowIds.add(new RowId(strings(object(raw).get("fields")), (String) object(raw).get("source")));
@@ -165,6 +173,11 @@ public final class AtTable {
       table = table == null ? made : table;
     }
     return table;
+  }
+
+  /** A table this one is linked with, by its type. */
+  AtTable linked(AtNode type) {
+    return of(type, known);
   }
 
   /** The table a relation leads to. */
@@ -362,6 +375,29 @@ public final class AtTable {
             .filter(one -> one == column || one.path().startsWith(path + "."))
             .toList()
         : List.of(column);
+  }
+
+  boolean wholeObject(String path) {
+    return wholeObjects.contains(path);
+  }
+
+  /** The fields right in an object that may be missing, objects as well. */
+  List<String> optionalIn(String path) {
+    List<String> out = new ArrayList<>();
+    for (AtColumn column : below(path)) {
+      if (!column.within() && column.optional() && column.path().indexOf('.', path.length() + 1) < 0) {
+        out.add(column.path());
+      }
+    }
+    objects.forEach(
+        (at, empty) -> {
+          if (empty != Empty.REQUIRED
+              && at.startsWith(path + ".")
+              && at.indexOf('.', path.length() + 1) < 0) {
+            out.add(at);
+          }
+        });
+    return out;
   }
 
   /** The columns of an object kept as columns. */

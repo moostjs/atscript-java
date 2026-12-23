@@ -1,5 +1,6 @@
 package dev.atscript.db;
 
+import dev.atscript.AtNode;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -10,8 +11,21 @@ final class WriteLayout {
   /** A value filled in where a row has none: {@code value}, or what {@code function} makes. */
   record Default(String path, Object value, String function) {}
 
-  /** {@code to}: the columns of the target, where the database does not tell which key is wrong. */
-  record ForeignKey(List<String> fields, List<String> columns, String target, List<String> to) {}
+  /**
+   * @param to the columns of the target, where the database does not tell which key is wrong; or its
+   *     fields, where the application has to look for the row
+   * @param table the target, for the application to look; else null
+   */
+  record ForeignKey(
+      List<String> fields, List<String> columns, String target, List<String> to, AtNode table) {}
+
+  /**
+   * Rows of another table that refer to those of this one by {@code to}, where it is up to the
+   * application what becomes of them when a row goes.
+   */
+  record Reference(
+      AtNode table, List<String> fields, List<String> to, String onDelete,
+      Map<String, Object> defaults) {}
 
   /** {@code names}: what the database may call the index. */
   record Unique(String name, List<String> names, List<String> fields, List<String> columns) {}
@@ -30,6 +44,7 @@ final class WriteLayout {
   final List<String> requiredOnInsert;
   final List<String> requiredOnReplace;
   final List<ForeignKey> foreignKeys;
+  final List<Reference> references;
   final List<Unique> uniques;
   final int depth;
 
@@ -63,7 +78,20 @@ final class WriteLayout {
                         strings(f, "fields"),
                         strings(f, "columns"),
                         (String) f.get("target"),
-                        strings(f, "to")))
+                        strings(f, "to"),
+                        (AtNode) f.get("table")))
+            .toList();
+    references =
+        list("references").stream()
+            .map(Values::object)
+            .map(
+                r ->
+                    new Reference(
+                        (AtNode) r.get("table"),
+                        strings(r, "fields"),
+                        strings(r, "to"),
+                        (String) r.get("onDelete"),
+                        Values.object(r.get("defaults"))))
             .toList();
     uniques =
         list("uniques").stream()

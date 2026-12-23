@@ -19,9 +19,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.function.Function;
 import java.util.function.Predicate;
-import java.util.function.Supplier;
 
 /**
  * Writes rows of one table, with the related rows given inside them. A write has two steps: rows are
@@ -76,11 +74,11 @@ final class RowWriter {
   }
 
   private final AtTable table;
-  private final Database database;
   private final ServerValues values;
   private final WriteLayout layout;
   private final RowKeys keys;
-  private final RowSql sql;
+  private final RowStore store;
+  private final References references;
   private final WriteErrors errors;
   private final AtColumn version;
   private final boolean normalizes;
@@ -90,11 +88,11 @@ final class RowWriter {
 
   RowWriter(AtTable table, RowWriters writers) {
     this.table = table;
-    this.database = writers.database;
     this.values = new ServerValues(table, writers.uuids);
     this.layout = table.writes();
     this.keys = new RowKeys(table);
-    this.sql = new RowSql(table, database);
+    this.store = RowStore.of(table, writers.database);
+    this.references = new References(table, store, writers);
     this.errors = new WriteErrors(table);
     this.version =
         table.versionColumn() == null ? null : table.columns().get(table.versionColumn());
@@ -124,8 +122,8 @@ final class RowWriter {
     return checks;
   }
 
-  RowSql sql() {
-    return sql;
+  RowStore store() {
+    return store;
   }
 
   AtColumn version() {
@@ -162,15 +160,20 @@ final class RowWriter {
     return errors.writing(
         () -> {
           if (!checks.in(rows)) {
-            return new Stored(store(rows, ignore), rows);
+            return stored(rows, ignore);
           }
           RelatedChecks.Plan plan = checks.planInsert(rows, level, null);
           checks.check(rows, WriteMode.INSERT, level, null, true);
           related.insertTo(rows, level);
-          Stored stored = new Stored(store(rows, ignore), rows);
+          Stored stored = stored(rows, ignore);
           related.insertRest(stored.without(InsertIgnoring.CONFLICT), level, plan);
           return stored;
         });
+  }
+
+  private Stored stored(List<Map<String, Object>> rows, boolean ignore) {
+    references.check(rows, Set.of());
+    return new Stored(store.insert(rows, ignore), rows);
   }
 
   Stored insertAll(List<Map<String, Object>> rows, Level level) {
@@ -194,36 +197,6 @@ final class RowWriter {
       }
       values.fillIn(row, now, false);
     }
-  }
-
-  private List<Object> store(List<Map<String, Object>> rows, boolean ignore) {
-    List<Object[]> cells = rows.stream().map(sql::cells).toList();
-    return ignore ? new InsertIgnoring(table, database, sql).run(cells) : store(cells);
-  }
-
-  /** Inserts the rows and gives their ids. */
-  private List<Object> store(List<Object[]> cells) {
-    List<RowSql.Insert> inserts = sql.inserts(cells);
-    return inserts.size() < 2
-        ? store(cells, inserts)
-        : database.transaction(() -> store(cells, inserts));
-  }
-
-  private List<Object> store(List<Object[]> cells, List<RowSql.Insert> inserts) {
-    List<Object> out = new ArrayList<>(cells.size());
-    for (RowSql.Insert insert : inserts) {
-      Function<String, Object> written = sql.written(cells.get(insert.first()));
-      if (sql.keys().isEmpty()) {
-        sql.writing(written, () -> database.update(insert.sql()));
-        out.addAll(Collections.nCopies(insert.rows(), null));
-        continue;
-      }
-      List<Object[]> rows = cells.subList(insert.first(), insert.first() + insert.rows());
-      for (Object[] made : sql.writing(written, () -> sql.insert(insert, rows))) {
-        out.add(sql.id(cells.get(out.size()), made));
-      }
-    }
-    return out;
   }
 
   // ── Changes ───────────────────────────────────────────────────────────────
@@ -268,7 +241,7 @@ final class RowWriter {
   Changed replace(List<Item> items, Level level, boolean returnKeys) {
     return errors.writing(
         () -> {
-          Statement statement = item -> sql.replace(sql.cells(item.row));
+          Statement statement = item -> store.replace(item.row);
           List<Map<String, Object>> rows = rowsOf(items);
           if (!checks.in(rows)) {
             return change(items, true, returnKeys, null, statement);
@@ -368,11 +341,26 @@ final class RowWriter {
   }
 
   void removeAll(Map<String, Object> filter, ReadRules reads) {
-    errors.removing(() -> database.update(sql.deleteAll(within(filter, reads))));
+    errors.removing(() -> references.remove(within(filter, reads), false));
   }
 
   long remove(Map<String, Object> key, ReadRules reads) {
-    return errors.removing(() -> database.update(sql.delete(within(key, reads))));
+    return errors.removing(() -> references.remove(within(key, reads), true));
+  }
+
+  References references() {
+    return references;
+  }
+
+  /** Sets fields of rows that refer to others which are removed. */
+  void changeAll(Map<String, Object> values, Map<String, Object> filter, long now) {
+    RowPatch patch = new RowPatch(table, values);
+    stamp(patch, now);
+    RowStore.Change change = store.patch(patch, Map.of());
+    if (version != null && !RowPatch.exempt(table, values)) {
+      change.bump(version);
+    }
+    store.applyAll(change, filter);
   }
 
   private static List<Map<String, Object>> rowsOf(List<Item> items) {
@@ -420,7 +408,7 @@ final class RowWriter {
             read,
             filters.size() == 1 ? filters.get(0) : Map.of("$or", filters),
             ReadRules.ALL,
-            "");
+            false);
     // (rows may be found by different keys: one index for each)
     Map<Set<String>, Map<String, Map<String, Object>>> byKey = new HashMap<>();
     Set<Map<String, Object>> known = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -440,7 +428,7 @@ final class RowWriter {
     // (the database may compare keys in a way of its own: these are asked for one by one)
     for (int i = 0; known.size() < found.size() && i < out.size(); i++) {
       if (out.get(i) == null && needed.test(items.get(i))) {
-        List<Map<String, Object>> own = find(read, items.get(i).filter, ReadRules.ALL, " LIMIT 1");
+        List<Map<String, Object>> own = find(read, items.get(i).filter, ReadRules.ALL, true);
         out.set(i, own.isEmpty() ? null : own.get(0));
       }
     }
@@ -456,12 +444,13 @@ final class RowWriter {
 
   private interface Statement {
     /** The changes of a row, or null for none. */
-    RowSql.Update of(Item item);
+    RowStore.Change of(Item item);
   }
 
   /** {@code needed}: rows whose related rows are written already. */
   private Changed change(
       List<Item> items, boolean whole, boolean returnKeys, boolean[] needed, Statement statement) {
+    references.check(rowsOf(items), Set.of());
     boolean[] matched = new boolean[items.size()];
     long modified = 0;
     List<Map<String, Object>> stored = new ArrayList<>();
@@ -470,12 +459,14 @@ final class RowWriter {
       if (version != null && item.row.containsKey(version.path())) {
         throw RequestException.versionWrite(version.path());
       }
-      RowSql.Update update = statement.of(item);
+      RowStore.Change update = statement.of(item);
       if (update == null) {
         // (nothing to write, but the client learns whether there is such a row)
-        matched[i] = database.count(sql.count(item.filter)) > 0;
+        matched[i] = store.count(item.filter) > 0;
         if (returnKeys) {
-          stored.addAll(keysOf(item.filter, ""));
+          store
+              .find(store.keys, item.filter, true, false)
+              .forEach(cells -> stored.add(store.filter(cells)));
         }
       } else {
         boolean bumps =
@@ -484,24 +475,11 @@ final class RowWriter {
         if (bumps) {
           update.bump(version);
         }
-        boolean returned = returnKeys && table.dialect().returnsRows();
-        List<Map<String, Object>> found =
-            returnKeys && !returned ? keysOf(item.filter, table.dialect().locked()) : List.of();
-        Sql text =
-            update.where(
-                found.isEmpty() ? item.filter : found.get(0), version, item.expected, returned);
-        long changed;
-        if (returned) {
-          List<Object[]> keys =
-              sql.writing(update.written(), () -> database.select(text, sql.keys()));
-          keys.forEach(cells -> stored.add(filter(cells)));
-          changed = keys.size();
-        } else {
-          changed = sql.writing(update.written(), () -> database.update(text));
-          stored.addAll(changed > 0 ? found : List.of());
-        }
-        matched[i] = changed > 0;
-        modified += changed;
+        RowStore.Applied applied =
+            store.apply(update, item.filter, version, item.expected, returnKeys);
+        stored.addAll(applied.keys());
+        matched[i] = applied.count() > 0;
+        modified += applied.modified();
       }
       if (!matched[i] && (item.strict || needed != null && needed[i])) {
         String message = "The record changed during the write — nothing was written, retry";
@@ -518,7 +496,7 @@ final class RowWriter {
         || layout.arrays.stream().anyMatch(path -> Values.at(item.row, path) instanceof Map);
   }
 
-  private RowSql.Update patch(Item item, long now) {
+  private RowStore.Change patch(Item item, long now) {
     Map<String, Object> row = item.row;
     table.relations().forEach(relation -> row.remove(relation.name()));
     row.keySet().removeAll(item.key.keySet());
@@ -528,13 +506,17 @@ final class RowWriter {
     if (patch.isEmpty() && item.expected == null) {
       return null;
     }
+    stamp(patch, now);
+    return store.patch(patch, lists(item, patch));
+  }
+
+  private void stamp(RowPatch patch, long now) {
     for (String path : layout.now) {
       if (path.indexOf('.') < 0) {
         patch.values.put(path, now);
       }
     }
     layout.count.forEach(path -> patch.ops.put(path, new Values.FieldOp(false, 1)));
-    return sql.patch(patch, lists(item, patch));
   }
 
   private boolean derived(String name) {
@@ -548,8 +530,7 @@ final class RowWriter {
       return Map.of();
     }
     List<AtColumn> columns = new ArrayList<>(patch.read());
-    List<Object[]> found =
-        database.select(sql.select(columns, item.filter, " LIMIT 1" + table.dialect().locked()), columns);
+    List<Object[]> found = store.find(columns, item.filter, true, true);
     Map<String, List<Object>> out = new LinkedHashMap<>();
     for (int i = 0; i < columns.size(); i++) {
       AtColumn column = columns.get(i);
@@ -600,11 +581,16 @@ final class RowWriter {
     checks.checkGiven(rows, mode, level, written, links);
   }
 
-  /** Validates rows that are to be inserted. */
-  void checkNew(List<Map<String, Object>> given) {
+  /** Checks rows that are to be inserted; those they refer to may be yet to come. */
+  void checkNew(List<Map<String, Object>> given, Set<AtTable> written) {
     List<Map<String, Object>> rows = copies(given);
     fresh(rows, 0);
     validate(rows, WriteMode.INSERT, false);
+    errors.writing(
+        () -> {
+          references.check(rows, written);
+          return null;
+        });
   }
 
   private void requireDepth(List<Map<String, Object>> rows, Level level) {
@@ -753,7 +739,7 @@ final class RowWriter {
       }
       Map<String, Object> none = new LinkedHashMap<>();
       none.put(path, null);
-      if (database.count(sql.count(Map.of("$and", List.of(item.filter, none)))) > 0) {
+      if (store.count(Map.of("$and", List.of(item.filter, none))) > 0) {
         throw invalid(List.of(required(path)), item.at);
       }
     }
@@ -833,20 +819,19 @@ final class RowWriter {
 
   long count(Map<String, Object> filter) {
     table.gate().values(filter);
-    return database.count(sql.count(filter));
+    return store.count(filter);
   }
 
   /** Some fields of the rows that meet a filter, by path. */
   List<Map<String, Object>> find(
-      List<String> fields, Map<String, Object> filter, ReadRules reads, String after) {
+      List<String> fields, Map<String, Object> filter, ReadRules reads, boolean one) {
     table.gate().values(filter);
     List<AtColumn> columns = table.columns(fields);
     List<Map<String, Object>> out = new ArrayList<>();
-    Sql select = sql.select(columns, within(filter, reads), after);
-    for (Object[] cells : database.select(select, columns)) {
+    for (Object[] cells : store.find(columns, within(filter, reads), one, false)) {
       Map<String, Object> row = new LinkedHashMap<>();
       for (int i = 0; i < cells.length; i++) {
-        row.put(fields.get(i), RowPlan.value(columns.get(i), cells[i]));
+        row.put(fields.get(i), store.value(columns.get(i), cells[i]));
       }
       out.add(row);
     }
@@ -856,23 +841,7 @@ final class RowWriter {
   /** The version of a row, or null when there is none. */
   Object versionOf(Item item) {
     item.key.forEach((path, value) -> table.columns().get(path).kinds().check(path, value));
-    List<Object[]> found =
-        database.select(
-            sql.select(List.of(version), item.filter, " LIMIT 1"), List.of(version));
+    List<Object[]> found = store.find(List.of(version), item.filter, true, false);
     return found.isEmpty() ? null : found.get(0)[0];
-  }
-
-  private List<Map<String, Object>> keysOf(Map<String, Object> filter, String after) {
-    return database.select(sql.select(sql.keys(), filter, " LIMIT 1" + after), sql.keys()).stream()
-        .map(this::filter)
-        .toList();
-  }
-
-  private Map<String, Object> filter(Object[] cells) {
-    Map<String, Object> out = new LinkedHashMap<>();
-    for (int i = 0; i < cells.length; i++) {
-      out.put(sql.keys().get(i).path(), cells[i]);
-    }
-    return out;
   }
 }

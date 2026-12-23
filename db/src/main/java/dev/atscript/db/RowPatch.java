@@ -40,7 +40,7 @@ final class RowPatch {
           }
           boolean object = table.objects().containsKey(path);
           if (!(value instanceof Map)) {
-            if (value == null && object) {
+            if (value == null && object && !table.dialect().documents()) {
               // (all of them may be null when the object may)
               optional(path).forEach(leaf -> values.put(leaf, null));
             } else {
@@ -56,11 +56,22 @@ final class RowPatch {
             } else {
               arrays.put(path, given);
             }
+          } else if (object && table.wholeObject(path)) {
+            values.put(path, value);
           } else if (layout.merge.contains(path)) {
             object(given, path + ".");
           } else if (object) {
             object(given, path + ".");
             // (the object is a new one: what it leaves out is gone, but for what it cannot know)
+            if (table.dialect().documents()) {
+              for (String field : table.optionalIn(path)) {
+                if (!given.containsKey(field.substring(path.length() + 1))
+                    && !secrets.contains(field)) {
+                  values.put(field, null);
+                }
+              }
+              return;
+            }
             for (String leaf : optional(path)) {
               if (!written(leaf) && !kept(leaf, path, given)) {
                 values.put(leaf, null);

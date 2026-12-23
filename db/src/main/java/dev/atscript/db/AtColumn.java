@@ -240,6 +240,11 @@ public final class AtColumn {
     return (String) raw.get("default");
   }
 
+  /** The first number a key that is counted up gets, where the application counts; or null. */
+  Number start() {
+    return (Number) raw.get("start");
+  }
+
   /** Whether the database fills the default in. */
   boolean nativeDefault() {
     return raw.containsKey("native");

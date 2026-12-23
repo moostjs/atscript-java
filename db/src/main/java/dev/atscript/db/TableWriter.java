@@ -32,7 +32,7 @@ public final class TableWriter {
   private final Clock clock;
   private final RowWriter writer;
   private final RowKeys keys;
-  private final RowSql sql;
+  private final RowStore store;
 
   /** The view the rows are read through, or null. */
   private final RowSource view;
@@ -56,7 +56,7 @@ public final class TableWriter {
     this.clock = clock;
     this.writer = new RowWriters(database, clock, uuids).of(table);
     this.keys = new RowKeys(table);
-    this.sql = writer.sql();
+    this.store = writer.store();
   }
 
   // ── Endpoints ─────────────────────────────────────────────────────────────
@@ -318,6 +318,9 @@ public final class TableWriter {
   /** The filters of rows by the ids an insert gave. */
   private List<Map<String, Object>> filters(List<Object> ids) {
     List<Map<String, Object>> out = new ArrayList<>();
+    if (table.primaryKey().isEmpty()) {
+      return out;
+    }
     for (Object id : ids) {
       if (id instanceof Map) {
         out.add(Values.object(id));
@@ -333,7 +336,7 @@ public final class TableWriter {
     if (check == null) {
       return;
     }
-    if (sql.keys().isEmpty()) {
+    if (store.keys.isEmpty()) {
       throw new IllegalStateException(
           table.name() + " has no primary key: writes cannot be checked");
     }
@@ -354,8 +357,7 @@ public final class TableWriter {
           public long matching(Map<String, Object> condition) {
             return rows.isEmpty()
                 ? 0
-                : database.count(
-                    sql.count(Map.of("$and", List.of(Map.of("$or", rows), condition))));
+                : store.count(Map.of("$and", List.of(Map.of("$or", rows), condition)));
           }
         });
   }

@@ -51,6 +51,8 @@ export interface TColumnLayout {
   default?: string
   /** The database fills the default in. */
   native?: 1
+  /** The first number of `increment` (MongoDB). */
+  start?: number
   /** Where a table declares some, only dimensions may be grouped by and only measures summed up. */
   role?: 'dimension' | 'measure'
   /** The field with the currency or unit of this one: only amounts of the same one add up. */
@@ -64,8 +66,20 @@ export interface TForeignKeyLayout {
   fields: string[]
   columns: string[]
   target: string
-  /** The columns of the target, for SQLite. */
+  /** The columns of the target, for SQLite; its fields, for MongoDB. */
   to?: string[]
+  /** The target, where the application has to look for the row (MongoDB). */
+  table?: number
+}
+
+/** Rows of another table that refer to those of this one, and what becomes of them when it goes (MongoDB). */
+export interface TReferenceLayout {
+  table: number
+  fields: string[]
+  to: string[]
+  onDelete: string
+  /** The values of the fields for `setDefault`. */
+  defaults?: Record<string, unknown>
 }
 
 /** What a write does beside storing what it is given. Paths are those of fields. */
@@ -95,6 +109,7 @@ export interface TWriteLayout {
   requiredOnInsert?: string[]
   requiredOnReplace?: string[]
   foreignKeys?: TForeignKeyLayout[]
+  references?: TReferenceLayout[]
   /** Unique indexes, with the names the database may report. */
   uniques?: Array<{ name: string; names: string[]; fields: string[]; columns: string[] }>
   /** How many levels of related rows a client may write. */
@@ -157,7 +172,7 @@ export interface TTableLayout {
   version?: string
   columns: TColumnLayout[]
   /** Objects kept as columns, with what an object whose columns are all null stands for. */
-  objects?: Array<{ path: string; empty: TPresence }>
+  objects?: Array<{ path: string; empty: TPresence; /** One of several types: a patch puts a new one in its place (MongoDB). */ whole?: 1 }>
   /** Known paths without a column of their own: those inside JSON columns. */
   inside?: string[]
   /** Fields that are never read back, as annotated: those inside JSON columns too. */
@@ -298,6 +313,8 @@ function layoutOf(
       const { kind, fn } = fd.defaultValue
       column.default = kind === 'fn' ? fn : 'value'
       if (table.dbAdapter.nativeDefaultFns().has(fn)) column.native = 1
+      // (the application counts there)
+      if (documents && fd.defaultValue.start !== undefined) column.start = fd.defaultValue.start
     }
     if (table._meta.dimensions.includes(fd.path)) column.role = 'dimension'
     else if (table._meta.measures.includes(fd.path)) column.role = 'measure'
@@ -314,7 +331,11 @@ function layoutOf(
       if (!columns.some(column => column.path === path.slice(0, dot))) parents.add(path.slice(0, dot))
     }
   }
-  const objects = [...parents].map(path => ({ path, empty: presence(type, path) ?? 'required' }))
+  const objects = [...parents].map(path => ({
+    path,
+    empty: presence(type, path) ?? 'required',
+    ...(documents && !db.storedObjectType(table.flatMap.get(path)) ? { whole: 1 as const } : {}),
+  }))
   const relations = [...table.relations].map(([name, relation]: [string, any]) =>
     relationOf(table, name, relation, { db, rel, space }, nodeOf)
   )
@@ -362,7 +383,7 @@ function layoutOf(
     ...(table.hostComputedFields.size > 0 ? { host: Object.fromEntries([...table.hostComputedFields].map(([name, inputs]) => [name, [...inputs]])) } : {}),
     ...(relations.length > 0 ? { relations } : {}),
     ...(table.isWritable ? { entry: { target: nodeOf(table.entryTable.type), own: [...db.writableViewReadOnlyFields(type)] } } : {}),
-    ...(table.isView ? {} : { writes: writesOf(table, db) }),
+    ...(table.isView ? {} : { writes: writesOf(table, db, space, nodeOf) }),
     ...(search.length > 0 ? { search } : {}),
     ...(searchable.length > 0 ? { searchable } : {}),
     ...(geo.length > 0 ? { geo } : {}),
@@ -485,8 +506,13 @@ function relationOf(
   }
 }
 
+function targetOf(fk: any, tables: any[], nodeOf: (type: TAtscriptAnnotatedType) => number): Partial<TForeignKeyLayout> {
+  const target = tables.find(table => table.tableName === fk.targetTable)
+  return target ? { to: [...fk.targetFields], table: nodeOf(target.type) } : {}
+}
+
 /** The rules of the table's own write methods, some of which it keeps to itself. */
-function writesOf(table: any, db: any): TWriteLayout {
+function writesOf(table: any, db: any, space: any, nodeOf: (type: TAtscriptAnnotatedType) => number): TWriteLayout {
   const meta = table.getMetadata()
   const defaults: TWriteLayout['defaults'] = []
   const fillable = (path: string) => !path.includes('.') || table._nestedDefaultFillable(path)
@@ -507,13 +533,27 @@ function writesOf(table: any, db: any): TWriteLayout {
         columns,
       }
     })
+  const documents = dialectOf(table) === 'mongodb'
+  const tables: any[] = documents ? [...space._allTables] : []
   const foreignKeys = [...meta.foreignKeys.values()].map((fk: any) => ({
     fields: [...fk.fields],
     columns: [...(fk.physicalFields ?? fk.fields)],
     target: fk.targetTable,
     // (SQLite does not tell which key leads nowhere: it is asked for the row of each)
     ...(dialectOf(table) === 'sqlite' ? { to: [...(fk.physicalTargetFields ?? fk.targetFields)] } : {}),
+    ...(documents ? targetOf(fk, tables, nodeOf) : {}),
   }))
+  const references = tables.flatMap(other =>
+    [...other.foreignKeys.values()]
+      .filter((fk: any) => fk.targetTable === table.tableName && fk.onDelete && fk.onDelete !== 'noAction')
+      .map((fk: any) => ({
+        table: nodeOf(other.type),
+        fields: [...fk.fields],
+        to: [...fk.targetFields],
+        onDelete: fk.onDelete,
+        ...(fk.onDelete === 'setDefault' ? { defaults: other._literalDefaults(fk.fields) } : {}),
+      }))
+  )
   const all: Record<string, unknown[]> = {
     defaults,
     now: [...meta.onUpdateNow].filter(fillable),
@@ -531,6 +571,7 @@ function writesOf(table: any, db: any): TWriteLayout {
     requiredOnInsert: table._requiredFks('insert').map((fk: any) => fk.field),
     requiredOnReplace: table._requiredFks('replace').map((fk: any) => fk.field),
     foreignKeys,
+    references,
     uniques,
   }
   const depth = table.type.metadata.get('db.depth.limit')

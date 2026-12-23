@@ -21,7 +21,8 @@ import { sealed } from './encryption.ts'
 import { fill } from './fill.ts'
 import { nestedWritesOf, type TNestedTable } from './nested-requests.ts'
 import { rowsOf } from './requests.ts'
-import { driverOf, openTables, sameEachTime } from './space.ts'
+import { driverOf, Mongo, openTables, sameEachTime } from './space.ts'
+import { traceOf } from './mongo-trace.ts'
 import { validValues, writesOf } from './write-requests.ts'
 
 const here = import.meta.dirname
@@ -105,6 +106,7 @@ const recorder = { ...connection, getConnection: async () => connection }
 const driver = args.database ? driverOf(args.database) : recorder
 const sqlite = driver instanceof BetterSqlite3Driver
 const mysql = driver instanceof Mysql2Driver
+const trace = driver instanceof Mongo ? await traceOf(driver) : undefined
 const { models, space, runtime } = await openTables(args.root, driver)
 const graph = dumpGraph(models, runtime) as unknown as { tables: Record<string, TTableLayout> }
 const mounts = new Map<string, string>()
@@ -129,6 +131,7 @@ await app.init()
 if (args.database) {
   sameEachTime()
   await fill(driver as never, space, models)
+  await trace?.start()
 }
 Date.now = () => NOW
 Object.defineProperty(crypto, 'randomUUID', { value: () => UUID, configurable: true })
@@ -259,10 +262,10 @@ for (const [name, mount] of [...mounts].filter((_, i) => i % parts === part)) {
   const tables = around(base)
   const answers: unknown[] = []
   const adapter = space.get(typeOf(base)).getAdapter()
-  const dump = dumpOf(tables.map(at => graph.tables[at]!).filter(at => !at.view))
+  const dump = trace ? '' : dumpOf(tables.map(at => graph.tables[at]!).filter(at => !at.view))
   const all = async (sql: string) => (sqlite ? driver.all(sql) : adapter._exec().all(sql))
   const lines = async () => (await all(dump)).map((line: any) => line.line) as string[]
-  const before = args.database ? await lines() : []
+  const before = args.database && !trace ? await lines() : []
   const counted = tables.filter(at => graph.tables[at]!.columns.some(c => c.default === 'increment')).map(at => `'${graph.tables[at]!.name}'`)
   const recount = tables.flatMap(at => counters.get(quoted(graph.tables[at]!)) ?? [])
   const sequences = tables.flatMap(at =>
@@ -270,7 +273,7 @@ for (const [name, mount] of [...mounts].filter((_, i) => i % parts === part)) {
       .filter(c => c.default === 'increment')
       .map(c => `setval(pg_get_serial_sequence('${quoted(graph.tables[at]!)}', '${c.column}'), 1001, false)`)
   )
-  const restart = mysql || sequences.length === 0 ? undefined : sqlite ? `UPDATE sqlite_sequence SET seq = 1000 WHERE name IN (${counted.join(', ')}) RETURNING name AS line` : `SELECT (${sequences.join(' + ')})::text AS line`
+  const restart = mysql || trace || sequences.length === 0 ? undefined : sqlite ? `UPDATE sqlite_sequence SET seq = 1000 WHERE name IN (${counted.join(', ')}) RETURNING name AS line` : `SELECT (${sequences.join(' + ')})::text AS line`
   const requested = [
     ...writesOf(layout, typeOf(base), base, Number(args.count), !!args.database),
     ...nestedWritesOf(nestedTables.get(layout.node)!, node => nestedTables.get(node), Number(args.nested)),
@@ -294,6 +297,10 @@ for (const [name, mount] of [...mounts].filter((_, i) => i % parts === part)) {
       stored = new Map((found === 0 ? [] : found === 1 ? tables : [base]).map(at => [quoted(graph.tables[at]!), recorded.get(at)!]))
       statements = []
       await record(found)
+    } else if (trace) {
+      const response = (await send())!
+      const text = await response.text()
+      answers.push([method, at, body ?? null, 1, response.status, textAt(text), await trace.takeBack()])
     } else {
       try {
         await adapter.withTransaction(async () => {

@@ -291,7 +291,7 @@ final class RelatedRows {
                 ? null
                 : all != null
                     ? all.get(Values.keyText(parent))
-                    : writer.find(key, parentIs(field, parent), below.reads(), "");
+                    : writer.find(key, parentIs(field, parent), below.reads(), false);
         replaceFrom(relation, writer, ops.get("$replace"), parent, there, owned, below);
       }
       if (!objects(ops.get("$remove")).isEmpty()) {
@@ -372,7 +372,7 @@ final class RelatedRows {
     String field = relation.remote().get(0);
     Map<String, Object> filter = Map.of(field, Map.of("$in", replaced));
     for (Map<String, Object> child :
-        writer.find(together(key, field), filter, below.reads(), "")) {
+        writer.find(together(key, field), filter, below.reads(), false)) {
       List<Map<String, Object>> of = out.get(Values.keyText(child.get(field)));
       if (of == null) {
         return null;
@@ -527,7 +527,7 @@ final class RelatedRows {
     if (reads.scope() != null) {
       if (gone == null) {
         gone =
-            between.find(List.of(there), parentIs(here, parent), ReadRules.ALL, "").stream()
+            between.find(List.of(there), parentIs(here, parent), ReadRules.ALL, false).stream()
                 .map(row -> row.get(there))
                 .toList();
       }
@@ -536,7 +536,7 @@ final class RelatedRows {
       }
       String key = writer.table().primaryKey().get(0);
       gone =
-          writer.find(List.of(key), Map.of(key, Map.of("$in", gone)), reads, "").stream()
+          writer.find(List.of(key), Map.of(key, Map.of("$in", gone)), reads, false).stream()
               .map(row -> row.get(key))
               .toList();
       if (gone.isEmpty()) {

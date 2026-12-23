@@ -71,7 +71,8 @@ final class WriteErrors {
   }
 
   private Unique resolve(ConstraintViolation e) {
-    if (e.name() != null && (e.name().endsWith("_pkey") || e.name().equals("PRIMARY"))) {
+    if (e.name() != null && (e.name().endsWith("_pkey") || e.name().equals("PRIMARY")
+            || e.name().equals(MongoStore.PRIMARY))) {
       return new Unique("primaryKey", table.primaryKey());
     }
     for (WriteLayout.Unique unique : layout.uniques) {

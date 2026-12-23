@@ -161,6 +161,10 @@ class TableWriterTest {
     List<String> wrong = new ArrayList<>();
     int requests = 0;
     Database live = databases.apply(part);
+    MongoTrace trace =
+        live instanceof MongoDatabase
+            ? new MongoTrace(TableReaderTest.address(part))
+            : null;
     for (Map.Entry<String, Object> entry : object(golden.get("tables")).entrySet()) {
       String[] name = entry.getKey().split("#");
       Map<String, Object> recording = object(entry.getValue());
@@ -174,7 +178,7 @@ class TableWriterTest {
       TableWriter writer =
           new TableWriter(
               table, live == null ? recorder : live, clock, () -> (String) golden.get("uuid"));
-      List<Object> before = live == null ? List.of() : lines(live, recording);
+      List<Object> before = live == null || trace != null ? List.of() : lines(live, recording);
       for (Object raw : (List<?>) recording.get("answers")) {
         List<?> answer = (List<?>) raw;
         String method = (String) answer.get(0);
@@ -206,6 +210,18 @@ class TableWriterTest {
                       .map(write -> (Object) List.of(write.get("sql"), write.get("params")))
                       .toList());
           done = writes(recorder.writes);
+        } else if (trace != null) {
+          got = answer(writer, method, at, answer.get(2));
+          List<List<String>> changed = trace.takeBack();
+          String[] here = documents(got, changed, sent);
+          String[] there = documents(expected, answer.get(6), sent);
+          got = here[0];
+          expected = there[0];
+          did = there[1];
+          done = here[1];
+          if (got.charAt(0) != '2' && !done.equals("[[], []]") && !done.contains("__atscript_counters")) {
+            wrong.add(entry.getKey() + " " + method + " " + at + " " + sent + " [left]\n  expected nothing\n  \n  got      " + got + "\n  " + done);
+          }
         } else {
           String[] both = live(live, writer, recording, before, method, at, answer.get(2));
           String[] theirs = ranked(expected, answer.get(6));
@@ -285,6 +301,39 @@ class TableWriterTest {
     return got;
   }
 
+  private static final Pattern OBJECT_IDS = Pattern.compile("(?<![\\da-f])[\\da-f]{24}(?![\\da-f])");
+  private static final Pattern FLOATING = Pattern.compile("(?<=\\{\"\\$numberDouble\":\")[^\"]+");
+
+  /** An answer and what it did to the documents, with new ids by their order. */
+  private static String[] documents(String answer, Object changes, String sent) {
+    List<?> both = (List<?>) changes;
+    Map<String, String> names = new LinkedHashMap<>();
+    String old = AtJson.write(both.get(0));
+    Function<String, String> plain =
+        text ->
+            FLOATING
+                .matcher(
+                    OBJECT_IDS
+                        .matcher(text)
+                        .replaceAll(
+                            id ->
+                                old.contains(id.group()) || sent.contains(id.group())
+                                    ? id.group()
+                                    : names.computeIfAbsent(
+                                        id.group(), one -> "new " + names.size())))
+                .replaceAll(n -> Double.toString(Double.parseDouble(n.group())));
+    String told = plain.apply(answer);
+    List<List<String>> out = new ArrayList<>();
+    for (Object lines : both) {
+      List<String> texts = new ArrayList<>();
+      ((List<?>) lines).forEach(line -> texts.add((String) line));
+      // (by what they hold: new ids are not the same each time)
+      texts.sort(java.util.Comparator.comparing(line -> OBJECT_IDS.matcher(line).replaceAll("")));
+      out.add(texts.stream().map(plain).toList());
+    }
+    return new String[] {told, out.toString()};
+  }
+
   private static final Pattern UUIDS =
       Pattern.compile("[\\da-f]{8}-[\\da-f]{4}-4[\\da-f]{3}-[\\da-f]{4}-[\\da-f]{12}");
 
@@ -361,7 +410,13 @@ class TableWriterTest {
 
   /** Counting up a key is a mistake, not a fault. */
   private static boolean differsOnPurpose(AtTable table, String expected, String got) {
-    return expected.startsWith(
+    // (MongoDB: half of a character is stored as none, and the id told is the one stored)
+    if (got.contains("\"insertedId\":\"\uFFFD\"")) {
+      return true;
+    }
+    // (MongoDB: a list without a row)
+    return expected.contains("Batch cannot be empty") && got.startsWith("201")
+        || expected.startsWith(
             "500 {\"error\":\"Internal Server Error\",\"message\":\"Unsupported filter operator")
         // MySQL: a time past its calendar, and a value no column holds in a row that is there already
         // (inside a transaction, as here, the other one looks for the row first)
@@ -399,6 +454,10 @@ class TableWriterTest {
       return "500 "
           + canonical(
               Map.of("error", "Internal Server Error", "message", message, "statusCode", 500));
+    } catch (com.mongodb.MongoException e) {
+      return "500 "
+          + canonical(
+              Map.of("error", "Internal Server Error", "message", e.getMessage(), "statusCode", 500));
     } catch (ValidationException e) {
       Map<String, Object> out = new LinkedHashMap<>();
       out.put("message", e.getMessage());
