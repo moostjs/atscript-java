@@ -304,12 +304,10 @@ class TableWriterTest {
               false));
 
   /**
-   * Counting up a key is a mistake, not a fault. The other server takes an operator deep inside a
-   * sealed value for the value, and keeps it. So is a list of too few numbers for a vector.
+   * Counting up a key is a mistake, not a fault. So is a list of too few numbers for a vector.
    */
   private static boolean differsOnPurpose(String expected, String got) {
-    return got.contains("ARRAY_OP_ON_JSON") && !expected.contains("ARRAY_OP_ON_JSON")
-        || expected.startsWith("500") && got.contains("Invalid vector: ")
+    return expected.startsWith("500") && got.contains("Invalid vector: ")
         || expected.startsWith(
         "500 {\"error\":\"Internal Server Error\",\"message\":\"Unsupported filter operator");
   }

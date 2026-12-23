@@ -30,6 +30,9 @@ final class TotalsReader {
           "$count", "$search", "$index", "$from", "$with", "$actions");
 
   /** How large an expression may get, with those it reads written out in it; and all of a query. */
+  /** The kinds of values that have a sum. */
+  private static final Set<String> ADDED_UP = Set.of("number", "integer", "decimal", "long");
+
   private static final int MAX_NODES = 256;
   private static final int MAX_ALL_NODES = 1024;
 
@@ -220,6 +223,7 @@ final class TotalsReader {
     conditions(controls, where -> {});
     page(controls);
     checkConditions("$having", controls.get("$having"));
+    conditions(controls, where -> check(where, inner));
     for (Object raw : list(resolved.get("buckets"))) {
       String field = (String) Values.object(raw).get("field");
       AtColumn held = inner.result(field).held();
@@ -244,7 +248,6 @@ final class TotalsReader {
             // (one row for each group there: its keys tell them apart)
             inner.groupBy.stream().map(key -> inner.result(key).column().name()).toList());
     values(level);
-    conditions(own, where -> check(where, inner));
     TotalsSql sql =
         new TotalsSql(
             level,
@@ -366,6 +369,16 @@ final class TotalsReader {
       if (!groups.contains(path)) {
         throw RequestException.invalidQuery(
             path, "$having key \"" + path + "\" must be an aggregate alias or a $groupBy field");
+      }
+    }
+    // (the number of groups has no order)
+    if (level.get("$sort") instanceof Map<?, ?> keys && !Boolean.TRUE.equals(level.get("$count"))) {
+      for (Object key : keys.keySet()) {
+        if (!aliases.contains(key) && !groups.contains(key)) {
+          throw RequestException.invalidQuery(
+              (String) key,
+              "$sort key \"" + key + "\" must be an aggregate alias or a $groupBy field");
+        }
       }
     }
     for (List<String> some : List.of(groups, totals, times, plain, List.copyOf(sorted))) {
@@ -611,6 +624,23 @@ final class TotalsReader {
               "Expression \"" + entry.get("alias") + "\" requires \"" + column.quantity()
                   + "\" in $groupBy — quantity-ref-tagged fields must be grouped by their"
                   + " dimension");
+        }
+      }
+    }
+    // (a mere number of groups adds nothing up)
+    if (!Boolean.TRUE.equals(level.get("$count")) || level.get("$having") != null) {
+      for (Object item : list(level.get("$select"))) {
+        if (Aggregates.isAggregateExpr(item)) {
+          Map<String, Object> entry = Values.object(item);
+          Object fn = entry.get("$fn");
+          if ((fn.equals("sum") || fn.equals("avg"))
+              && entry.get("$field") instanceof String field
+              && table.columns().containsKey(field)
+              && !ADDED_UP.contains(table.columns().get(field).design())) {
+            issues.add(
+                "Field \"" + field + "\" is not numeric — " + fn
+                    + " needs a number, decimal or long field");
+          }
         }
       }
     }

@@ -9,9 +9,9 @@
   },
   "devDependencies": {
     "@atscript/core": "0.2.49",
-    "@atscript/db": "0.1.235",
-    "@atscript/db-client": "0.1.235",
-    "@atscript/db-postgres": "0.1.235",
+    "@atscript/db": "0.1.236",
+    "@atscript/db-client": "0.1.236",
+    "@atscript/db-postgres": "0.1.236",
     "@atscript/typescript": "0.2.49",
     "@atscript/ui": "0.1.236",
     "@atscript/ui-fns": "0.1.236",

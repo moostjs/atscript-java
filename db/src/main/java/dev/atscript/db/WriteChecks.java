@@ -70,7 +70,7 @@ final class WriteChecks implements ValidatorPlugin {
             + " or nested objects without @db.patch.strategy \"merge\"");
     TEXTS.put(
         "ARRAY_OP_ON_JSON",
-        "Array patch operators are not supported on a @db.json field — send the whole array");
+        "Array patch operators are not supported on a @db.json or @db.encrypted field — send the whole array");
     TEXTS.put(
         "FIELD_OP_NOT_NUMERIC",
         "Field operations ($inc/$dec/$mul) can only be applied to numeric fields");

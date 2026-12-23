@@ -124,8 +124,10 @@ final class RowSource {
   /** The nearest rows, each told how near it is. */
   Found near(
       List<AtColumn> shown, List<AtColumn> keys, Sql where, Ranking near, long limit, Long skip) {
-    List<AtColumn> columns = with(shown, keys);
-    Sql page = near.select(names(columns) + ", ", rowsOf(where)).then(Ranking.ORDER + " LIMIT ?");
+    List<AtColumn> columns = with(shown, with(keys, near.ties()));
+    StringBuilder order = new StringBuilder(Ranking.ORDER);
+    near.ties().forEach(tie -> order.append(", ").append(Sql.quote(tie.name())).append(" ASC"));
+    Sql page = near.select(names(columns) + ", ", rowsOf(where)).then(order + " LIMIT ?");
     List<Object> params = new ArrayList<>(page.params());
     params.add(limit);
     if (skip != null) {

@@ -23,8 +23,13 @@ final class GeoSearch {
    *
    * @param most null for any distance
    * @param least null for none
+   * @param ties the primary key, so that a row is on one page only
    */
-  record Near(AtColumn column, Point point, Double most, Double least) implements Ranking {
+  record Near(AtColumn column, Point point, Double most, Double least, List<AtColumn> ties)
+      implements Ranking {
+    /** The database rounds a distance it tells, but not one it looks up: a millimeter is enough. */
+    private static final double ROUNDED = 0.001;
+
     @Override
     public Sql select(String columns, Sql from) {
       String name = Sql.quote(column.name());
@@ -33,7 +38,7 @@ final class GeoSearch {
       rows = Sql.join(List.of(rows, from), "", "SELECT " + columns, "");
       if (most != null) {
         // (says nothing new, but the database can look it up in the index)
-        rows = rows.and(within(name, point, most));
+        rows = rows.and(within(name, point, most + ROUNDED));
       }
       List<Object> params = new ArrayList<>(rows.params());
       String text = " FROM (" + rows.text() + ") AS \"_g\" WHERE " + DISTANCE + " IS NOT NULL";

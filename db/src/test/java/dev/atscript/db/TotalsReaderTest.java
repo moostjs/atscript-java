@@ -24,8 +24,6 @@ class TotalsReaderTest {
       Path.of(System.getProperty("tables.dir", "../conformance/golden/tables"));
   private static final Pattern MARK = Pattern.compile("\\$(\\d+)");
   private static final Pattern SOME = Pattern.compile("\\$(?:limit|skip)=");
-  private static final Pattern DIGITS =
-      Pattern.compile("CAST\\(CAST\\((\"\\w+\"|\\w+\\(\"[^\"]+\"\\)(?: FILTER \\(WHERE \"\\w+\"\\))?) AS BIGINT\\) AS TEXT\\)");
 
   /** Gives the rows the other server got, and remembers the statement. */
   static final class Recorder implements Database {
@@ -118,7 +116,6 @@ class TotalsReaderTest {
                 ? ""
                 : recorder.sent.text() + " " + AtJson.write(recorder.sent.params());
         requests++;
-        asked = asPatterns(asked, did);
         if (live != null && SOME.matcher(request).find() && got.startsWith("200 [")) {
           // (which of them a part has is left to the database too)
           expected = expected.substring(0, 4) + rows(expected);
@@ -144,24 +141,15 @@ class TotalsReaderTest {
 
   /**
    * Values a column cannot have are refused in the conditions of the outer of two levels too; there
-   * the other server leaves them to the database. It looks for a search index only when it needs it,
-   * and then fails.
+   * the other server checks patterns only, and leaves the rest to the database. It looks for a search
+   * index only when it needs it, and then fails.
    */
   private static boolean refusedOnPurpose(String request, String expected, String got) {
-    return expected.contains("operator does not exist: ") && expected.contains(" ~")
-        || got.startsWith("400")
+    return got.startsWith("400")
         && (got.contains("Search index ") && expected.startsWith("500")
             || got.contains("Invalid filter value for ")
                 && request.contains("$from=")
                 && !expected.startsWith("500"));
-  }
-
-  /**
-   * The other server compares the least or first of some integers with a pattern as they are, which
-   * the database refuses; here with their digits, as an integer field anywhere else.
-   */
-  private static String asPatterns(String asked, String did) {
-    return DIGITS.matcher(did).replaceAll("$1").equals(asked) ? did : asked;
   }
 
   private static int rows(String answer) {

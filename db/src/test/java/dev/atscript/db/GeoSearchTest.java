@@ -76,7 +76,11 @@ class GeoSearchTest {
     assertEquals(List.of("x", 4.9, 52.4, 500.0, 1000L), recorder.sent.params());
     reader.geo("$center=1,2&$maxDistance=10", near, ActionRules.ALL);
     assertEquals(
-        List.of(1.0, 2.0, 4.9, 52.4, 500.0, 1.0, 2.0, 10.0, 10.0, 1000L), recorder.sent.params());
+        List.of(1.0, 2.0, 4.9, 52.4, 500.0, 1.0, 2.0, 10.001, 10.0, 1000L),
+        recorder.sent.params());
+    assertTrue(
+        recorder.sent.text().endsWith(" ORDER BY \"__atscript_distance\" ASC, \"id\" ASC LIMIT ?"),
+        recorder.sent.text());
   }
 
   private static Map<String, Object> circle(Object center, Object radius) {

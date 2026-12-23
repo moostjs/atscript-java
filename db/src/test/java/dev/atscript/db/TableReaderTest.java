@@ -24,7 +24,6 @@ import java.util.Map;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.function.Supplier;
-import java.util.regex.MatchResult;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
@@ -55,9 +54,6 @@ class TableReaderTest {
                 }
               });
 
-  private static final Pattern NEAR =
-      Pattern.compile(
-          " AND ST_DWithin\\(\"\\w+\", ST_SetSRID\\(ST_MakePoint\\(\\?, \\?\\), 4326\\)::geography, \\?\\)(?=\\) AS \"_g\")");
   private static final Pattern ANY =
       Pattern.compile("= ANY\\((?:\\?|(CAST)\\(\\? AS BIGINT\\[\\]\\))\\)");
 
@@ -162,16 +158,8 @@ class TableReaderTest {
     /** One array of keys is a list of them there. */
     private static Object asRecorded(Sql sql) {
       String text = sql.text();
-      List<Object> given = new ArrayList<>(sql.params());
-      // (only here, for the index: near enough rows are found by the distance too)
-      Matcher near = text.contains("__atscript_distance") ? NEAR.matcher(text) : null;
-      if (near != null && near.find()) {
-        int before = (int) text.substring(0, near.start()).chars().filter(c -> c == '?').count();
-        given.subList(before, before + 3).clear();
-        text = near.replaceFirst("");
-      }
       List<Object> params = new ArrayList<>();
-      for (Object param : given) {
+      for (Object param : sql.params()) {
         if (param instanceof Sql.Array array) {
           params.addAll(array.values());
           boolean cast = ANY.matcher(text).results().findFirst().orElseThrow().group(1) != null;
@@ -366,7 +354,6 @@ class TableReaderTest {
       String text = MARK.matcher((String) parts.get(0)).replaceAll("?");
       // (the name of the table does as well as another one for it)
       text = text.contains("__atscript_distance") ? byTable(text) : text;
-      text = VECTOR.matcher(text).replaceAll(m -> Matcher.quoteReplacement(vector(tables, file, m)));
       if (sent == statements.size() - 1
           && text.startsWith("SELECT COUNT(*)") != request.contains("$count")) {
         continue;
@@ -391,16 +378,8 @@ class TableReaderTest {
     return AtJson.write(inOrder(out, sorted));
   }
 
-  private static final Pattern VECTOR =
-      Pattern.compile("\\(\"([^\"]+)\" (<\\S>) \\?::vector\\)(.*? FROM )(\\S+)");
-
-  /** (the other server takes the name of the field for the name of its column) */
-  private static String vector(Map<String, AtTable> tables, String file, MatchResult found) {
-    AtColumn column = tables.get(file + found.group(4)).columns().get(found.group(1));
-    return "(" + Sql.quote(column.name()) + " " + found.group(2) + " ?::vector)" + found.group(3)
-        + found.group(4);
-  }
-
+  private static final Pattern KEY =
+      Pattern.compile("\"t\"\\.(\"[^\"]+\") AS (\"__atscript_key\\d\")");
   private static final Pattern MEANING =
       Pattern.compile(
           "^SELECT (.*?) FROM \\(SELECT \\* FROM \\(SELECT (?:\"t\"\\.\\*, )?(.*)\\) AS \"_d\" WHERE"
@@ -421,6 +400,10 @@ class TableReaderTest {
     }
     Matcher alias = Pattern.compile("FROM (\\S+) AS \"t\"").matcher(text);
     assertTrue(alias.find());
+    // (there a key nobody asked for is read by a name of its own)
+    for (Matcher key = KEY.matcher(text); key.find(); key = KEY.matcher(text)) {
+      text = text.replace(key.group(), key.group(1)).replace(key.group(2), key.group(1));
+    }
     return text.replace("= \"t\".", "= " + alias.group(1) + ".")
         .replace("\"t\".", "")
         .replace(" AS \"t\"", "");
@@ -485,12 +468,10 @@ class TableReaderTest {
 
   /**
    * Where this server answers otherwise and should. The other one looks for an index only when it
-   * needs it: not for a term of no words, and not before it has found something else to refuse. And
-   * it fails when a table has no vectors to search, or has them in a column named otherwise.
+   * needs it: not for a term of no words, and not before it has found something else to refuse.
    */
   private static boolean differsOnPurpose(String expected, String got) {
-    return got.contains("\"path\":\"$vector\"") && expected.matches("(?s)200 (\\[\\]|0)|[45]00.*")
-        || expected.startsWith("500") && expected.contains("column \\\"about\\\" does not exist")
+    return got.contains("\"path\":\"$vector\"") && expected.matches("(?s)200 (\\[\\]|0)|400.*")
         || got.contains("\"path\":\"$index\"") && !expected.contains("\"path\":\"$index\"");
   }
 

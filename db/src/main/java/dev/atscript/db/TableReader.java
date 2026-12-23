@@ -293,7 +293,13 @@ public final class TableReader {
       return List.of();
     }
     String index = controls.get("$index") instanceof String name && !name.isEmpty() ? name : null;
-    Near near = new Near(table.geo().index(index, rules).column(), center, most, least);
+    Near near =
+        new Near(
+            table.geo().index(index, rules).column(),
+            center,
+            most,
+            least,
+            table.columns(table.primaryKey()));
     GeoSearch.check(center, "$center");
     double page = Math.max(numberOf(controls.get("$page"), 1), 1);
     double size = Math.max(numberOf(controls.get("$size"), DEFAULT_PAGE_SIZE), 1);
