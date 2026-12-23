@@ -1,9 +1,12 @@
 package dev.atscript.arbac;
 
+import dev.atscript.query.FilterVisitor;
+import dev.atscript.query.Filters;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 
 /** Puts the conditions on rows of several roles together. Null is no condition: all rows. */
 final class Conditions {
@@ -14,6 +17,40 @@ final class Conditions {
 
   static Map<String, Object> orNull(Map<String, Object> condition) {
     return condition == null || condition.isEmpty() ? null : condition;
+  }
+
+  /** Whether a condition names one of these fields, or one inside. */
+  static boolean names(Map<String, Object> condition, Set<String> fields) {
+    return condition != null
+        && Boolean.TRUE.equals(
+            Filters.walkFilter(
+                condition,
+                new FilterVisitor<Boolean>() {
+                  @Override
+                  public Boolean comparison(String field, String op, Object value) {
+                    return Projection.covers(fields, field);
+                  }
+
+                  @Override
+                  public Boolean relation(String field, String op, Map<String, Object> operand) {
+                    return Projection.covers(fields, field);
+                  }
+
+                  @Override
+                  public Boolean and(List<Boolean> children) {
+                    return children.contains(true);
+                  }
+
+                  @Override
+                  public Boolean or(List<Boolean> children) {
+                    return children.contains(true);
+                  }
+
+                  @Override
+                  public Boolean not(Boolean child) {
+                    return child;
+                  }
+                }));
   }
 
   /** The rows any of them admits. */

@@ -11,6 +11,8 @@ include("arbac")
 project(":arbac").name = "atscript-arbac"
 include("spring")
 project(":spring").name = "atscript-spring-boot-starter"
+include("arbac-spring")
+project(":arbac-spring").name = "atscript-arbac-spring-boot-starter"
 include("pilot")
 include("benchmarks")
 // (needs the repository beside this one)

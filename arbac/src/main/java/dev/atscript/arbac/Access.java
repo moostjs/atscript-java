@@ -10,7 +10,7 @@ import java.util.function.Function;
  * scope of its own, which can only narrow the rows, and names other fields where it names any:
  *
  * <pre>{@code
- * Access.<Staff>to("tickets")
+ * Access.<Staff>to("Ticket")
  *     .scope(staff -> Scope.where(Map.of("teamId", staff.teamId())).without("cost"))
  *     .read()
  *     .write(staff -> Scope.ALL.writes("title", "status"), Access.Op.UPDATE)

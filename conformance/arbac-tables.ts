@@ -160,7 +160,10 @@ function scope(name: string, depth = 0): TDbScope {
   if (chance(0.2)) out.check = chance(0.3) ? {} : condition(name)
   if (chance(0.55)) {
     const shown = chance(0.35) ? 1 : 0
-    out.projection = Object.fromEntries((shown ? some(paths, 8) : some(paths, 3)).map(p => [p, shown]))
+    // (the fields that say which row it is are shown anyway; hidden from related rows, TypeScript refuses to load those, as it does
+    // when the fields that are shown name a relation: that is rare here)
+    const hidable = paths.filter(p => !layout.primaryKey.includes(p) && !layout.preferredId.includes(p))
+    out.projection = Object.fromEntries((shown ? some(chance(0.2) ? paths : paths.filter(p => !names.includes(p)), 8) : some(hidable, 3)).map(p => [p, shown]))
   }
   if (chance(0.3)) out.allowedFields = some(paths, 6)
   if (chance(0.2)) {

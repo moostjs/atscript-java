@@ -6,7 +6,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.TreeMap;
 import java.util.TreeSet;
 
 /**
@@ -77,7 +76,7 @@ public final class Controls {
     if (all.isEmpty() || all.stream().anyMatch(Controls::none)) {
       return ALL;
     }
-    Map<String, Gate> out = new TreeMap<>();
+    Map<String, Gate> out = new LinkedHashMap<>();
     for (String name : all.get(0).gates.keySet()) {
       // (a role that does not mention it allows it)
       if (all.stream().allMatch(one -> one.gates.containsKey(name))) {
@@ -98,7 +97,7 @@ public final class Controls {
 
   /** What both allow. */
   static Controls intersect(Controls a, Controls b) {
-    Map<String, Gate> out = new TreeMap<>(a.gates);
+    Map<String, Gate> out = new LinkedHashMap<>(a.gates);
     b.gates.forEach((name, gate) -> out.merge(name, gate, Controls::both));
     return new Controls(out);
   }

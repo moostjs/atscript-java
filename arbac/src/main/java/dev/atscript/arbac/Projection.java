@@ -24,6 +24,9 @@ public final class Projection {
   /** Every field. */
   public static final Projection ALL = new Projection(Mode.ALL, Set.of());
 
+  /** No field at all. */
+  static final Projection NONE = new Projection(Mode.ONLY, Set.of());
+
   /** Deeper than this no model is looked into. */
   private static final int MAX_DEPTH = 32;
 
@@ -98,7 +101,7 @@ public final class Projection {
       }
     }
     if (hidden.isEmpty()) {
-      return only(shown);
+      return shown.isEmpty() ? NONE : only(shown);
     }
     // (a role that shows a field inside an object the others hide does not show it: which fields
     // would remain hidden, only the model tells)

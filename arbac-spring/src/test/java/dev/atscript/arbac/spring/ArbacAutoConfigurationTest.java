@@ -1,0 +1,108 @@
+package dev.atscript.arbac.spring;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import dev.atscript.arbac.Arbac;
+import dev.atscript.arbac.Subject;
+import dev.atscript.db.ReadRules;
+import dev.atscript.spring.AtListController;
+import dev.atscript.spring.AtscriptAutoConfiguration;
+import java.util.List;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.boot.autoconfigure.AutoConfigurations;
+import org.springframework.boot.test.context.FilteredClassLoader;
+import org.springframework.boot.test.context.runner.WebApplicationContextRunner;
+import org.springframework.boot.webmvc.autoconfigure.WebMvcAutoConfiguration;
+import org.springframework.security.authentication.AnonymousAuthenticationToken;
+import org.springframework.security.authentication.TestingAuthenticationToken;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.authority.AuthorityUtils;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+class ArbacAutoConfigurationTest {
+  private final WebApplicationContextRunner app =
+      new WebApplicationContextRunner()
+          .withConfiguration(
+              AutoConfigurations.of(
+                  ArbacAutoConfiguration.class,
+                  AtscriptAutoConfiguration.class,
+                  WebMvcAutoConfiguration.class));
+
+  @RestController
+  @RequestMapping("/levels")
+  static class OwnRules extends AtListController<Served.Any> {
+    OwnRules() {
+      super(Served.type("values.as#Level"), List.of());
+    }
+
+    @Override
+    protected ReadRules rules() {
+      return ReadRules.ALL;
+    }
+  }
+
+  @AfterEach
+  void signOut() {
+    SecurityContextHolder.clearContext();
+  }
+
+  /** (or everything would be open, or nothing) */
+  @Test
+  void anAppWithoutRolesDoesNotStart() {
+    app.run(
+        context ->
+            assertThat(context)
+                .getFailure()
+                .rootCause()
+                .hasMessageContaining("declare a bean of type dev.atscript.arbac.Arbac"));
+  }
+
+  @Test
+  void anAppThatCannotKnowItsUsersDoesNotStart() {
+    app.withBean(Arbac.class, () -> new Arbac<String>(List.of()))
+        .withClassLoader(new FilteredClassLoader(SecurityContextHolder.class))
+        .run(
+            context ->
+                assertThat(context)
+                    .getFailure()
+                    .rootCause()
+                    .hasMessageContaining("dev.atscript.arbac.spring.CurrentSubject"));
+  }
+
+  @Test
+  void aControllerWithRulesOfItsOwnStopsTheApp() {
+    app.withBean(Arbac.class, () -> new Arbac<String>(List.of()))
+        .withBean(OwnRules.class)
+        .run(
+            context ->
+                assertThat(context)
+                    .getFailure()
+                    .rootCause()
+                    .hasMessageContaining("OwnRules overrides rules()"));
+  }
+
+  @Test
+  void theUserIsThatOfSpringSecurity() {
+    app.withBean(Arbac.class, () -> new Arbac<Authentication>(List.of()))
+        .run(
+            context -> {
+              CurrentSubject<?> current = context.getBean(CurrentSubject.class);
+              assertThat(current.get()).isNull();
+              SecurityContextHolder.getContext()
+                  .setAuthentication(
+                      new AnonymousAuthenticationToken(
+                          "key", "guest", AuthorityUtils.createAuthorityList("ROLE_ADMIN")));
+              assertThat(current.get()).isNull();
+              Authentication user =
+                  new TestingAuthenticationToken("ann", "x", "ROLE_clerk", "tickets:read");
+              SecurityContextHolder.getContext().setAuthentication(user);
+              Subject<?> subject = current.get();
+              assertThat(subject.id()).isEqualTo("ann");
+              assertThat(subject.roles()).containsExactly("clerk");
+              assertThat(subject.attributes().get()).isSameAs(user);
+            });
+  }
+}

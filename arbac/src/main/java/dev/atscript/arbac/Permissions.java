@@ -1,0 +1,218 @@
+package dev.atscript.arbac;
+
+import dev.atscript.AtNode;
+import dev.atscript.db.ActionRules;
+import dev.atscript.db.AtTable;
+import dev.atscript.db.ReadRules;
+import dev.atscript.db.RequestException;
+import dev.atscript.db.WriteRules;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.function.Predicate;
+import java.util.function.Supplier;
+
+/**
+ * What one request may do. The roles are asked once for each question. For the thread of the request
+ * only.
+ */
+public final class Permissions<A> {
+  private record Question(GovernedTable table, String action) {}
+
+  private final Arbac<A> arbac;
+  private final GovernedTable.Registry tables;
+  private final Subject<A> subject;
+  private final Map<Question, Grant> grants = new HashMap<>();
+  private final Map<String, Grant> readable = new HashMap<>();
+
+  public Permissions(Arbac<A> arbac, GovernedTable.Registry tables, Subject<A> subject) {
+    this.arbac = arbac;
+    this.tables = tables;
+    this.subject = subject;
+  }
+
+  public Subject<A> subject() {
+    return subject;
+  }
+
+  /** What the request may do of an action that is about no table, or null for nothing. */
+  public Grant grant(String resource, String action) {
+    return arbac.evaluate(resource, action, subject);
+  }
+
+  /** What the request may do of an action of a table, or null for nothing. */
+  public Grant grant(GovernedTable table, String action) {
+    Question question = new Question(table, action);
+    if (!grants.containsKey(question)) {
+      GovernedTable.Name name = table.name(action);
+      grants.put(
+          question,
+          arbac.evaluate(name.resource(), name.action(), subject, table::fieldsIn));
+    }
+    return grants.get(question);
+  }
+
+  /** {@link #grant(GovernedTable, String)}, refusing the request if there is none. */
+  public Grant require(GovernedTable table, String action) {
+    Grant grant = grant(table, action);
+    if (grant == null) {
+      throw refused(table.name(action));
+    }
+    return grant;
+  }
+
+  /** The answer to a request nothing allows. */
+  public static RequestException refused(GovernedTable.Name name) {
+    return RequestException.forbidden(
+        "Insufficient privileges for action \"" + name.action() + "\" on resource \""
+            + name.resource() + "\"",
+        "ARBAC_INSUFFICIENT_PRIVILEGES",
+        Map.of("action", name.action(), "resource", name.resource()));
+  }
+
+  /** What the request may see while it does an action, refusing it if nothing allows that. */
+  public ReadRules reads(GovernedTable table, String action) {
+    Grant grant = require(table, action);
+    return table.table() == null
+        ? new GrantedList(table.type(), grant)
+        : new GrantedReads(table.table(), grant, this, GovernedTable.WRITES.contains(action));
+  }
+
+  /** The rows a query of the request may find to run an action on: it must be allowed to read them. */
+  public ReadRules targets(GovernedTable table, String action) {
+    Map<String, Object> filter = require(table, action).filter();
+    return new GrantedReads(table.table(), require(table, "query"), this).within(filter);
+  }
+
+  /**
+   * What the request may see while it asks what a row can have now: which rows an action is for says
+   * {@link #actions}. It is refused if none of these actions is allowed.
+   *
+   * @param offers whether there are actions of other tables too, which have rules of their own
+   */
+  public ReadRules offers(GovernedTable table, List<String> actions, boolean offers) {
+    List<Grant> all =
+        actions.stream().map(name -> grant(table, name)).filter(Objects::nonNull).toList();
+    if (!all.isEmpty()) {
+      return new GrantedReads(table.table(), Grant.either(all).ofAllRows(), this);
+    }
+    if (!offers) {
+      throw refused(table.name("metaActions"));
+    }
+    return new GrantedReads(
+        table.table(), new Grant(List.of(Scope.where(Conditions.NOTHING))), this);
+  }
+
+  /** What the request may write by an action, refusing it if nothing allows that. */
+  public WriteRules writes(GovernedTable table, String action) {
+    return new GrantedWrites(table.table(), require(table, action), this);
+  }
+
+  /** Which actions the request may run. */
+  public ActionRules actions(GovernedTable table) {
+    Map<String, ReadRules> seen = new HashMap<>();
+    return new ActionRules() {
+      @Override
+      public boolean allows(String action) {
+        return grant(table, action) != null;
+      }
+
+      @Override
+      public Map<String, Object> scope(String action) {
+        Grant grant = grant(table, action);
+        return grant == null ? Conditions.NOTHING : grant.filter();
+      }
+
+      @Override
+      public boolean visible(String action, String path) {
+        Grant grant = grant(table, action);
+        return grant != null
+            && table
+                .table()
+                .visible(
+                    path,
+                    seen.computeIfAbsent(
+                        action,
+                        name -> new GrantedReads(table.table(), grant, Permissions.this)));
+      }
+    };
+  }
+
+  /**
+   * What {@code /meta} tells the request of a table.
+   *
+   * @param all what it would tell one who may do everything: {@link
+   *     dev.atscript.db.TableMeta#whole}
+   */
+  public Map<String, Object> meta(GovernedTable table, Map<String, Object> all) {
+    return new GrantedMeta(table, this).of(all);
+  }
+
+  /**
+   * The type of a form, without what refers to rows the request may not see.
+   *
+   * @param told the type as clients get it
+   */
+  public Map<String, Object> form(AtNode type, Map<String, Object> told) {
+    return new GrantedMeta(type, this).form(told);
+  }
+
+  <T> T known(String name, Supplier<T> find) {
+    return tables.known(name, find);
+  }
+
+  boolean rows(String type, AtNode from) {
+    return tables.rows(type, from);
+  }
+
+  /** Which fields the request may see of the rows of a model, or null for none of them. */
+  Predicate<String> seen(String type) {
+    for (GovernedTable one : tables.serving(type)) {
+      if (one.table() == null) {
+        Grant grant = grant(one, "query");
+        if (grant != null) {
+          return new GrantedList(one.type(), grant)::visible;
+        }
+        continue;
+      }
+      AtTable table = one.type().id().equals(type) ? one.table() : one.table().entry();
+      Grant grant = readable(table);
+      if (grant == null) {
+        return null;
+      }
+      GrantedReads reads = new GrantedReads(table, grant, this);
+      return field -> table.visible(field, reads);
+    }
+    return null;
+  }
+
+  /** What the request may read of a table by itself, wherever that is served; null for nothing. */
+  Grant readable(AtTable table) {
+    String type = table.type().id();
+    if (!readable.containsKey(type)) {
+      List<Grant> all = new ArrayList<>();
+      for (GovernedTable one : tables.serving(type)) {
+        Grant grant = grant(one, "query");
+        if (grant != null && !one.type().id().equals(type)) {
+          grant = grant.without(one.table().own(), identifiers(table));
+        }
+        if (grant != null) {
+          all.add(grant);
+        }
+      }
+      readable.put(type, all.isEmpty() ? null : Grant.either(all));
+    }
+    return readable.get(type);
+  }
+
+  /** The fields that say which row it is: they are never hidden. */
+  static Set<String> identifiers(AtTable table) {
+    Set<String> out = new LinkedHashSet<>(table.primaryKey());
+    out.addAll(table.preferredId());
+    return out;
+  }
+}

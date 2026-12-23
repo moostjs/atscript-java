@@ -11,12 +11,12 @@ import java.util.function.Function;
  * <pre>{@code
  * Role<Staff> agent = Role.<Staff>named("agent")
  *     .allow("reports", "export")
- *     .use(Access.<Staff>to("tickets")
+ *     .use(Access.<Staff>to("Ticket")
  *         .scope(staff -> Scope.where(Map.of("teamId", staff.teamId())))
  *         .read()
  *         .write(Access.Op.INSERT, Access.Op.UPDATE)
  *         .actions("close"))
- *     .deny("tickets", "purge");
+ *     .deny("Ticket", "purge");
  * }</pre>
  */
 public final class Role<A> {

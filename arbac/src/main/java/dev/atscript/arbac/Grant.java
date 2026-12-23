@@ -81,6 +81,18 @@ public final class Grant {
         : new Grant(all.stream().flatMap(grant -> grant.scopes.stream()).toList());
   }
 
+  /** The same for all rows. */
+  Grant ofAllRows() {
+    return new Grant(
+        scopes.stream()
+            .map(
+                scope ->
+                    new Scope(
+                        null, null, scope.projection, scope.writes, scope.set, scope.controls,
+                        scope.nestedWrites, scope.refs, scope.related, scope.inherits))
+            .toList());
+  }
+
   /** The condition rows meet, or null for all rows. */
   public Map<String, Object> filter() {
     return filter;
@@ -157,6 +169,35 @@ public final class Grant {
   /** Whether what someone may read of the table itself counts too. */
   boolean inherits() {
     return scopes.stream().anyMatch(scope -> scope.inherits);
+  }
+
+  /**
+   * The same for a table without these fields, which only a view of it has; null if nothing is left. A
+   * scope with a condition on one of them does not count.
+   */
+  Grant without(Set<String> fields, Set<String> identifiers) {
+    List<Scope> out = new ArrayList<>();
+    for (Scope scope : scopes) {
+      if (Conditions.names(scope.filter, fields)) {
+        continue;
+      }
+      List<String> kept =
+          scope.projection.paths.stream()
+              .filter(path -> !Projection.covers(fields, path))
+              .toList();
+      boolean only = scope.projection.mode == Projection.Mode.ONLY;
+      Projection projection =
+          only
+              ? Projection.only(kept.isEmpty() ? identifiers : kept)
+              : Projection.except(kept);
+      if (!only || !kept.isEmpty() || !identifiers.isEmpty()) {
+        out.add(
+            new Scope(
+                scope.filter, scope.check, projection, scope.writes, scope.set, scope.controls,
+                scope.nestedWrites, scope.refs, scope.related, scope.inherits));
+      }
+    }
+    return out.isEmpty() ? null : new Grant(out);
   }
 
   /**
