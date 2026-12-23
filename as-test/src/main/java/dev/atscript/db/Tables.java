@@ -64,7 +64,7 @@ public final class Tables {
   public List<Map<String, Object>> find(
       AtTable table, Map<String, Object> filter, Map<String, Object> sort) {
     Sql where = filter.isEmpty() ? Sql.ALWAYS : FilterSql.where(table, filter);
-    RowSource source = new RowSource(table, database);
+    RowSource source = RowSource.of(table, database);
     return source
         .find(
             List.copyOf(table.columns().values()), List.of(), where,
