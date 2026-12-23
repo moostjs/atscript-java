@@ -19,9 +19,7 @@ public final class Differences {
 
   /** What TypeScript says when it takes the rules of related rows for a {@code $select} of the client. */
   private static final Pattern OWN_SELECT =
-      Pattern.compile(
-          "Cannot select \"(.+)\" — navigation path"
-              + "|Cannot exclude \"(.+)\" from the \\$select of \"(.+)\" in \\$with — the relation is joined by it");
+      Pattern.compile("Cannot select \"(.+)\" — navigation path");
 
   private Differences() {}
 
@@ -37,12 +35,12 @@ public final class Differences {
     String url = URLDecoder.decode(at.replace("+", "%2B"), StandardCharsets.UTF_8);
 
     if (method.equals("GET") && was.equals("200") && is.equals("400")) {
-      // What both refuse without rules: to leave out the field related rows are joined by, which
-      // TypeScript forgets when the rules name the fields to show; and to compare what an inner
-      // level counts with something else.
-      String now1 = String.valueOf(now.get("message"));
-      return OWN_SELECT.matcher(now1).matches() && now1.startsWith("Cannot exclude ")
-          || url.contains("$from=") && now1.startsWith("Invalid filter value for ");
+      // What both refuse without rules: to exclude every field of related rows, which TypeScript
+      // forgets when the rules name the fields to show; and to compare what an inner level counts
+      // with something else.
+      String told = String.valueOf(now.get("message"));
+      return told.equals("it excludes every field") && url.matches(".*\\$with=.*\\(.*\\$select=-.*")
+          || url.contains("$from=") && told.startsWith("Invalid filter value for ");
     }
     if (at.equals("/meta")) {
       // Without a bean that makes vectors, Java does not offer to search by them.
@@ -62,10 +60,7 @@ public final class Differences {
       Matcher select = OWN_SELECT.matcher(said);
       if (select.matches()) {
         // The client did not ask for that: Java leaves the field out, and answers.
-        String asked =
-            select.group(1) != null
-                ? "\\$select=[^&]*\\b" + Pattern.quote(select.group(1)) + "\\b"
-                : Pattern.quote(select.group(3)) + "\\([^()]*\\$select=[^&)]*-" + Pattern.quote(select.group(2)) + "\\b";
+        String asked = "\\$select=[^&]*\\b" + Pattern.quote(select.group(1)) + "\\b";
         return !Pattern.compile(asked).matcher(url).find()
             && (is.equals("200") || is.equals("404") || !said.equals(now.get("message")));
       }
