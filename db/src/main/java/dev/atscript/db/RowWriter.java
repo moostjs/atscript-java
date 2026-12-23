@@ -45,6 +45,14 @@ final class RowWriter {
     String owner;
     /** It was there when the request was checked: it is a conflict when it is gone. */
     boolean strict;
+    /** The outermost fields that are left as they are stored. */
+    Set<String> left = Set.of();
+
+    /** Leaves fields as they are stored unless the row has them. */
+    void leave(Set<String> fields) {
+      left = new HashSet<>(fields);
+      left.removeAll(row.keySet());
+    }
 
     /** The same with a row of its own. */
     Item copy() {
@@ -56,6 +64,7 @@ final class RowWriter {
       out.filter = filter;
       out.owner = owner;
       out.strict = strict;
+      out.left = left;
       return out;
     }
   }
@@ -164,8 +173,8 @@ final class RowWriter {
     if (ignore) {
       checks.linkByKey(rows);
     }
-    validate(rows, WriteMode.INSERT, level.depth() == 0);
-    requireForeignKeys(rows, layout.requiredOnInsert, List.of());
+    validate(rows, WriteMode.INSERT, level.depth() == 0, null);
+    requireForeignKeys(rows, layout.requiredOnInsert, null);
     rows.forEach(values::dropIgnored);
     if (ignore) {
       checks.refuseTo(rows);
@@ -239,6 +248,12 @@ final class RowWriter {
     for (Item item : items) {
       dropCreateOnly(item, level.reads());
       values.fillIn(item.row, level.now(), true);
+      // (what the server sets by itself is no write of the client)
+      if (!item.left.isEmpty()) {
+        item.left.removeAll(layout.now);
+        item.left.removeAll(layout.count);
+        item.row.keySet().removeAll(item.left);
+      }
       values.stamp(item.row, level.now());
       layout.now.forEach(
           path -> {
@@ -248,7 +263,10 @@ final class RowWriter {
           });
     }
     prepare(items, WriteMode.REPLACE, level);
-    requireForeignKeys(rowsOf(items), layout.requiredOnReplace, List.of());
+    requireForeignKeys(
+        rowsOf(items),
+        layout.requiredOnReplace,
+        items.stream().map(item -> item.left).toList());
     for (Item item : items) {
       values.dropIgnored(item.row);
       address(item, level.reads());
@@ -258,7 +276,7 @@ final class RowWriter {
   Changed replace(List<Item> items, Level level, boolean returnKeys) {
     return errors.writing(
         () -> {
-          Statement statement = item -> store.replace(item.row);
+          Statement statement = item -> store.replace(item.row, item.left);
           List<Map<String, Object>> rows = rowsOf(items);
           if (!checks.in(rows)) {
             return change(items, true, returnKeys, null, statement);
@@ -819,7 +837,7 @@ final class RowWriter {
       requireForeignKeys(
           given,
           mode == WriteMode.INSERT ? layout.requiredOnInsert : layout.requiredOnReplace,
-          filled);
+          Collections.nCopies(given.size(), Set.copyOf(filled)));
     }
     List<Map<String, Object>> rows = given;
     if (mode == WriteMode.INSERT && (!layout.updateOnly.isEmpty() || checks.in(given))) {
@@ -842,7 +860,7 @@ final class RowWriter {
   void checkNew(List<Map<String, Object>> given, Set<AtTable> written) {
     List<Map<String, Object>> rows = copies(given);
     fresh(rows, 0);
-    validate(rows, WriteMode.INSERT, false);
+    validate(rows, WriteMode.INSERT, false, null);
     errors.writing(
         () -> {
           references.check(rows, written);
@@ -933,12 +951,16 @@ final class RowWriter {
   }
 
   /** {@code outermost}: rows inside the rows are counted, and refused when they are too deep. */
-  private void validate(List<Map<String, Object>> rows, WriteMode mode, boolean outermost) {
+  private void validate(
+      List<Map<String, Object>> rows, WriteMode mode, boolean outermost, List<Item> items) {
     Validator validator = rules.get(mode).validator;
     for (int i = 0; i < rows.size(); i++) {
       String at = rows.size() > 1 ? "[" + i + "]." : "";
       List<ValidationError> found =
-          validator.validate(rows.get(i), new WriteChecks.Pass(mode, at, outermost));
+          validator.validate(
+              rows.get(i),
+              new WriteChecks.Pass(
+                  mode, at, outermost, items == null ? Set.of() : items.get(i).left));
       if (!found.isEmpty()) {
         throw invalid(found, at);
       }
@@ -956,22 +978,29 @@ final class RowWriter {
     if (level.depth() == 0) {
       normalize(rows, mode);
     }
-    validate(rows, mode, level.depth() == 0);
+    validate(rows, mode, level.depth() == 0, items);
     for (int i = 0; i < rows.size(); i++) {
       items.get(i).row = rows.get(i);
     }
   }
 
-  /** The validator lets foreign keys be missing: a related row may be given instead. */
+  /**
+   * The validator lets foreign keys be missing: a related row may be given instead.
+   *
+   * @param filled for each row the fields that need not be there, or null
+   */
   private void requireForeignKeys(
-      List<Map<String, Object>> rows, List<String> required, List<String> filled) {
+      List<Map<String, Object>> rows, List<String> required, List<Set<String>> filled) {
     for (int i = 0; i < rows.size(); i++) {
       Map<String, Object> row = rows.get(i);
       List<ValidationError> missing = new ArrayList<>();
       for (String path : required) {
         int dot = path.lastIndexOf('.');
         boolean asked = dot < 0 || Values.at(row, path.substring(0, dot)) instanceof Map;
-        if (asked && !Values.has(row, path) && !filled.contains(path) && !checks.gives(row, path)) {
+        if (asked
+            && !Values.has(row, path)
+            && (filled == null || !filled.get(i).contains(path))
+            && !checks.gives(row, path)) {
           missing.add(required(path));
         }
       }

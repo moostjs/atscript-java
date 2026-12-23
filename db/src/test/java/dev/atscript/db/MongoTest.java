@@ -16,6 +16,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -198,6 +199,36 @@ class MongoTest {
                     }));
     assertEquals(503, busy.status());
     assertEquals("SERIALIZATION_FAILURE", busy.body().get("code"));
+  }
+
+  /** (as the document has them, also a name of its own and one that is not there) */
+  @Test
+  void leavesWhatAReplaceMayNotWrite() {
+    int id = FIRST + 20;
+    Map<String, Object> row = author(id, "old");
+    row.put("country", "nl");
+    row.put("address", new LinkedHashMap<>(Map.of("city", "Bath")));
+    insert(row);
+    WriteRules rules =
+        new WriteRules() {
+          @Override
+          public Set<String> kept() {
+            return Set.of("country", "address", "profile", "mentorId");
+          }
+        };
+    new TableWriter(authors, database).replace(author(id, "new"), ReadRules.ALL, rules);
+    Document stored =
+        client
+            .getDatabase(address.getDatabase())
+            .getCollection(authors.name())
+            .find(new Document("id", id))
+            .first();
+    stored.remove("_id");
+    assertEquals(
+        Set.of("id", "name", "country_code", "address"), stored.keySet(), stored::toString);
+    assertEquals("new", stored.get("name"));
+    assertEquals("NL", stored.get("country_code"));
+    assertEquals(new Document("city", "Bath"), stored.get("address"));
   }
 
   @Test

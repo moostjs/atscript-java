@@ -11,6 +11,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 /** What a grant lets clients store in a table. */
 final class GrantedWrites implements WriteRules {
@@ -22,6 +23,9 @@ final class GrantedWrites implements WriteRules {
   private final Grant grant;
   private final Permissions<?> permissions;
   private final ReadRules reads;
+
+  /** Relations to one row whose key a row inside the written ones sets, where it is to be checked. */
+  private final Set<String> linked = ConcurrentHashMap.newKeySet();
 
   /** Whether the application says what is written: the grant is about which rows only. */
   private final boolean own;
@@ -49,20 +53,13 @@ final class GrantedWrites implements WriteRules {
 
   @Override
   public Map<String, Object> incoming(WriteAction action, Map<String, Object> row) {
-    for (String name : row.keySet()) {
-      int dot = name.indexOf('.');
-      String relation = dot < 0 ? name : name.substring(0, dot);
-      if (table.relation(relation) != null && !grant.nestedWrites().contains(relation)) {
-        throw RequestException.forbidden(
-            "Nested writes through \"" + relation + "\" are not allowed",
-            "ARBAC_NESTED_WRITE_NOT_ALLOWED",
-            Map.of("relation", relation));
-      }
+    nested(table, "", row);
+    if (action != WriteAction.UPDATE) {
+      links(row);
     }
     if (own) {
       return row;
     }
-    boolean patch = action == WriteAction.UPDATE;
     Map<String, Object> out = row;
     if (grant.writes() != null) {
       Set<String> kept = new HashSet<>(grant.writes());
@@ -72,14 +69,97 @@ final class GrantedWrites implements WriteRules {
       }
       kept.addAll(
           action == WriteAction.INSERT ? Permissions.identifiers(table) : locating(row));
-      out = only(row, kept, "", patch);
+      out = only(row, kept, "", action);
     }
     Set<String> never = table.neverSet(action);
     for (Map.Entry<String, Object> one : grant.set().entrySet()) {
       if (!Projection.covers(never, one.getKey())) {
-        out = with(out, one.getKey(), one.getValue(), "", patch);
+        out = with(out, one.getKey(), one.getValue(), "", action);
       }
     }
+    return out;
+  }
+
+  /** Refuses rows inside others, at any depth, unless the path of relations to them is allowed. */
+  private void nested(AtTable at, String prefix, Map<?, ?> row) {
+    row.forEach(
+        (key, value) -> {
+          String name = (String) key;
+          int dot = name.indexOf('.');
+          AtTable.Relation relation = at.relation(dot < 0 ? name : name.substring(0, dot));
+          if (relation == null) {
+            return;
+          }
+          String path = prefix + relation.name();
+          if (!grant.nestedWrites().contains(path)) {
+            throw refused(path);
+          }
+          AtTable target = at.related(relation);
+          if (dot > 0) {
+            nested(target, path + ".", Map.of(name.substring(dot + 1), ""));
+          } else {
+            inside(target, path + ".", value);
+          }
+        });
+  }
+
+  /** (a list, one row, or operators with lists) */
+  private void inside(AtTable target, String prefix, Object value) {
+    if (value instanceof List<?> rows) {
+      rows.forEach(row -> inside(target, prefix, row));
+    } else if (value instanceof Map<?, ?> row) {
+      nested(target, prefix, row);
+      row.forEach(
+          (name, rows) -> {
+            if (((String) name).startsWith("$")) {
+              inside(target, prefix, rows);
+            }
+          });
+    }
+  }
+
+  private static RequestException refused(String path) {
+    return RequestException.forbidden(
+        "Nested writes through \"" + path + "\" are not allowed",
+        "ARBAC_NESTED_WRITE_NOT_ALLOWED",
+        Map.of("relation", path));
+  }
+
+  /** A row that a new or a replaced one refers to writes the field it is referred to by. */
+  private void links(Map<String, Object> row) {
+    for (AtTable.Relation relation : table.relations()) {
+      if (!relation.direction().equals("to") || row.get(relation.name()) == null) {
+        continue;
+      }
+      for (String field : relation.local()) {
+        if (!own
+            && (Projection.covers(grant.set().keySet(), field)
+                || grant.writes() != null && !Projection.covers(grant.writes(), field))) {
+          throw refused(relation.name());
+        }
+      }
+      if (checked().contains(relation.local().get(0))) {
+        linked.add(relation.name());
+      }
+    }
+  }
+
+  /** (an object that may be written in part stays as a whole: what was left out would be lost) */
+  @Override
+  public Set<String> kept() {
+    if (own || grant.writes() == null) {
+      return Set.of();
+    }
+    Set<String> out = new HashSet<>();
+    for (String path : table.columns().keySet()) {
+      int dot = path.indexOf('.');
+      out.add(dot < 0 ? path : path.substring(0, dot));
+    }
+    out.removeIf(
+        name ->
+            name.equals(table.versionColumn())
+                || Projection.covers(grant.writes(), name)
+                || grant.set().containsKey(name));
     return out;
   }
 
@@ -115,7 +195,7 @@ final class GrantedWrites implements WriteRules {
    * of it may be written: the rest would be lost.
    */
   private Map<String, Object> only(
-      Map<String, Object> row, Set<String> kept, String prefix, boolean patch) {
+      Map<String, Object> row, Set<String> kept, String prefix, WriteAction action) {
     Map<String, Object> out = new LinkedHashMap<>();
     row.forEach(
         (name, value) -> {
@@ -124,9 +204,9 @@ final class GrantedWrites implements WriteRules {
             out.put(name, value);
           } else if (value instanceof Map<?, ?>
               && kept.stream().anyMatch(one -> Projection.inside(one, path))
-              && (!patch || table.merges(path))) {
+              && inPart(path, action)) {
             Map<String, Object> inside =
-                only(GrantedReads.object(value), kept, path + ".", patch);
+                only(GrantedReads.object(value), kept, path + ".", action);
             if (!inside.isEmpty()) {
               out.put(name, inside);
             }
@@ -135,9 +215,14 @@ final class GrantedWrites implements WriteRules {
     return out;
   }
 
+  /** Whether some fields of an object can be written, and the others stay. */
+  private boolean inPart(String path, WriteAction action) {
+    return action == WriteAction.INSERT || action == WriteAction.UPDATE && table.merges(path);
+  }
+
   /** A row with a value of the server at {@code path}. */
   private Map<String, Object> with(
-      Map<String, Object> row, String path, Object value, String prefix, boolean patch) {
+      Map<String, Object> row, String path, Object value, String prefix, WriteAction action) {
     Map<String, Object> out = new LinkedHashMap<>(row);
     int dot = path.indexOf('.');
     if (dot < 0) {
@@ -147,7 +232,9 @@ final class GrantedWrites implements WriteRules {
     out.remove(path);
     String name = path.substring(0, dot);
     boolean object = row.get(name) instanceof Map;
-    if (!object && patch && !table.merges(prefix + name)) {
+    if (!object
+        && !inPart(prefix + name, action)
+        && (action == WriteAction.UPDATE || kept().contains(name))) {
       return out;
     }
     out.put(
@@ -157,7 +244,7 @@ final class GrantedWrites implements WriteRules {
             path.substring(dot + 1),
             value,
             prefix + name + ".",
-            patch));
+            action));
     return out;
   }
 
@@ -175,6 +262,9 @@ final class GrantedWrites implements WriteRules {
         throw RequestException.notFound();
       }
       references(writing);
+      if (!linked.isEmpty() && !writing.undone()) {
+        throw outside(table.relation(linked.iterator().next()));
+      }
       if (grant.check() != null && writing.action() == WriteAction.INSERT) {
         // (or a row that is refused would tell whether there is one with its key)
         Boolean meets = RowCheck.meet(table, writing.rows(), grant.check());
@@ -187,13 +277,41 @@ final class GrantedWrites implements WriteRules {
 
   @Override
   public Check check() {
-    return grant.check() == null
+    return grant.check() == null && linked.isEmpty()
         ? null
         : written -> {
-          if (written.matching(grant.check()) != written.rows().size()) {
+          if (grant.check() != null
+              && written.matching(grant.check()) != written.rows().size()) {
             throw outside();
           }
+          for (String name : linked) {
+            AtTable.Relation relation = table.relation(name);
+            Grant readable = permissions.readable(table.related(relation));
+            if (readable == null || written.matching(leads(relation, readable)) != written.rows().size()) {
+              throw outside(relation);
+            }
+          }
         };
+  }
+
+  /** The condition that a row refers to one within reach, or to none. */
+  private static Map<String, Object> leads(AtTable.Relation relation, Grant readable) {
+    Map<String, Object> none = new LinkedHashMap<>();
+    none.put(relation.local().get(0), null);
+    Map<String, Object> within = readable.filter() == null ? Map.of() : readable.filter();
+    return Map.of("$or", List.of(none, Map.of(relation.name(), Map.of("$some", within))));
+  }
+
+  private static RequestException outside(AtTable.Relation relation) {
+    return outside(relation.local());
+  }
+
+  private static RequestException outside(List<String> reference) {
+    String fields = String.join(", ", reference);
+    return RequestException.forbidden(
+        "Referenced row \"" + fields + "\" is outside your scope",
+        "ARBAC_REFERENCE_OUT_OF_SCOPE",
+        Map.of("fields", fields));
   }
 
   static RequestException outside() {
@@ -217,11 +335,7 @@ final class GrantedWrites implements WriteRules {
         if (grant == null
             || referred.matching(grant.filter() == null ? Map.of() : grant.filter())
                 < referred.count()) {
-          String fields = String.join(", ", referred.fields());
-          throw RequestException.forbidden(
-              "Referenced row \"" + fields + "\" is outside your scope",
-              "ARBAC_REFERENCE_OUT_OF_SCOPE",
-              Map.of("fields", fields));
+          throw outside(referred.fields());
         }
       }
     }

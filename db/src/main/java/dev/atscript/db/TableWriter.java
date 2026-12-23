@@ -10,6 +10,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -123,6 +124,10 @@ public final class TableWriter {
   public Map<String, Object> replace(Object body, ReadRules reads, WriteRules writes) {
     writes.allow(WriteAction.REPLACE);
     List<RowWriter.Item> items = items(body, rows(body, WriteAction.REPLACE, reads, writes));
+    Set<String> kept = writes.kept();
+    if (!kept.isEmpty()) {
+      items.forEach(item -> item.leave(kept));
+    }
     Level level = new Level(reads, 0, clock.millis());
     writer.prepareReplace(items, level);
     boolean check = writes.check() != null;
@@ -376,6 +381,11 @@ public final class TableWriter {
           @Override
           public boolean ignoresConflicts() {
             return ignores;
+          }
+
+          @Override
+          public boolean undone() {
+            return database.undoes();
           }
 
           @Override

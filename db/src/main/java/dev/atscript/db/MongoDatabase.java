@@ -154,6 +154,11 @@ public final class MongoDatabase implements Database {
     return open.get() != null;
   }
 
+  @Override
+  public boolean undoes() {
+    return transactions();
+  }
+
   /** Whether the server has transactions: one that stands alone has none. */
   private boolean transactions() {
     Boolean known = transactions;

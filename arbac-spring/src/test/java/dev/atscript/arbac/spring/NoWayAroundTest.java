@@ -72,6 +72,12 @@ class NoWayAroundTest {
           role("person-name", to("Person").write(u -> Scope.ALL.writes("name", "contact.phone"))),
           role("first", to("Ticket").actions(u -> Scope.ALL.without("spent"), "first").actions("second")),
           role("first-only", to("Ticket").actions(u -> Scope.ALL.without("spent"), "first")),
+          role("book-set", to("Book").write(u -> Scope.ALL.set("authorId", 1).nestedWrites("author"), Access.Op.INSERT)),
+          role("author-nl", to("Author").read(u -> Scope.where(Map.of("country", "nl")))),
+          role("book-refs", to("Book").write(u -> Scope.ALL.nestedWrites("author").checkRefs(), Access.Op.INSERT)),
+          role("book-read", to("Book").read()),
+          role("author-self", to("Author").write(u -> mine(1).writes("name", "students", "books").nestedWrites("students", "books"), Access.Op.UPDATE)),
+          role("authors", to("Author").read()),
           role("author-writer", to("Author").write(u -> mine(1).without("country"), Access.Op.UPDATE)),
           role("list", to("List").read(u -> Scope.ALL.without("look.icon"))),
           role("list-rows", to("List").read(u -> Scope.where(Map.of("look.icon", Map.of("$ne", "Secret"))))));
@@ -79,7 +85,7 @@ class NoWayAroundTest {
   @SpringBootConfiguration
   @EnableAutoConfiguration
   @Import({
-    Tickets.class, Authors.class, People.class, Lists.class,
+    Tickets.class, Authors.class, Books.class, People.class, Lists.class,
     Governed.class, Free.class, Elsewhere.class
   })
   static class App {
@@ -207,6 +213,14 @@ class NoWayAroundTest {
   }
 
   @RestController
+  @RequestMapping("/books")
+  static class Books extends AtTableController<Served.Any> {
+    Books(Database database) {
+      super(Served.type("library.as#Book"), database);
+    }
+  }
+
+  @RestController
   @RequestMapping("/people")
   static class People extends AtTableController<Served.Any> {
     People(Database database) {
@@ -324,6 +338,66 @@ class NoWayAroundTest {
   @Test
   void metaDoesNotNameAFieldItsOwnGrantHides() throws Exception {
     assertThat(get("ticket-meta", "/tickets/meta").text).doesNotContain("estimate");
+  }
+
+  // ── Writes ────────────────────────────────────────────────────────────────
+
+  @Test
+  void aReplaceLeavesFieldsAloneThatCannotBeWritten() throws Exception {
+    assertThat(get("person", "/people/one/P1").text).contains("\"role\":\"boss\"");
+    send("PUT", "person-name", "/people", "{\"nick\":\"P1\",\"name\":\"n\"}");
+    assertThat(get("person", "/people/one/P1").text).contains("\"role\":\"boss\"");
+  }
+
+  /** The row itself, by the way back from a related one. */
+  @Test
+  void nestedWritesDoNotReachFieldsOfTheRowItselfThatCannotBeWritten() throws Exception {
+    send(
+        "PATCH", "author-self", "/authors",
+        "{\"id\":1,\"students\":{\"$update\":[{\"id\":2,\"mentor\":{\"country\":\"XX\"}}]}}");
+    assertThat(get("authors", "/authors/one/1").text).doesNotContain("XX");
+  }
+
+  /** Another row of the same table, outside of the filter. */
+  @Test
+  void nestedWritesDoNotReachRowsOfTheTableOutsideTheScope() throws Exception {
+    assertThat(send("PATCH", "author-self", "/authors", "{\"id\":8,\"name\":\"hacked\"}").status)
+        .isEqualTo(404);
+    String book = "aaaaaaaa-0000-4000-8000-00000000ffff";
+    send(
+        "PATCH", "author-self", "/authors",
+        "{\"id\":1,\"books\":{\"$insert\":[{\"id\":\"" + book
+            + "\",\"title\":\"t\",\"stock\":1,\"editorId\":8}]}}");
+    send(
+        "PATCH", "author-self", "/authors",
+        "{\"id\":1,\"books\":{\"$update\":[{\"id\":\"" + book
+            + "\",\"editor\":{\"name\":\"hacked\"}}]}}");
+    assertThat(get("authors", "/authors/one/8").text).doesNotContain("hacked");
+  }
+
+  /** (the row given would set the key itself) */
+  @Test
+  void aValueOfTheServerHoldsAgainstANestedRow() throws Exception {
+    Answer answer =
+        send(
+            "POST", "book-set", "/books",
+            "{\"title\":\"forced\",\"stock\":1,\"author\":{\"name\":\"new\"}}");
+    assertThat(answer.status).as(answer.text).isEqualTo(403);
+    assertThat(answer.text).contains("Nested writes through \\\"author\\\" are not allowed");
+    assertThat(get("book-read", "/books/query?" + q("title=forced")).text).isEqualTo("[]");
+  }
+
+  /** The reference to a row that is given inside is checked as one by its key. */
+  @Test
+  void aNestedRowIsNoWayToReferToOneOutOfReach() throws Exception {
+    String body = "{\"title\":\"%s\",\"stock\":1,\"author\":{\"name\":\"n\",\"country\":\"%s\"}}";
+    String roles = "book-refs,author-nl";
+    Answer mine = send("POST", roles, "/books", body.formatted("mine", "nl"));
+    assertThat(mine.status).as(mine.text).isEqualTo(201);
+    Answer other = send("POST", roles, "/books", body.formatted("other", "de"));
+    assertThat(other.status).as(other.text).isEqualTo(403);
+    assertThat(other.text).contains("ARBAC_REFERENCE_OUT_OF_SCOPE");
+    assertThat(get("book-read", "/books/query?" + q("title=other")).text).isEqualTo("[]");
   }
 
   // ── Queries and bodies ────────────────────────────────────────────────────

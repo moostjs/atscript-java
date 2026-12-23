@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
 
 /** Stores rows with SQL. */
@@ -53,8 +54,8 @@ final class SqlStore extends RowStore {
   // ── Changes ───────────────────────────────────────────────────────────────
 
   @Override
-  Change replace(Map<String, Object> row) {
-    return sql.replace(sql.cells(row));
+  Change replace(Map<String, Object> row, Set<String> left) {
+    return sql.replace(sql.cells(row), left);
   }
 
   @Override

@@ -8,6 +8,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Function;
@@ -389,8 +390,12 @@ final class RowSql {
     }
   }
 
-  /** Every column anew: what the row leaves out is back at its default, or null. */
-  Update replace(Object[] cells) {
+  /**
+   * Every column anew: what the row leaves out is back at its default, or null.
+   *
+   * @param left the outermost fields that stay as they are
+   */
+  Update replace(Object[] cells, Set<String> left) {
     Update out = new Update();
     WriteLayout layout = table.writes();
     List<AtColumn> count = new ArrayList<>();
@@ -398,6 +403,7 @@ final class RowSql {
       AtColumn column = stored.get(i);
       if (column.path().equals(table.versionColumn())
           || layout.insertOnly.contains(topName(column))
+          || left.contains(topName(column))
           || cells[i] == ABSENT && column.key()) {
         continue;
       }

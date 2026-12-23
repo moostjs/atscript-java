@@ -136,7 +136,8 @@ public final class Scope {
   }
 
   /**
-   * Only these fields can be written; others a client sends are left out. None for a role that may
+   * Only these fields can be written; others a client sends are left out, and a replaced row keeps
+   * them as they are: an object as a whole, if not all of it may be written. None for a role that may
    * write no field itself, where {@link #set} does.
    */
   public Scope writes(String... fields) {
@@ -193,6 +194,10 @@ public final class Scope {
   /**
    * Relations whose rows can be written inside a row of this table. They are written as this scope
    * allows: what the role may do with the other table itself does not matter.
+   *
+   * <p>Each name stands for one step: those in rows of {@code books} need a name of their own, {@code
+   * "books.editor"}. A new or replaced row cannot hold the one it refers to where the field it refers
+   * by is not to be written, or has a value by {@link #set}.
    */
   public Scope nestedWrites(String... relations) {
     return new Scope(
@@ -200,7 +205,7 @@ public final class Scope {
         inherits);
   }
 
-  /** Written rows may only refer to rows the user can read. */
+  /** Written rows may only refer to rows the user can read, also to those that are written with them. */
   public Scope checkRefs() {
     return refs(Refs.ALL);
   }

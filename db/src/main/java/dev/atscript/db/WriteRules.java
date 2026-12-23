@@ -2,6 +2,7 @@ package dev.atscript.db;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * What one request may write to a table. The defaults allow everything. A controller implements it
@@ -43,6 +44,9 @@ public interface WriteRules {
 
     /** Whether rows that conflict with stored ones are left out instead of refused. */
     boolean ignoresConflicts();
+
+    /** Whether all that is written is taken back when a check refuses it afterwards. */
+    boolean undone();
 
     /** How many different rows there are to change, whether they exist or not. None for an insert. */
     int targets();
@@ -90,6 +94,15 @@ public interface WriteRules {
    */
   default Map<String, Object> incoming(WriteAction action, Map<String, Object> row) {
     return row;
+  }
+
+  /**
+   * The outermost fields a replace leaves as they are stored, because clients may not write them. What
+   * {@link #incoming} still returns of one is stored; if it returns nothing the field may be missing,
+   * also a required one.
+   */
+  default Set<String> kept() {
+    return Set.of();
   }
 
   /**

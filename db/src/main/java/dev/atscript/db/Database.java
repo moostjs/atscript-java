@@ -44,6 +44,11 @@ public interface Database {
     return false;
   }
 
+  /** Whether {@link #transaction} can take work back: a MongoDB server that stands alone cannot. */
+  default boolean undoes() {
+    return true;
+  }
+
   /** What seals the values of {@code @db.encrypted} fields, or null: then no table may have any. */
   default FieldCipher cipher() {
     return null;

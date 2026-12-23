@@ -474,7 +474,7 @@ final class MongoStore extends RowStore {
   }
 
   @Override
-  Change replace(Map<String, Object> row) {
+  Change replace(Map<String, Object> row, Set<String> left) {
     Update out = new Update();
     WriteLayout layout = table.writes();
     out.kept = new ArrayList<>();
@@ -490,6 +490,12 @@ final class MongoStore extends RowStore {
         out.set.remove(column.name());
         out.add.put(column.name(), 1);
       }
+    }
+    for (String path : left) {
+      AtColumn column = table.columns().get(path);
+      String name = column == null ? objects.getOrDefault(path, path) : column.name();
+      out.set.remove(name);
+      out.kept.add(name);
     }
     return out;
   }

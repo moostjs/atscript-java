@@ -28,9 +28,15 @@ final class WriteChecks implements ValidatorPlugin {
    * unions and tuples it went through. {@code depths} tells how deep in related rows a relation is,
    * null when nobody counts: when the row is itself inside another one.
    */
-  record Pass(WriteMode mode, String at, Set<String> ambiguous, Map<String, Integer> depths) {
-    Pass(WriteMode mode, String at, boolean outermost) {
-      this(mode, at, new HashSet<>(), outermost ? new HashMap<>() : null);
+  record Pass(
+      WriteMode mode,
+      String at,
+      Set<String> ambiguous,
+      Map<String, Integer> depths,
+      Set<String> left) {
+    /** {@code left}: the outermost fields that may be missing. */
+    Pass(WriteMode mode, String at, boolean outermost, Set<String> left) {
+      this(mode, at, new HashSet<>(), outermost ? new HashMap<>() : null, left);
     }
   }
 
@@ -149,6 +155,9 @@ final class WriteChecks implements ValidatorPlugin {
       pass.ambiguous.add(schemaPath(context.path()));
     }
     boolean missing = value == Undefined.INSTANCE;
+    if (missing && pass.left.contains(context.path())) {
+      return true;
+    }
     if (type.type().tags().contains("geoPoint") && !missing && value != null) {
       return point(context, value);
     }
