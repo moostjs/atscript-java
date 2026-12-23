@@ -25,8 +25,8 @@ export interface TOpened {
 }
 
 /** `driver`: a `PgDriver`, or one that records the statements. */
-export async function openTables(rootDir: string, driver: unknown): Promise<TOpened> {
-  const models = await loadModels({ rootDir, plugins: [dbPlugin(), MongoPlugin(), PostgresPlugin()] })
+export async function openTables(rootDir: string, driver: unknown, exclude?: string[]): Promise<TOpened> {
+  const models = await loadModels({ rootDir, exclude, plugins: [dbPlugin(), MongoPlugin(), PostgresPlugin()] })
   const space = new db.DbSpace(() => new PostgresAdapter(driver as never), {
     encryption: { defaultKeyId: 'k', keys: { k: KEY } },
   } as never) as any

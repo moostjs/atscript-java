@@ -1,0 +1,30 @@
+// The server the HTTP tests of the `as-test` repository run against: its models, in Java.
+plugins {
+  java
+  id("org.springframework.boot")
+}
+
+val generated = layout.buildDirectory.dir("generated/as-test")
+val models = rootDir.resolve("../as-test/packages/db-ops/src")
+
+val generateModels by tasks.registering(Exec::class) {
+  inputs.dir(models)
+  inputs.dir("../packages/java/src")
+  inputs.dir("src/main/java")
+  inputs.files("generate.ts", "models.ts", "../conformance/space.ts", "../pnpm-lock.yaml")
+  outputs.dir(generated)
+  commandLine("node", "generate.ts", "--root", models.path, "--out", generated.get().asFile.path)
+}
+
+sourceSets.main {
+  java.srcDir(files(generated.map { it.dir("java") }).builtBy(generateModels))
+  resources.srcDir(files(generated.map { it.dir("resources") }).builtBy(generateModels))
+}
+
+dependencies {
+  implementation(platform(org.springframework.boot.gradle.plugin.SpringBootPlugin.BOM_COORDINATES))
+  implementation(project(":atscript-spring-boot-starter"))
+  implementation(project(":atscript-query"))
+  implementation("org.springframework.boot:spring-boot-starter-jdbc")
+  runtimeOnly("org.postgresql:postgresql")
+}
