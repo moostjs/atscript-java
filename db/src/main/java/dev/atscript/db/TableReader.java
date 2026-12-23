@@ -9,6 +9,7 @@ import dev.atscript.db.GeoSearch.Point;
 import dev.atscript.db.HostFields.Selected;
 import dev.atscript.db.RelationReader.Load;
 import dev.atscript.db.TextSearch.Excerpt;
+import dev.atscript.db.RowSource.Rows;
 import dev.atscript.db.TextSearch.Search;
 import dev.atscript.internal.JsValues;
 import dev.atscript.query.QuerySyntaxException;
@@ -179,8 +180,7 @@ public final class TableReader {
     return rows(
         columns,
         found,
-        where(found, rules),
-        orderBy(found, controls, source.sorting.orderBy(controls)),
+        ordered(found, controls, source.sorting.orderBy(controls), rules),
         limit,
         skip,
         excerpt,
@@ -253,19 +253,18 @@ public final class TableReader {
       return page(data, page, limit, skip, () -> source.count(around, near));
     }
     source.gate.values(request.filter);
-    Sql where = where(found, rules);
     List<Map<String, Object>> data =
         rows(
             columns,
             found,
-            where,
-            orderBy(found, controls, source.sorting.pageOrder(controls)),
+            ordered(found, controls, source.sorting.pageOrder(controls), rules),
             limit,
             skip,
             excerpt,
             relations.plan(table, request.with, rules),
             listed(request, rules, actionRules));
-    return page(data, page, limit, skip, () -> found.blank() ? 0 : source.count(where));
+    return page(
+        data, page, limit, skip, () -> found.blank() ? 0 : source.count(where(found, rules)));
   }
 
   static Map<String, Object> page(
@@ -386,7 +385,15 @@ public final class TableReader {
     for (Map<String, Object> key : keys) {
       source.gate.values(key);
       List<Map<String, Object>> found =
-          rows(columns, none, source.where(key, rules), Sql.NOTHING, 1L, null, null, with, listed);
+          rows(
+              columns,
+              none,
+              new Rows(Sql.NOTHING, source.where(key, rules), Sql.NOTHING),
+              1L,
+              null,
+              null,
+              with,
+              listed);
       if (!found.isEmpty()) {
         return found.get(0);
       }
@@ -555,19 +562,19 @@ public final class TableReader {
     return search.within(source.where(search.filter(), rules));
   }
 
-  /** {@code otherwise} is for rows that are not the best ones of a search first. */
-  private static Sql orderBy(Search search, Map<String, Object> controls, String otherwise) {
+  /** {@code otherwise} is the order where the best rows of a search are not to come first. */
+  private Rows ordered(
+      Search search, Map<String, Object> controls, String otherwise, ReadRules rules) {
     return search.match() == null
             || controls.get("$sort") instanceof Map<?, ?> sort && !sort.isEmpty()
-        ? new Sql(otherwise, List.of())
-        : search.match().order();
+        ? new Rows(Sql.NOTHING, where(search, rules), new Sql(otherwise, List.of()))
+        : search.match().best().of(source.where(search.filter(), rules));
   }
 
   private List<Map<String, Object>> rows(
       Selected columns,
       Search search,
-      Sql where,
-      Sql orderBy,
+      Rows rows,
       Long limit,
       Long skip,
       Excerpt excerpt,
@@ -580,7 +587,7 @@ public final class TableReader {
         keys ->
             search.blank()
                 ? null
-                : source.find(columns.columns(), keys, where, orderBy, limit, skip, excerpt));
+                : source.find(columns.columns(), keys, rows, limit, skip, excerpt));
   }
 
   /** The rows {@code read} gives for the columns it is to read too, and what belongs to them. */

@@ -10,7 +10,8 @@ final class WriteLayout {
   /** A value filled in where a row has none: {@code value}, or what {@code function} makes. */
   record Default(String path, Object value, String function) {}
 
-  record ForeignKey(List<String> fields, List<String> columns, String target) {}
+  /** {@code to}: the columns of the target, where the database does not tell which key is wrong. */
+  record ForeignKey(List<String> fields, List<String> columns, String target, List<String> to) {}
 
   /** {@code names}: what the database may call the index. */
   record Unique(String name, List<String> names, List<String> fields, List<String> columns) {}
@@ -59,7 +60,10 @@ final class WriteLayout {
             .map(
                 f ->
                     new ForeignKey(
-                        strings(f, "fields"), strings(f, "columns"), (String) f.get("target")))
+                        strings(f, "fields"),
+                        strings(f, "columns"),
+                        (String) f.get("target"),
+                        strings(f, "to")))
             .toList();
     uniques =
         list("uniques").stream()

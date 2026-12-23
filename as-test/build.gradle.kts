@@ -4,7 +4,9 @@ plugins {
   id("org.springframework.boot")
 }
 
-val generated = layout.buildDirectory.dir("generated/as-test")
+// -Pdatabase=sqlite for a server of that one: what is generated depends on the database
+val database = providers.gradleProperty("database").getOrElse("postgres")
+val generated = layout.buildDirectory.dir("generated/$database")
 val models = rootDir.resolve("../as-test/packages/db-ops/src")
 
 val generateModels by tasks.registering(Exec::class) {
@@ -13,7 +15,9 @@ val generateModels by tasks.registering(Exec::class) {
   inputs.dir("src/main/java")
   inputs.files("generate.ts", "models.ts", "../conformance/space.ts", "../pnpm-lock.yaml")
   outputs.dir(generated)
-  commandLine("node", "generate.ts", "--root", models.path, "--out", generated.get().asFile.path)
+  commandLine("node", "generate.ts", "--root", models.path, "--out", generated.get().asFile.path,
+    "--database", database)
+  inputs.property("database", database)
 }
 
 sourceSets.main {
@@ -27,4 +31,7 @@ dependencies {
   implementation(project(":atscript-query"))
   implementation("org.springframework.boot:spring-boot-starter-jdbc")
   runtimeOnly("org.postgresql:postgresql")
+  runtimeOnly("org.xerial:sqlite-jdbc:3.55.0.0")
 }
+
+tasks.bootJar { archiveClassifier = database }

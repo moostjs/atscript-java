@@ -179,13 +179,24 @@ final class TotalsLevel {
     if (fn.equals("sum") || fn.equals("avg")) {
       String kind = !exact ? "number" : fn.equals("sum") ? of.kind : "decimal";
       computed.put(
-          alias, column(alias, exact ? of.held : null, kind, kind.equals("long") ? "longs" : kind));
+          alias,
+          new Source(
+              AtColumn.computed(
+                  alias,
+                  kind,
+                  ValueKinds.computed(kind.equals("long") ? "longs" : kind),
+                  true),
+              exact ? of.held : null,
+              kind,
+              false));
       return;
     }
     AtColumn column =
-        of.held == null
-            ? column(alias, null, of.kind, of.kind).column
-            : AtColumn.computed(alias, design(of.kind), of.held.kinds());
+        AtColumn.computed(
+            alias,
+            design(of.kind),
+            of.held == null ? ValueKinds.computed(of.kind) : of.held.kinds(),
+            of.column.summed());
     computed.put(alias, new Source(column, of.held, of.kind, false));
   }
 

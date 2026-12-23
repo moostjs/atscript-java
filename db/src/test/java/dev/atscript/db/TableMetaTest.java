@@ -22,8 +22,17 @@ class TableMetaTest {
   /** What the TypeScript server does and this one does not, so does not claim either. */
   @Test
   void answersAsTheTypeScriptServer() throws Exception {
-    AtGraph graph = AtGraph.parse(Files.readString(DIR.resolve("graph.json")));
-    Map<String, Object> golden = object(AtJson.parse(Files.readString(DIR.resolve("meta.json"))));
+    compare(DIR);
+  }
+
+  @Test
+  void answersAsItDoesForSqlite() throws Exception {
+    compare(SqliteTables.DIR);
+  }
+
+  private static void compare(Path dir) throws Exception {
+    AtGraph graph = AtGraph.parse(Files.readString(dir.resolve("graph.json")));
+    Map<String, Object> golden = object(AtJson.parse(Files.readString(dir.resolve("meta.json"))));
     Map<String, String> paths = new HashMap<>();
     golden.values().forEach(
         answer -> paths.put((String) object(answer).get("id"), (String) object(answer).get("path")));

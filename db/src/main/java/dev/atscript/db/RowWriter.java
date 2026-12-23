@@ -19,6 +19,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 
@@ -191,7 +192,7 @@ final class RowWriter {
           }
         }
       }
-      values.fillIn(row, now);
+      values.fillIn(row, now, false);
     }
   }
 
@@ -211,12 +212,14 @@ final class RowWriter {
   private List<Object> store(List<Object[]> cells, List<RowSql.Insert> inserts) {
     List<Object> out = new ArrayList<>(cells.size());
     for (RowSql.Insert insert : inserts) {
+      Function<String, Object> written = sql.written(cells.get(insert.first()));
       if (sql.keys().isEmpty()) {
-        database.update(insert.sql());
+        sql.writing(written, () -> database.update(insert.sql()));
         out.addAll(Collections.nCopies(insert.rows(), null));
         continue;
       }
-      for (Object[] made : database.select(insert.sql().then(sql.returningKeys()), sql.keys())) {
+      Sql text = insert.sql().then(sql.returningKeys());
+      for (Object[] made : sql.writing(written, () -> database.select(text, sql.keys()))) {
         out.add(sql.id(cells.get(out.size()), made));
       }
     }
@@ -245,7 +248,7 @@ final class RowWriter {
     requireDepth(rowsOf(items), level);
     for (Item item : items) {
       dropCreateOnly(item, level.reads());
-      values.fillIn(item.row, level.now());
+      values.fillIn(item.row, level.now(), true);
       values.stamp(item.row, level.now());
       layout.now.forEach(
           path -> {
@@ -484,11 +487,12 @@ final class RowWriter {
         Sql text = update.where(item.filter, version, item.expected, returnKeys);
         long changed;
         if (returnKeys) {
-          List<Object[]> keys = database.select(text, sql.keys());
+          List<Object[]> keys =
+              sql.writing(update.written(), () -> database.select(text, sql.keys()));
           keys.forEach(cells -> stored.add(filter(cells)));
           changed = keys.size();
         } else {
-          changed = database.update(text);
+          changed = sql.writing(update.written(), () -> database.update(text));
         }
         matched[i] = changed > 0;
         modified += changed;
@@ -539,7 +543,7 @@ final class RowWriter {
     }
     List<AtColumn> columns = new ArrayList<>(patch.read());
     List<Object[]> found =
-        database.select(sql.select(columns, item.filter, " LIMIT 1 FOR UPDATE"), columns);
+        database.select(sql.select(columns, item.filter, " LIMIT 1" + table.dialect().locked()), columns);
     Map<String, List<Object>> out = new LinkedHashMap<>();
     for (int i = 0; i < columns.size(); i++) {
       AtColumn column = columns.get(i);

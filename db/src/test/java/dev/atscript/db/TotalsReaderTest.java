@@ -70,12 +70,20 @@ class TotalsReaderTest {
 
   @Test
   void answersAsTheTypeScriptServer() throws Exception {
-    AtGraph graph = AtGraph.parse(Files.readString(DIR.resolve("graph.json")));
+    compare(DIR, TableReaderTest.live(), 1000);
+  }
+
+  @Test
+  void answersAsItDoesFromSqlite() throws Exception {
+    compare(SqliteTables.DIR, SqliteTables.open(), 200);
+  }
+
+  private static void compare(Path dir, Database live, int least) throws Exception {
+    AtGraph graph = AtGraph.parse(Files.readString(dir.resolve("graph.json")));
     Map<String, Object> golden =
-        Values.object(AtJson.parse(Files.readString(DIR.resolve("totals.json"))));
+        Values.object(AtJson.parse(Files.readString(dir.resolve("totals.json"))));
     List<?> bodies = (List<?>) golden.get("bodies");
     List<String> wrong = new ArrayList<>();
-    Database live = TableReaderTest.live();
     int requests = 0;
     for (Map.Entry<String, Object> entry : Values.object(golden.get("tables")).entrySet()) {
       String[] name = entry.getKey().split("#");
@@ -132,10 +140,10 @@ class TotalsReaderTest {
       }
     }
     System.out.println(requests + " requests for totals, " + wrong.size() + " differences");
-    if (System.getProperty("tables.report") != null) {
+    if (dir.equals(DIR) && System.getProperty("tables.report") != null) {
       Files.write(Path.of(System.getProperty("tables.report")), wrong);
     }
-    assertTrue(requests > 1000);
+    assertTrue(requests > least);
     assertEquals("", String.join("\n", wrong.subList(0, Math.min(5, wrong.size()))));
   }
 

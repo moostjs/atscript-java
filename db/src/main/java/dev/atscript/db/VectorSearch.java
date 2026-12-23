@@ -103,7 +103,7 @@ final class VectorSearch {
 
   /** Whether a request that names no index finds something for these rules. */
   boolean available(ReadRules rules) {
-    return exists() && shown(indexes.get(0), rules);
+    return table.dialect().vectors() && exists() && shown(indexes.get(0), rules);
   }
 
   boolean any(ReadRules rules) {
@@ -151,8 +151,7 @@ final class VectorSearch {
       return;
     }
     if (embedding.get() == null) {
-      throw RequestException.unavailable(
-          "$vector", "Vector search is not available here", "VECTOR_NOT_SUPPORTED");
+      throw unavailable();
     }
     if (index(controls).filter(index -> shown(index, rules)).isEmpty()) {
       String name = (String) controls.get("$vector");
@@ -162,6 +161,14 @@ final class VectorSearch {
               ? "No vector index available"
               : "Vector index \"" + name + "\" not found");
     }
+    if (!table.dialect().vectors()) {
+      throw unavailable();
+    }
+  }
+
+  private static RequestException unavailable() {
+    return RequestException.unavailable(
+        "$vector", "Vector search is not available here", "VECTOR_NOT_SUPPORTED");
   }
 
   /** The search of checked controls. */

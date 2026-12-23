@@ -23,6 +23,9 @@ record Snippet(String field, int size) {
   static final String OPTIONS =
       "StartSel=" + START + ", StopSel=" + END + ", HighlightAll=true";
 
+  /** The start and the end of a hit, and where the text was cut. */
+  static final List<Object> MARKS = List.of("" + START, "" + END, "" + CUT);
+
   private static final String SHAPE =
       "$snippet names a text field of the search index, optionally with a size: \"field\" or"
           + " \"field:size\"";
@@ -49,11 +52,18 @@ record Snippet(String field, int size) {
 
   /** The excerpt of a marked text, as clients get it; empty when nothing was found in it. */
   static List<Map<String, Object>> of(Object marked, int size) {
+    return marked instanceof String text && text.indexOf(START) >= 0
+        ? ofClipped(clip(text, size))
+        : List.of();
+  }
+
+  /** The same of a text the database has cut to the size. */
+  static List<Map<String, Object>> ofClipped(Object marked) {
     if (!(marked instanceof String text) || text.indexOf(START) < 0) {
       return List.of();
     }
     List<Map<String, Object>> out = new ArrayList<>();
-    for (Part part : parts(clip(text, size))) {
+    for (Part part : parts(text)) {
       Map<String, Object> entry = new LinkedHashMap<>();
       entry.put("text", part.text);
       if (part.hit) {

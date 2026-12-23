@@ -5,14 +5,14 @@
  *   node conformance/db.ts                                    the committed ones
  *   node conformance/db.ts --root <dir> --out <dir>            any other models
  *   node conformance/db.ts --out <dir> --database <url>        with a real database instead: creates
- *                                                              the tables anew and fills them
+ *                                                              the tables anew and fills them;
+ *                                                              `sqlite:<file>` is a new file
  */
 import { mkdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { parseArgs } from 'node:util'
 
 import * as db from '@atscript/db'
-import { PgDriver } from '@atscript/db-postgres'
 import { AsDbReadableController, ReadableController } from '@atscript/moost-db'
 import { MoostHttp } from '@moostjs/event-http'
 import { Inherit, Moost } from 'moost'
@@ -22,7 +22,7 @@ import type { TTableLayout } from '../packages/java/src/tables.ts'
 import { aggregateRequests } from './aggregate-requests.ts'
 import { fill, liveRequests } from './fill.ts'
 import { geoRequests, hostRequests, relationRequests, requestsOf, rowsOf, searchRequests, vectorOf, vectorRequests } from './requests.ts'
-import { openTables } from './space.ts'
+import { driverOf, openTables, sameEachTime } from './space.ts'
 
 const here = import.meta.dirname
 const { values: args } = parseArgs({
@@ -33,6 +33,8 @@ const { values: args } = parseArgs({
     wide: { type: 'string', default: '40' },
     // Random requests for totals of each table
     many: { type: 'string', default: '60' },
+    // One of so many requests only
+    every: { type: 'string', default: '1' },
   },
 })
 
@@ -146,7 +148,7 @@ const related = (sql: string, params: unknown[]) => {
   return cells(kept, names!)
 }
 const recorder = { all, get: async (sql: string, params?: unknown[]) => (await all(sql, params))[0] ?? null, exec: async () => {} }
-const driver = args.database ? new PgDriver(args.database) : recorder
+const driver = args.database ? driverOf(args.database) : recorder
 const { models, space, runtime, refused } = await openTables(args.root, driver)
 // (before any controller is there: they write their paths into the models)
 const graph = dumpGraph(models, runtime) as unknown as { tables: Record<string, TTableLayout> }
@@ -188,7 +190,8 @@ for (const [name, mount] of paths) {
   meta[name] = { id: (models.get(file)!.get(type) as any).id, path: `/${mount}`, status: response!.status, body: text }
 }
 if (args.database) {
-  await fill(driver as PgDriver, space, models)
+  sameEachTime()
+  await fill(driver as never, space, models)
 }
 const vectorsOf = (name: string) => {
   const [file, type] = name.split('#') as [string, string]
@@ -200,6 +203,8 @@ for (const [name, layout] of Object.entries(graph.tables)) {
   const own = rowsOf(layout, vectorsOf(name))
   prepared.set(table, own).set(name.split('#')[0] + table, own)
 }
+let nth = 0
+const some = () => nth++ % Number(args.every) === 0
 const reads: Record<string, unknown> = {}
 const bodies = new Map<string, number>()
 let requests = 0
@@ -217,7 +222,7 @@ for (const [name, mount] of paths) {
     ...relationRequests(layout, graph.tables, Number(args.wide)),
     ...(args.database ? liveRequests[name] ?? [] : []),
   ]
-  for (const request of all) {
+  for (const request of all.filter(some)) {
     statements = []
     counted = undefined
     counting = request.includes('$count')
@@ -237,7 +242,7 @@ for (const [name, mount] of paths) {
   const layout = graph.tables[name]!
   rows = args.database ? [] : rowsOf(layout, vectorsOf(name))
   const answers: unknown[] = []
-  for (const request of aggregateRequests(name, layout, Number(args.many), Number(args.wide))) {
+  for (const request of aggregateRequests(name, layout, Number(args.many), Number(args.wide)).filter(some)) {
     statements = []
     totals = []
     const response = await http.request(`/${mount}/${request}`)

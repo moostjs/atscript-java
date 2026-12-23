@@ -3,8 +3,9 @@
  * `expected.ts`.
  *
  *   POSTGRES_URI=postgresql://… node as-test/run.ts [--root <as-test>] [--parts 5] [<file filter>…]
+ *   node as-test/run.ts --database sqlite …
  *
- * Needs `./gradlew :as-test:bootJar`, and a server with PostGIS and pgvector where databases may be
+ * Needs `./gradlew :as-test:bootJar` (with `-Pdatabase=sqlite` for that one), and a server with PostGIS and pgvector where databases may be
  * made: each part of the tests has its own. With filters, only the files whose names hold one run.
  */
 import { spawn } from 'node:child_process'
@@ -33,9 +34,10 @@ const { values, positionals } = parseArgs({
     root: { type: 'string', default: path.join(import.meta.dirname, '../../as-test') },
     parts: { type: 'string', default: '5' },
     port: { type: 'string', default: '3561' },
+    database: { type: 'string', default: 'postgres' },
   },
 })
-if (!process.env.POSTGRES_URI) {
+if (values.database === 'postgres' && !process.env.POSTGRES_URI) {
   console.error('POSTGRES_URI is not set')
   process.exit(2)
 }
@@ -60,8 +62,8 @@ function run(part: number): Promise<Report> {
         ...process.env,
         SERVER_CMD: `node ${path.join(import.meta.dirname, 'serve.ts')}`,
         TEST_PORT: String(Number(values.port) + part),
-        DB_ADAPTER: 'postgres',
-        E2E_ADAPTER: 'postgres',
+        DB_ADAPTER: values.database,
+        E2E_ADAPTER: values.database,
         // (as-test need not be built: nothing of its server runs)
         E2E_PREFLIGHT_DONE: '1',
         E2E_SERVER_STARTUP_MS: '60000',
@@ -85,7 +87,7 @@ const reports = await Promise.all(
 rmSync(out, { recursive: true })
 
 const reasonOf = (id: string): Expected | undefined =>
-  EXPECTED.find(one => one.tests.some(test => (test.endsWith('*') ? id.startsWith(test.slice(0, -1)) : test === id)))
+  EXPECTED.find(one => (one.on ?? values.database) === values.database && one.tests.some(test => (test.endsWith('*') ? id.startsWith(test.slice(0, -1)) : test === id)))
 const idOf = (title: string) => /^\d+\w*\.\w+/.exec(title)?.[0] ?? title
 const count = { passed: 0, skipped: 0, missing: 0, differs: 0, inside: 0 }
 const problems: string[] = []

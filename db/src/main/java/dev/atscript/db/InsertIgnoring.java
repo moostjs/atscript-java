@@ -84,7 +84,8 @@ final class InsertIgnoring {
     }
     for (RowSql.Insert insert : sql.inserts(cells)) {
       List<Object[]> batch = cells.subList(insert.first(), insert.first() + insert.rows());
-      List<Object> ids = insert(insert.sql(), batch);
+      List<Object> ids =
+          sql.writing(sql.written(batch.get(0)), () -> insert(insert.sql(), batch));
       for (int i = 0; i < ids.size(); i++) {
         out.set(sent.get(insert.first() + i), ids.get(i));
       }

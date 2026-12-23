@@ -62,6 +62,8 @@ export interface TForeignKeyLayout {
   fields: string[]
   columns: string[]
   target: string
+  /** The columns of the target, for SQLite. */
+  to?: string[]
 }
 
 /** What a write does beside storing what it is given. Paths are those of fields. */
@@ -124,11 +126,13 @@ type TPrefix = [min: number, max: number]
 export interface TSearchIndexLayout {
   name: string
   /** The name older clients may call it by. */
-  key: string
+  key?: string
   /** As `/meta` tells it. */
   description: string
-  /** The text search configuration of the database. */
-  config: string
+  /** The text search configuration of PostgreSQL. */
+  config?: string
+  /** How SQLite splits texts into words, where that is not its default way. */
+  tokenizer?: string
   /** Whether a row must hold all words of a term or any; by default all, with no syntax in the term. */
   match?: 'all' | 'any'
   /** Serves a search that names no index. */
@@ -139,6 +143,8 @@ export interface TSearchIndexLayout {
 
 export interface TTableLayout {
   node: number
+  /** The database the table is in; PostgreSQL where nothing is said. */
+  dialect?: 'sqlite'
   name: string
   schema?: string
   view?: 1
@@ -204,7 +210,9 @@ export async function configRuntime(
   }
   const { adapter, options } = config.db as { adapter: string; options?: object }
   const { createAdapter } = await load(adapter)
-  return { db, rel, space: createAdapter('postgresql://localhost/none', options) }
+  // (nothing is asked of the database: one that needs an address gets any)
+  const address = adapter.endsWith('/db-sqlite') ? ':memory:' : 'postgresql://localhost/none'
+  return { db, rel, space: createAdapter(address, options) }
 }
 
 /** The layouts of the exported tables; `nodeOf` numbers a type's node in the graph. */
@@ -326,10 +334,13 @@ function layoutOf(
   const reserved = [...paths, ...table.fieldDescriptors.map((fd: any) => fd.physicalName as string)].filter(
     name => !known.has(name) && ![...table.relations.keys()].some(relation => name.startsWith(`${relation}.`))
   )
+  const dialect = dialectOf(table)
   return {
     node: nodeOf(type),
+    ...(dialect ? { dialect } : {}),
     name: table.tableName,
-    ...(table.schema ? { schema: table.schema } : {}),
+    // (SQLite has none: the TypeScript adapter leaves it out)
+    ...(table.schema && !dialect ? { schema: table.schema } : {}),
     ...(table.isView ? { view: 1 as const } : {}),
     primaryKey: [...table.primaryKeys],
     preferredId: [...table.preferredId],
@@ -354,28 +365,44 @@ function layoutOf(
   }
 }
 
+/** Databases the Java library knows, by the TypeScript adapter. */
+function dialectOf(table: any): TTableLayout['dialect'] {
+  for (let at = Object.getPrototypeOf(table.dbAdapter); at; at = Object.getPrototypeOf(at)) {
+    if (at.constructor.name === 'PostgresAdapter') return undefined
+    if (at.constructor.name === 'SqliteAdapter') return 'sqlite'
+  }
+  throw new Error(`"${table.tableName}" is in a database Java cannot read: ${table.dbAdapter.constructor.name}`)
+}
+
 function searchIndexes(table: any, db: any): TSearchIndexLayout[] {
   const adapter = table.dbAdapter
-  const known = new Map<string, any>([...table.indexes.values()].map(index => [index.key, index]))
+  const sqlite = dialectOf(table) === 'sqlite'
+  const known = new Map<string, any>([...table.indexes.values()].map(index => [sqlite ? index.name : index.key, index]))
   const prefix = ({ min, max }: { min: number; max: number }): TPrefix => [min, max]
   return adapter
     .getSearchIndexes()
     .filter((info: any) => info.type !== 'vector')
     .map((info: any) => {
-      const index = known.get(info.aliases[0])
+      const index = known.get(sqlite ? info.name : info.aliases[0])
       const fields = index.fields.map((field: any, i: number) => ({ ...field, path: info.fields[i] }))
       const { text, integer } = db.splitFulltextFields({ fields })
       return {
         name: info.name,
-        key: index.key,
+        ...(sqlite ? {} : { key: index.key }),
         description: info.description,
-        config: adapter._textSearchConfig(index),
+        ...(sqlite ? tokenizer(adapter, index) : { config: adapter._textSearchConfig(index) }),
         ...(index.match ? { match: index.match } : {}),
         ...(info.isDefault ? { default: 1 } : {}),
         text: text.map((f: any) => ({ path: f.path, ...(f.weight === undefined ? {} : { weight: f.weight }) })),
         integers: integer.map((f: any) => ({ path: f.path, ...(f.prefix ? { prefix: prefix(f.prefix) } : {}) })),
       }
     })
+}
+
+/** (made by schema sync: only what a search has to know of it) */
+function tokenizer(adapter: any, index: any): { tokenizer?: string } {
+  const own = adapter._configuredFtsTokenizer(index)
+  return own ? { tokenizer: own } : {}
 }
 
 /** (as the controller picks them: only fields the database can compare, whatever clients may filter by) */
@@ -475,6 +502,8 @@ function writesOf(table: any, db: any): TWriteLayout {
     fields: [...fk.fields],
     columns: [...(fk.physicalFields ?? fk.fields)],
     target: fk.targetTable,
+    // (SQLite does not tell which key leads nowhere: it is asked for the row of each)
+    ...(dialectOf(table) === 'sqlite' ? { to: [...(fk.physicalTargetFields ?? fk.targetFields)] } : {}),
   }))
   const all: Record<string, unknown[]> = {
     defaults,

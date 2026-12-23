@@ -126,7 +126,9 @@ public final class TableMeta {
   private static Map<String, Object> index(SearchIndex index) {
     Map<String, Object> out = new LinkedHashMap<>();
     out.put("name", index.name);
-    out.put("aliases", List.of(index.key));
+    if (index.key != null) {
+      out.put("aliases", List.of(index.key));
+    }
     out.put("description", index.description);
     out.put("type", "text");
     out.put("isDefault", index.byDefault);

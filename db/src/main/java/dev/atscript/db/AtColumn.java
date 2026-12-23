@@ -32,11 +32,12 @@ public final class AtColumn {
   private final boolean sortable;
   private final boolean existsOnly;
   private final ValueKinds kinds;
-  private final boolean narrow;
+  private final int bits;
   private final boolean json;
   private final boolean text;
   private final boolean point;
   private final boolean vector;
+  private final boolean summed;
 
   AtColumn(
       Map<String, Object> raw, Dialect dialect, boolean manualFilters, boolean manualSorts) {
@@ -69,11 +70,12 @@ public final class AtColumn {
     json = sql.equals("json") || sql.equals("jsonb");
     text = raw.containsKey("text");
     vector = type.meta("db.search.vector") != null;
-    narrow = dialect.narrow(sqlType);
+    bits = dialect.integerBits(sqlType.trim().toUpperCase(Locale.ROOT));
+    summed = type.meta("db.agg.sum") != null || type.meta("db.agg.avg") != null;
   }
 
   /** A column of a query itself: a total, an expression. It is no field and has no {@link #type}. */
-  private AtColumn(String name, String design, ValueKinds kinds) {
+  private AtColumn(String name, String design, ValueKinds kinds, boolean summed) {
     raw = Map.of();
     path = name;
     this.name = name;
@@ -91,11 +93,16 @@ public final class AtColumn {
     text = true;
     vector = false;
     point = false;
-    narrow = false;
+    bits = 0;
+    this.summed = summed;
   }
 
   static AtColumn computed(String name, String design, ValueKinds kinds) {
-    return new AtColumn(name, design, kinds);
+    return computed(name, design, kinds, false);
+  }
+
+  static AtColumn computed(String name, String design, ValueKinds kinds, boolean summed) {
+    return new AtColumn(name, design, kinds, summed);
   }
 
   /** The dotted path of the field in the model. */
@@ -254,17 +261,31 @@ public final class AtColumn {
     return comparable;
   }
 
+  /** The size of the whole numbers the column holds, 0 for no limit the database refuses. */
+  int bits() {
+    return bits;
+  }
+
+  private boolean narrow() {
+    return bits > 0 && bits < 64;
+  }
+
   /**
    * The SQL a compared value is given as. An untyped parameter takes the type of the column, so a
    * whole number past a small integer column would be an error instead of matching nothing.
    */
   String placeholder(Object value) {
-    return narrow && value instanceof Number n && Numbers.isIntegral(n) ? "CAST(? AS BIGINT)" : "?";
+    return narrow() && value instanceof Number n && Numbers.isIntegral(n) ? "CAST(? AS BIGINT)" : "?";
   }
 
   /** The SQL a list of values to compare with is given as. */
   String arrayPlaceholder() {
-    return narrow ? "CAST(? AS BIGINT[])" : "?";
+    return narrow() ? "CAST(? AS BIGINT[])" : "?";
+  }
+
+  /** Whether the values are sums or averages, or some of those. */
+  boolean summed() {
+    return summed;
   }
 
   /** The values a filter may compare the column with. */

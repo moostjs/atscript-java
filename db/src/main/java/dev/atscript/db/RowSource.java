@@ -45,6 +45,18 @@ final class RowSource {
     }
   }
 
+  /**
+   * Rows of the table, in an order.
+   *
+   * @param joined what stands beside the table in the statement, {@link Sql#NOTHING} for nothing
+   */
+  record Rows(Sql joined, Sql where, Sql order) {
+    /** The same rows, those of another condition only. */
+    Rows of(Sql scope) {
+      return new Rows(joined, scope.and(where), order);
+    }
+  }
+
   final AtTable table;
   final FieldGate gate;
   final Selection selection;
@@ -91,32 +103,24 @@ final class RowSource {
     return found(
         shown,
         columns,
-        page(columns, where, new Sql(orderBy, List.of()), limit, skip));
+        page(names(columns), new Rows(Sql.NOTHING, where, new Sql(orderBy, List.of())), limit, skip));
   }
 
   /** As {@link #find}, with an excerpt of a field in each row as {@code $snippet}. */
   Found find(
-      List<AtColumn> shown, List<AtColumn> keys, Sql where, Sql orderBy, Long limit, Long skip,
+      List<AtColumn> shown, List<AtColumn> keys, Rows rows, Long limit, Long skip,
       Excerpt excerpt) {
     List<AtColumn> columns = with(shown, keys);
     if (excerpt == null) {
-      return found(shown, columns, page(columns, where, orderBy, limit, skip));
+      return found(shown, columns, page(names(columns), rows, limit, skip));
     }
-    Sql page = page(with(columns, List.of(excerpt.column())), where, orderBy, limit, skip);
-    // (around the page, so that only the rows of the page are gone through; they keep their order)
-    StringBuilder text = new StringBuilder("SELECT ");
-    columns.forEach(column -> text.append("p.").append(Sql.quote(column.name())).append(", "));
-    text.append("ts_headline('").append(excerpt.config()).append("', p.");
-    text.append(Sql.quote(excerpt.column().name())).append(", ").append(excerpt.query().text());
-    text.append(", ?) AS \"$snippet\" FROM (").append(page.text()).append(") AS p");
-    List<Object> params = new ArrayList<>(excerpt.query().params());
-    params.add(Snippet.OPTIONS);
-    params.addAll(page.params());
+    SearchIndex index = excerpt.index();
+    Sql page = page(index.withSource(columns, excerpt.column()), rows, limit, skip);
     Found found =
-        found(shown, columns, new Sql(text.toString(), params), List.of(excerpt.as()));
+        found(shown, columns, index.excerpts(columns, page, excerpt), List.of(excerpt.as()));
     for (int i = 0; i < found.rows.size(); i++) {
       Object marked = found.cells.get(i)[columns.size()];
-      found.rows.get(i).put("$snippet", Snippet.of(marked, excerpt.size()));
+      found.rows.get(i).put("$snippet", index.told(marked, excerpt.size()));
     }
     return found;
   }
@@ -160,11 +164,14 @@ final class RowSource {
     return database.count(sql);
   }
 
-  private Sql page(List<AtColumn> columns, Sql where, Sql orderBy, Long limit, Long skip) {
+  private Sql page(String names, Rows rows, Long limit, Long skip) {
     StringBuilder text =
-        select(columns).append(from).append(where.text()).append(orderBy.text());
-    List<Object> params = new ArrayList<>(where.params());
-    params.addAll(orderBy.params());
+        new StringBuilder("SELECT ").append(names).append(" FROM ").append(table.quoted());
+    text.append(rows.joined.text()).append(" WHERE ").append(rows.where.text());
+    text.append(rows.order.text());
+    List<Object> params = new ArrayList<>(rows.joined.params());
+    params.addAll(rows.where.params());
+    params.addAll(rows.order.params());
     if (limit != null) {
       text.append(" LIMIT ?");
       params.add(limit);
@@ -213,7 +220,7 @@ final class RowSource {
         cells.isEmpty() ? List.of() : RowPlan.rows(new RowPlan(table, columns, shown.size()), cells));
   }
 
-  private static List<AtColumn> with(List<AtColumn> shown, List<AtColumn> keys) {
+  static List<AtColumn> with(List<AtColumn> shown, List<AtColumn> keys) {
     Set<AtColumn> known = new HashSet<>(shown);
     List<AtColumn> out = null;
     for (AtColumn key : keys) {
@@ -230,10 +237,6 @@ final class RowSource {
   }
 
   private static String names(List<AtColumn> columns) {
-    StringBuilder out = new StringBuilder();
-    for (AtColumn column : columns) {
-      out.append(out.isEmpty() ? "" : ", ").append(Sql.quote(column.name()));
-    }
-    return out.toString();
+    return RowSql.names(columns);
   }
 }

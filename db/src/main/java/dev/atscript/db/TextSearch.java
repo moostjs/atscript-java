@@ -22,7 +22,7 @@ final class TextSearch {
    *
    * @param as the column it comes in
    */
-  record Excerpt(AtColumn column, AtColumn as, String config, Sql query, int size) {}
+  record Excerpt(SearchIndex index, AtColumn column, AtColumn as, Sql query, int size) {}
 
   /**
    * What a request searches for.
@@ -52,7 +52,7 @@ final class TextSearch {
   TextSearch(AtTable table, List<?> indexes, List<?> fields) {
     this.table = table;
     for (Object raw : indexes) {
-      this.indexes.add(new SearchIndex(Values.object(raw), table));
+      this.indexes.add(table.dialect().searchIndex(Values.object(raw), table));
     }
     for (Object raw : fields) {
       Map<String, Object> field = Values.object(raw);
@@ -116,7 +116,7 @@ final class TextSearch {
     return indexes.stream()
         .filter(index -> index.name.equals(name))
         .findFirst()
-        .or(() -> indexes.stream().filter(index -> index.key.equals(name)).findFirst())
+        .or(() -> indexes.stream().filter(index -> name.equals(index.key)).findFirst())
         .orElse(null);
   }
 
@@ -240,6 +240,6 @@ final class TextSearch {
           "Field \"" + asked.field() + "\" is not a text field of search index \""
               + search.index.name + "\"");
     }
-    return new Excerpt(column, excerpt, search.index.config, search.match.query(), asked.size());
+    return new Excerpt(search.index, column, excerpt, search.match.query(), asked.size());
   }
 }

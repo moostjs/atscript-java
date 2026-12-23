@@ -108,7 +108,7 @@ final class RowPlan {
     if (cell == null || column.encrypted()) {
       return cell;
     }
-    if (column.point() && cell instanceof String hex) {
+    if (column.point() && cell instanceof String hex && !hex.startsWith("[")) {
       return GeoPoint.parse(hex);
     }
     if (column.storage() == AtColumn.Storage.JSON) {

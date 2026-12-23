@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "corpus": "node conformance/export.ts && node conformance/normalize.ts && node conformance/query.ts && node conformance/db.ts && node conformance/search.ts && node conformance/lists.ts && node conformance/i18n.ts && node conformance/writes.ts && node conformance/actions.ts",
+    "corpus": "node conformance/export.ts && node conformance/normalize.ts && node conformance/query.ts && node conformance/db.ts && node conformance/search.ts && node conformance/lists.ts && node conformance/i18n.ts && node conformance/writes.ts && node conformance/actions.ts && node conformance/sqlite.ts",
     "typecheck": "tsc -p tsconfig.json"
   },
   "devDependencies": {
@@ -11,12 +11,14 @@
     "@atscript/db": "0.1.238",
     "@atscript/db-mongo": "0.1.238",
     "@atscript/db-postgres": "0.1.238",
+    "@atscript/db-sqlite": "0.1.238",
     "@atscript/moost-db": "0.1.238",
     "@atscript/typescript": "0.2.49",
     "@moostjs/event-http": "0.7.26",
     "@types/node": "^24.0.0",
     "@uniqu/core": "0.6.1",
     "@uniqu/url": "0.6.1",
+    "better-sqlite3": "^12.11.1",
     "moost": "0.7.26",
     "pg": "8.23.1",
     "typescript": "~5.9.0"

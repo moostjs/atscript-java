@@ -6,7 +6,6 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Pattern;
 
@@ -116,22 +115,12 @@ final class RowKeys {
 
   /** Why the type of the column cannot hold a value as a key, or null when it can. */
   static String refusal(AtColumn column, Object value) {
-    String type = column.sqlType().trim().toUpperCase(Locale.ROOT);
-    if (type.equals("UUID")) {
+    if (column.sqlType().trim().equalsIgnoreCase("UUID")) {
       return value instanceof String text && !UUID.matcher(text).matches() ? "Invalid uuid" : null;
     }
-    int bits = integerBits(type);
+    int bits = column.bits();
     BigInteger integer = bits == 0 ? null : Numbers.integer(value);
     return integer != null && integer.bitLength() >= bits ? "Numeric value out of range" : null;
-  }
-
-  private static int integerBits(String type) {
-    return switch (type) {
-      case "SMALLINT", "INT2", "SMALLSERIAL" -> 16;
-      case "INTEGER", "INT", "INT4", "SERIAL" -> 32;
-      case "BIGINT", "INT8", "BIGSERIAL" -> 64;
-      default -> 0;
-    };
   }
 
   /** The fields of a form-encoded text. */

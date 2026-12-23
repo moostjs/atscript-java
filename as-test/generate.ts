@@ -3,22 +3,24 @@
  * serves without rules of its own. Those with rules are written by hand in `src/main/java`: a path
  * found there is left out here.
  *
- *   node as-test/generate.ts --root <as-test>/packages/db-ops/src --out <dir>
+ *   node as-test/generate.ts --root <as-test>/packages/db-ops/src --out <dir> [--database sqlite]
  */
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { parseArgs } from 'node:util'
+
+import { BetterSqlite3Driver } from '@atscript/db-sqlite'
 
 import { dumpGraph } from '../packages/java/src/graph.ts'
 import { renderJava } from '../packages/java/src/render.ts'
 import { openModels } from './models.ts'
 
 const PACKAGE = 'dev.atscript.astest'
-const { values: args } = parseArgs({ options: { root: { type: 'string' }, out: { type: 'string' } } })
+const { values: args } = parseArgs({ options: { root: { type: 'string' }, out: { type: 'string' }, database: { type: 'string', default: 'postgres' } } })
 const root = path.resolve(args.root!)
 const out = path.resolve(args.out!)
 
-const { models: types, runtime, refused } = await openModels(root, {})
+const { models: types, runtime, refused } = await openModels(root, args.database === 'sqlite' ? new BetterSqlite3Driver(':memory:') : {})
 rmSync(out, { recursive: true, force: true })
 const classes = new Set<string>()
 for (const file of renderJava(dumpGraph(types, runtime), { package: `${PACKAGE}.models` })) {

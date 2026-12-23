@@ -1,11 +1,15 @@
-/** The models of a directory as the TypeScript server has them: tables of a PostgreSQL adapter. */
+/** The models of a directory as the TypeScript server has them: tables of a PostgreSQL adapter, or of SQLite. */
+import { mkdirSync, rmSync } from 'node:fs'
+import path from 'node:path'
+
 import type { TAtscriptPlugin } from '@atscript/core'
 import * as db from '@atscript/db'
 import dbPlugin from '@atscript/db/plugin'
 import * as rel from '@atscript/db/rel'
 import { MongoPlugin } from '@atscript/db-mongo/plugin'
-import { PostgresAdapter } from '@atscript/db-postgres'
+import { PgDriver, PostgresAdapter } from '@atscript/db-postgres'
 import { PostgresPlugin } from '@atscript/db-postgres/plugin'
+import { BetterSqlite3Driver, SqliteAdapter } from '@atscript/db-sqlite'
 import { AsDbReadableController } from '@atscript/moost-db'
 import { Moost } from 'moost'
 
@@ -25,10 +29,26 @@ export interface TOpened {
   refused: string[]
 }
 
-/** `driver`: a `PgDriver`, or one that records the statements. */
+/** The driver for a database; that of a `sqlite:<file>` is created anew. */
+export function driverOf(url: string): PgDriver | BetterSqlite3Driver {
+  if (!url.startsWith('sqlite:')) return new PgDriver(url)
+  const file = url.slice('sqlite:'.length)
+  mkdirSync(path.dirname(file), { recursive: true })
+  rmSync(file, { force: true })
+  return new BetterSqlite3Driver(file)
+}
+
+/** The time and the ids of the rows a database is filled with. */
+export function sameEachTime(): void {
+  let made = 0
+  Date.now = () => 1750000000000 + made++
+  Object.defineProperty(crypto, 'randomUUID', { value: () => `cccccccc-0000-4000-8000-${String(made++).padStart(12, '0')}`, configurable: true })
+}
+
+/** `driver`: one of `driverOf`, or one that records the statements sent to PostgreSQL. */
 export async function openTables(rootDir: string, driver: unknown, exclude?: string[], plugins: TAtscriptPlugin[] = []): Promise<TOpened> {
   const models = await loadModels({ rootDir, exclude, plugins: [dbPlugin(), MongoPlugin(), PostgresPlugin(), ...plugins] })
-  const space = new db.DbSpace(() => new PostgresAdapter(driver as never), {
+  const space = new db.DbSpace(() => (driver instanceof BetterSqlite3Driver ? new SqliteAdapter(driver) : new PostgresAdapter(driver as never)), {
     encryption: { defaultKeyId: 'k', keys: { k: KEY } },
   } as never) as any
   space._encryption.encrypt = async (value: unknown) => sealed(value)

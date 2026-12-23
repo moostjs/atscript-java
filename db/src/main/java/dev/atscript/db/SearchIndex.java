@@ -1,59 +1,53 @@
 package dev.atscript.db;
 
 import dev.atscript.db.SearchTerm.Range;
-import dev.atscript.internal.JsValues;
-import java.math.BigDecimal;
-import java.math.RoundingMode;
+import dev.atscript.db.TextSearch.Excerpt;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
-import java.util.stream.DoubleStream;
 import java.util.stream.Stream;
 
-/** A full-text index of PostgreSQL, with the whole numbers it finds rows by beside their text. */
-final class SearchIndex {
+/** A full-text index, with the whole numbers it finds rows by beside their text. */
+abstract class SearchIndex {
   /** A field found by its number: the very number, or its first digits within {@code prefix}. */
   private record Member(AtColumn column, Range prefix) {}
 
   /**
    * What a term finds.
    *
-   * @param order the best rows first
+   * @param best the rows with the best ones first
    * @param query the term as the database reads it, or null for an index without text
    */
-  record Match(Sql condition, Sql order, Sql query) {}
+  record Match(Sql condition, RowSource.Rows best, Sql query) {}
 
   final String name;
+
+  /** The name older clients may call it by, or null. */
   final String key;
+
   final String description;
   final boolean byDefault;
 
-  /** The text search configuration: the language of the texts. */
-  final String config;
+  /** {@code all} or {@code any} of the words; null when nothing is said. */
+  final String mode;
 
-  private final String mode;
-  private final List<AtColumn> texts;
+  final List<AtColumn> texts = new ArrayList<>();
+
+  /** What a hit in each of {@link #texts} counts. */
+  final List<Double> weights = new ArrayList<>();
+
+  /** The primary key, for rows that are equally good; may be empty. */
+  final String keyOrder;
+
   private final List<Member> numbers = new ArrayList<>();
-
-  /** The words of a row, exactly as the database has them indexed. */
-  private final String vector;
-
-  /** {@code ts_rank(…, } up to the query. */
-  private final String rank;
-
-  private final String keyOrder;
 
   SearchIndex(Map<String, Object> raw, AtTable table) {
     name = (String) raw.get("name");
     key = (String) raw.get("key");
     description = (String) raw.get("description");
-    config = (String) raw.get("config");
     mode = (String) raw.get("match");
     byDefault = raw.containsKey("default");
-    texts = new ArrayList<>();
-    List<Double> weights = new ArrayList<>();
     for (Object entry : (List<?>) raw.get("text")) {
       Map<?, ?> member = (Map<?, ?>) entry;
       texts.add(table.columns().get((String) member.get("path")));
@@ -65,10 +59,6 @@ final class SearchIndex {
           new Member(
               table.columns().get((String) member.get("path")), bounds(member.get("prefix"))));
     }
-    vector =
-        "to_tsvector('" + config + "', "
-            + texts.stream().map(SearchIndex::text).collect(Collectors.joining(" || ' ' || ")) + ")";
-    rank = rank(weights);
     keyOrder =
         table.primaryKey().stream()
             .map(path -> Sql.quote(table.columns().get(path).name()) + " ASC")
@@ -85,71 +75,30 @@ final class SearchIndex {
     return new Range((long) Math.max(from, 0), (long) Math.min(to, Numbers.MAX_SAFE));
   }
 
-  private static String text(AtColumn column) {
-    return "coalesce(" + Sql.quote(column.name()) + ", '')";
-  }
-
-  /** The database knows four weights, A to D: the highest get one each, the rest share the last. */
-  private String rank(List<Double> weights) {
-    List<Double> distinct =
-        weights.stream().distinct().sorted(Collections.reverseOrder()).toList();
-    if (distinct.size() < 2) {
-      return "ts_rank(" + vector + ", ";
-    }
-    List<String> parts = new ArrayList<>();
-    for (int i = 0; i < texts.size(); i++) {
-      char letter = (char) ('A' + Math.min(distinct.indexOf(weights.get(i)), 3));
-      parts.add(
-          "setweight(to_tsvector('" + config + "', " + text(texts.get(i)) + "), '" + letter + "')");
-    }
-    String shares =
-        DoubleStream.of(3, 2, 1, 0)
-            .map(i -> distinct.get((int) Math.min(i, distinct.size() - 1)) / distinct.get(0))
-            .mapToObj(
-                share ->
-                    JsValues.number(
-                        new BigDecimal(share).setScale(6, RoundingMode.HALF_UP).doubleValue()))
-            .collect(Collectors.joining(", "));
-    return "ts_rank('{" + shares + "}', " + String.join(" || ", parts) + ", ";
-  }
-
   /** Whether the request may read every field the index finds rows by. */
-  boolean visible(AtTable table, ReadRules rules) {
+  final boolean visible(AtTable table, ReadRules rules) {
     return Stream.concat(texts.stream(), numbers.stream().map(Member::column))
         .allMatch(column -> !column.writeOnly() && table.visible(column.path(), rules));
   }
 
-  boolean hasText(AtColumn column) {
+  final boolean hasText(AtColumn column) {
     return texts.contains(column);
   }
 
-  Match match(String term, boolean ranked) {
-    List<Sql> found = new ArrayList<>();
-    Sql query = texts.isEmpty() ? null : query(term);
-    if (query != null) {
-      found.add(new Sql(vector + " @@ " + query.text(), query.params()));
-    }
-    List<Sql> same = numbers(term);
-    found.addAll(same);
-    List<Sql> order = new ArrayList<>();
-    if (query != null && ranked) {
-      if (!same.isEmpty()) {
-        order.add(Sql.join(same, " OR ", "CASE WHEN ", " THEN 0 ELSE 1 END"));
-      }
-      order.add(new Sql(rank + query.text() + ") DESC", query.params()));
-    }
-    if (!keyOrder.isEmpty()) {
-      order.add(new Sql(keyOrder, List.of()));
-    }
-    return new Match(
-        found.isEmpty()
-            ? Sql.NEVER
-            : found.size() == 1 ? found.get(0) : Sql.join(found, " OR ", "(", ")"),
-        order.isEmpty() ? Sql.NOTHING : Sql.join(order, ", ", " ORDER BY ", ""),
-        query);
-  }
+  /** What the term finds; {@code ranked}: whether how well it is met tells which rows are best. */
+  abstract Match match(String term, boolean ranked);
 
-  private List<Sql> numbers(String term) {
+  /** What a page of rows has to give besides {@code columns} for {@link #excerpts}. */
+  abstract String withSource(List<AtColumn> columns, AtColumn column);
+
+  /** {@code columns} of a page, with the marked text of a field in each row. */
+  abstract Sql excerpts(List<AtColumn> columns, Sql page, Excerpt excerpt);
+
+  /** The excerpt clients get for a marked text. */
+  abstract List<Map<String, Object>> told(Object marked, int size);
+
+  /** The conditions that a number is the one of the term. */
+  final List<Sql> numbers(String term) {
     Long exact = SearchTerm.integer(term);
     if (exact == null) {
       return List.of();
@@ -173,45 +122,26 @@ final class SearchIndex {
     return out;
   }
 
-  /**
-   * The term as a {@code tsquery}. Without a mode the database takes every word as it is; with one
-   * it knows phrases, {@code or} and {@code -word} itself. It has no bars: each alternative is a
-   * query of its own.
-   */
-  private Sql query(String term) {
-    List<List<String>> groups = SearchTerm.groups(term);
-    if ("any".equals(mode)) {
-      // (among alternatives "not this word" would find nearly every row)
-      return call(
-          groups.stream()
-              .flatMap(List::stream)
-              .map(word -> word.replaceFirst("^-+", ""))
-              .filter(word -> !word.isEmpty())
-              .collect(Collectors.joining(" or ")));
-    }
-    List<Sql> parts = new ArrayList<>();
-    for (List<String> group : groups) {
-      if (group.size() > 1) {
-        parts.add(Sql.join(group.stream().map(this::call).toList(), " || ", "(", ")"));
-      }
-    }
-    if (parts.isEmpty()) {
-      return call(SearchTerm.withoutBars(term));
-    }
-    String rest =
-        groups.stream()
-            .filter(group -> group.size() == 1)
-            .map(group -> group.get(0))
-            .collect(Collectors.joining(" "));
-    if (!rest.isEmpty()) {
-      parts.add(0, call(rest));
-    }
-    return parts.size() == 1 ? parts.get(0) : Sql.join(parts, " && ", "(", ")");
+  /** Any of some conditions. */
+  static Sql any(List<Sql> found) {
+    return found.isEmpty()
+        ? Sql.NEVER
+        : found.size() == 1 ? found.get(0) : Sql.join(found, " OR ", "(", ")");
   }
 
-  private Sql call(String text) {
-    return new Sql(
-        (mode == null ? "plainto_tsquery('" : "websearch_to_tsquery('") + config + "', ?)",
-        List.of(text));
+  /** The rows of {@code found}, those with the number of the term first. */
+  final RowSource.Rows ordered(Sql joined, Sql found, List<Sql> same, Sql rank) {
+    List<Sql> order = new ArrayList<>();
+    if (rank != null) {
+      if (!same.isEmpty()) {
+        order.add(Sql.join(same, " OR ", "CASE WHEN ", " THEN 0 ELSE 1 END"));
+      }
+      order.add(rank);
+    }
+    if (!keyOrder.isEmpty()) {
+      order.add(new Sql(keyOrder, List.of()));
+    }
+    return new RowSource.Rows(
+        joined, found, order.isEmpty() ? Sql.NOTHING : Sql.join(order, ", ", " ORDER BY ", ""));
   }
 }

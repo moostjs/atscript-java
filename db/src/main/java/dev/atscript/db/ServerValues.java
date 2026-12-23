@@ -17,8 +17,12 @@ final class ServerValues {
     this.uuids = uuids;
   }
 
-  void fillIn(Map<String, Object> row, long now) {
+  /** {@code stored}: the row is there already, so a new key would be that of no row. */
+  void fillIn(Map<String, Object> row, long now, boolean stored) {
     for (WriteLayout.Default filled : layout.defaults) {
+      if (stored && filled.function() != null && table.primaryKey().contains(filled.path())) {
+        continue;
+      }
       put(
           row,
           filled.path(),

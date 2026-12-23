@@ -222,11 +222,19 @@ class TableReaderTest {
 
   @Test
   void answersAsTheTypeScriptServer() throws Exception {
-    AtGraph graph = AtGraph.parse(Files.readString(DIR.resolve("graph.json")));
-    Map<String, Object> golden = object(AtJson.parse(Files.readString(DIR.resolve("reads.json"))));
+    compare(DIR, live(), 1000);
+  }
+
+  @Test
+  void answersAsItDoesFromSqlite() throws Exception {
+    compare(SqliteTables.DIR, SqliteTables.open(), 500);
+  }
+
+  private static void compare(Path dir, Database live, int least) throws Exception {
+    AtGraph graph = AtGraph.parse(Files.readString(dir.resolve("graph.json")));
+    Map<String, Object> golden = object(AtJson.parse(Files.readString(dir.resolve("reads.json"))));
     List<?> bodies = (List<?>) golden.get("bodies");
     List<String> wrong = new ArrayList<>();
-    Database live = live();
     int requests = 0;
     int intended = 0;
     Map<String, List<?>> prepared = new HashMap<>();
@@ -301,10 +309,10 @@ class TableReaderTest {
         }
       }
     }
-    assertTrue(requests > 1000);
+    assertTrue(requests > least);
     System.out.println(
         requests + " requests, " + wrong.size() + " differences, " + intended + " intended");
-    if (System.getProperty("tables.report") != null) {
+    if (dir.equals(DIR) && System.getProperty("tables.report") != null) {
       Files.write(Path.of(System.getProperty("tables.report")), wrong);
     }
     assertEquals("", String.join("\n", wrong.subList(0, Math.min(5, wrong.size()))));
@@ -456,7 +464,8 @@ class TableReaderTest {
    * needs it: not for a term of no words, and not before it has found something else to refuse.
    */
   private static boolean differsOnPurpose(String expected, String got) {
-    return got.contains("\"path\":\"$vector\"") && expected.matches("(?s)200 (\\[\\]|0)|400.*")
+    return got.contains("\"path\":\"$vector\"") && (expected.matches("(?s)200 (\\[\\]|0)|400.*")
+                || expected.contains("requires the sqlite-vec extension"))
         || got.contains("\"path\":\"$index\"") && !expected.contains("\"path\":\"$index\"");
   }
 

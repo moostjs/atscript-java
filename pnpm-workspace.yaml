@@ -1,3 +1,5 @@
 packages:
   - packages/*
   - pilot
+onlyBuiltDependencies:
+  - better-sqlite3

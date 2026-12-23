@@ -3,10 +3,15 @@ package dev.atscript.db;
 import dev.atscript.AtJson;
 import dev.atscript.internal.JsValues;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Function;
+import java.util.function.Supplier;
 
 /** The write statements of a table. Columns go in the order of the model: few texts, planned once. */
 final class RowSql {
@@ -58,9 +63,8 @@ final class RowSql {
     for (int i = 0; i < keys.size(); i++) {
       AtColumn key = keys.get(i);
       Object value = given(cells, key);
-      if (value == null) {
-        value = RowPlan.value(key, made[i]);
-      }
+      // (as clients have it, whatever the database was given)
+      value = RowPlan.value(key, value == null ? made[i] : value);
       if (value == null || keys.size() == 1) {
         return value;
       }
@@ -70,7 +74,11 @@ final class RowSql {
   }
 
   static String names(List<AtColumn> columns) {
-    return String.join(", ", columns.stream().map(c -> Sql.quote(c.name())).toList());
+    StringBuilder out = new StringBuilder();
+    for (AtColumn column : columns) {
+      out.append(out.isEmpty() ? "" : ", ").append(Sql.quote(column.name()));
+    }
+    return out.toString();
   }
 
   // ── Values ────────────────────────────────────────────────────────────────
@@ -111,9 +119,10 @@ final class RowSql {
 
   /** The value as the column takes it. */
   private Object param(AtColumn column, Object value) {
-    if (value == null) {
-      return null;
-    }
+    return value == null ? null : table.dialect().param(column, plain(column, value));
+  }
+
+  private Object plain(AtColumn column, Object value) {
     if (column.encrypted()) {
       return database.cipher().seal(value);
     }
@@ -140,14 +149,22 @@ final class RowSql {
   }
 
   private boolean nativePoint(AtColumn column) {
-    return points.computeIfAbsent(
-        column, c -> database.columnType(table, c).endsWith("geography"));
+    return table.dialect().points()
+        && points.computeIfAbsent(
+            column, c -> database.columnType(table, c).endsWith("geography"));
   }
 
   // ── Statements ────────────────────────────────────────────────────────────
 
   /** {@code INSERT INTO … VALUES …} for the rows, in as few statements as their size allows. */
   List<Insert> inserts(List<Object[]> rows) {
+    if (!table.dialect().insertsRows()) {
+      List<Insert> each = new ArrayList<>(rows.size());
+      for (int i = 0; i < rows.size(); i++) {
+        each.add(insert(rows.get(i), i));
+      }
+      return each;
+    }
     List<Integer> used = new ArrayList<>();
     for (int i = 0; i < stored.size(); i++) {
       int column = i;
@@ -194,18 +211,89 @@ final class RowSql {
     return new Insert(new Sql(text.toString(), params), first, rows.size());
   }
 
+  /** One row; what it leaves out is up to the columns. */
+  private Insert insert(Object[] row, int at) {
+    List<AtColumn> given = new ArrayList<>();
+    List<Object> params = new ArrayList<>();
+    for (int i = 0; i < row.length; i++) {
+      if (row[i] != ABSENT) {
+        given.add(stored.get(i));
+        params.add(row[i]);
+      }
+    }
+    String text =
+        given.isEmpty()
+            ? "INSERT INTO " + name + " (" + table.dialect().rowId() + ") VALUES (NULL)"
+            : "INSERT INTO " + name + " (" + names(given) + ") VALUES ("
+                + String.join(", ", Collections.nCopies(params.size(), "?")) + ")";
+    return new Insert(new Sql(text, params), at, 1);
+  }
+
+  /** Runs a write of a row; {@code written} are its values by column. */
+  <T> T writing(Function<String, Object> written, Supplier<T> write) {
+    try {
+      return write.get();
+    } catch (ConstraintViolation e) {
+      if (e.kind() != ConstraintViolation.Kind.MISSING_TARGET || table.dialect().namesKeys()) {
+        throw e;
+      }
+      for (WriteLayout.ForeignKey key : table.writes().foreignKeys) {
+        List<Object> values = key.columns().stream().map(written).toList();
+        if (values.stream().noneMatch(Objects::isNull) && !leads(key, values)) {
+          throw new ConstraintViolation(e.kind(), null, key.columns(), null, e);
+        }
+      }
+      // (all of its own keys are right: it is one that others refer to)
+      throw new ConstraintViolation(
+          ConstraintViolation.Kind.STILL_REFERENCED, null, List.of(), null, e);
+    }
+  }
+
+  private boolean leads(WriteLayout.ForeignKey key, List<Object> values) {
+    String where =
+        String.join(" AND ", key.to().stream().map(to -> Sql.quote(to) + " = ?").toList());
+    return database.count(
+            new Sql(
+                "SELECT EXISTS (SELECT 1 FROM " + Sql.quote(key.target()) + " WHERE " + where + ")",
+                values))
+        > 0;
+  }
+
+  /** The values of a row to insert, by column. */
+  Function<String, Object> written(Object[] row) {
+    return column -> {
+      for (int i = 0; i < row.length; i++) {
+        if (stored.get(i).name().equals(column)) {
+          return row[i] == ABSENT ? null : row[i];
+        }
+      }
+      return null;
+    };
+  }
+
   /** What an UPDATE sets, and where. */
   final class Update {
     private final StringBuilder set = new StringBuilder();
     private final List<Object> params = new ArrayList<>();
+    private final Map<String, Object> written = new HashMap<>();
+
+    /** The values set, by column. */
+    Function<String, Object> written() {
+      return written::get;
+    }
+
+    private void set(AtColumn column, Object param) {
+      next(column).append('?');
+      params.add(param);
+      written.put(column.name(), param);
+    }
 
     private StringBuilder next(AtColumn column) {
       return set.append(set.isEmpty() ? "" : ", ").append(Sql.quote(column.name())).append(" = ");
     }
 
     Update value(AtColumn column, Object value) {
-      next(column).append('?');
-      params.add(param(column, value));
+      set(column, param(column, value));
       return this;
     }
 
@@ -213,7 +301,7 @@ final class RowSql {
       next(column)
           .append("COALESCE(").append(Sql.quote(column.name())).append(", 0) ")
           .append(op.multiply() ? '*' : '+').append(" ?");
-      params.add(op.operand());
+      params.add(table.dialect().param(column, op.operand()));
       return this;
     }
 
@@ -253,8 +341,7 @@ final class RowSql {
       } else if (cells[i] == ABSENT && column.nativeDefault()) {
         out.next(column).append("DEFAULT");
       } else {
-        out.next(column).append('?');
-        out.params.add(cells[i] == ABSENT ? null : cells[i]);
+        out.set(column, cells[i] == ABSENT ? null : cells[i]);
       }
     }
     count.forEach(column -> out.operation(column, new Values.FieldOp(false, 1)));
@@ -319,7 +406,7 @@ final class RowSql {
 
   /** By key, not by place: a row changed by another transaction meanwhile is still found. */
   private String limitOne(Sql where) {
-    String key = keys.isEmpty() ? "ctid" : names(keys);
+    String key = keys.isEmpty() ? table.dialect().rowId() : names(keys);
     return (keys.size() > 1 ? "(" + key + ") IN" : key + " =")
         + " (SELECT " + key + " FROM " + name + " WHERE " + where.text() + " LIMIT 1)";
   }

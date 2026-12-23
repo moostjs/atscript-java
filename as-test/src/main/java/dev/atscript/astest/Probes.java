@@ -10,8 +10,10 @@ import dev.atscript.astest.models.*;
 import dev.atscript.db.AtTable;
 import dev.atscript.db.Database;
 import dev.atscript.db.RequestException;
+import dev.atscript.db.Sql;
 import dev.atscript.db.Tables;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -88,10 +90,12 @@ class Probes {
           Map.entry("dc_orders", DcOrder.TYPE));
 
   private final Tables tables;
+  private final Database database;
   private final JdbcClient jdbc;
 
   Probes(Database database, JdbcClient jdbc) {
     this.tables = new Tables(database);
+    this.database = database;
     this.jdbc = jdbc;
   }
 
@@ -246,11 +250,9 @@ class Probes {
                     value instanceof Map || value instanceof List ? AtJson.write(value) : value);
               });
       String columns = String.join(", ", names);
-      jdbc.sql(
-              "INSERT INTO " + name + " (" + columns + ") SELECT " + columns
-                  + " FROM json_populate_record(null::" + name + ", ?::json)")
-          .param(AtJson.write(row))
-          .update();
+      String marks = String.join(", ", Collections.nCopies(values.size(), "?"));
+      database.update(
+          new Sql("INSERT INTO " + name + " (" + columns + ") VALUES (" + marks + ")", values));
     }
     return Map.of("inserted", rows.size());
   }

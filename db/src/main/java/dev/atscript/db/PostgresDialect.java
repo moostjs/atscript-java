@@ -15,7 +15,7 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
-import java.util.Set;
+import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.postgresql.util.PSQLException;
@@ -24,9 +24,6 @@ import org.postgresql.util.ServerErrorMessage;
 /** PostgreSQL, with PostGIS for places. */
 final class PostgresDialect extends Dialect {
   static final PostgresDialect INSTANCE = new PostgresDialect();
-
-  private static final Set<String> NARROW_INTEGERS =
-      Set.of("SMALLINT", "INT2", "SMALLSERIAL", "INTEGER", "INT", "INT4", "SERIAL");
 
   /** The types whose values have a least one, so that MIN can tell any of equal ones. */
   private static final Pattern ORDERED =
@@ -57,8 +54,13 @@ final class PostgresDialect extends Dialect {
   // ── Conditions ────────────────────────────────────────────────────────────
 
   @Override
-  boolean narrow(String sqlType) {
-    return NARROW_INTEGERS.contains(sqlType.trim().toUpperCase(Locale.ROOT));
+  int integerBits(String sqlType) {
+    return switch (sqlType) {
+      case "SMALLINT", "INT2", "SMALLSERIAL" -> 16;
+      case "INTEGER", "INT", "INT4", "SERIAL" -> 32;
+      case "BIGINT", "INT8", "BIGSERIAL" -> 64;
+      default -> 0;
+    };
   }
 
   /** (one array: the same statement for any number of values) */
@@ -157,6 +159,45 @@ final class PostgresDialect extends Dialect {
   @Override
   Sql around(String column, Point point, double meters) {
     return within(column, point, meters + ROUNDED);
+  }
+
+  // ── Searches ──────────────────────────────────────────────────────────────
+
+  @Override
+  SearchIndex searchIndex(Map<String, Object> raw, AtTable table) {
+    return new PostgresSearchIndex(raw, table);
+  }
+
+  @Override
+  boolean vectors() {
+    return true;
+  }
+
+  // ── Writes ────────────────────────────────────────────────────────────────
+
+  @Override
+  String rowId() {
+    return "ctid";
+  }
+
+  @Override
+  boolean insertsRows() {
+    return true;
+  }
+
+  @Override
+  String locked() {
+    return " FOR UPDATE";
+  }
+
+  @Override
+  boolean points() {
+    return true;
+  }
+
+  @Override
+  boolean namesKeys() {
+    return true;
   }
 
   // ── Values ────────────────────────────────────────────────────────────────

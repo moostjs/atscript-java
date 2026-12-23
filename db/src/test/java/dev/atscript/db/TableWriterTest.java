@@ -22,6 +22,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -112,27 +113,39 @@ class TableWriterTest {
 
   @Test
   void answersAsTheTypeScriptServer() throws Exception {
-    AtGraph graph = AtGraph.parse(Files.readString(DIR.resolve("graph.json")));
+    // (each part of a recording has a database of its own)
+    compare(DIR, TableReaderTest::live, 1000);
+  }
+
+  @Test
+  void answersAsItDoesToSqlite() throws Exception {
+    Database database = SqliteTables.open();
+    compare(SqliteTables.DIR, part -> database, 500);
+  }
+
+  private static void compare(Path dir, Function<String, Database> live, int least)
+      throws Exception {
+    AtGraph graph = AtGraph.parse(Files.readString(dir.resolve("graph.json")));
     List<Path> files;
-    try (Stream<Path> all = Files.list(DIR)) {
+    try (Stream<Path> all = Files.list(dir)) {
       files =
           all.filter(file -> file.getFileName().toString().matches("writes(\\.\\d+)?\\.json"))
               .sorted()
               .toList();
     }
-    // (each part of a recording has a database of its own)
-    List<Outcome> outcomes = files.parallelStream().map(file -> replay(graph, file)).toList();
+    List<Outcome> outcomes =
+        files.parallelStream().map(file -> replay(graph, file, live)).toList();
     int requests = outcomes.stream().mapToInt(Outcome::requests).sum();
     List<String> wrong = outcomes.stream().flatMap(outcome -> outcome.wrong.stream()).toList();
-    assertTrue(requests > 1000);
-    if (System.getProperty("tables.report") != null) {
+    assertTrue(requests > least);
+    if (dir.equals(DIR) && System.getProperty("tables.report") != null) {
       Files.write(Path.of(System.getProperty("tables.report")), wrong);
     }
     System.out.println(requests + " writes, " + wrong.size() + " differences");
     assertEquals("", String.join("\n", wrong.subList(0, Math.min(5, wrong.size()))));
   }
 
-  private static Outcome replay(AtGraph graph, Path file) {
+  private static Outcome replay(AtGraph graph, Path file, Function<String, Database> databases) {
     Map<String, Object> golden;
     try {
       golden = object(AtJson.parse(Files.readString(file)));
@@ -146,7 +159,7 @@ class TableWriterTest {
             Instant.ofEpochMilli(((Number) golden.get("now")).longValue()), ZoneOffset.UTC);
     List<String> wrong = new ArrayList<>();
     int requests = 0;
-    Database live = TableReaderTest.live(part);
+    Database live = databases.apply(part);
     for (Map.Entry<String, Object> entry : object(golden.get("tables")).entrySet()) {
       String[] name = entry.getKey().split("#");
       Map<String, Object> recording = object(entry.getValue());
@@ -196,6 +209,7 @@ class TableWriterTest {
           String[] both = live(live, writer, recording, before, method, at, answer.get(2));
           got = withoutNewIds(both[0], sent);
           expected = withoutNewIds(expected, sent);
+          expected = table.primaryKey().isEmpty() ? withoutRowIds(expected) : expected;
           did = changes(answer.get(6), sent);
           done = changes(both[1] == null ? null : AtJson.parse(both[1]), sent);
         }
@@ -207,7 +221,7 @@ class TableWriterTest {
           did = "";
           done = "";
         }
-        if (!(expected.equals(got) && did.equals(done)) && !differsOnPurpose(expected, got)) {
+        if (!(expected.equals(got) && did.equals(done)) && !differsOnPurpose(table, expected, got)) {
           wrong.add(
               entry.getKey() + " " + method + " " + at + " " + sent + " [" + answer.get(3)
                   + "]\n  expected " + expected + "\n  " + did
@@ -272,6 +286,13 @@ class TableWriterTest {
                     : "new");
   }
 
+  /** SQLite numbers rows without a key too: of no use to a client, and no other database does. */
+  private static String withoutRowIds(String answer) {
+    Matcher list = Pattern.compile("(?<=\"insertedIds\":\\[)[\\d,]+").matcher(answer);
+    return list.replaceAll(ids -> ids.group().replaceAll("\\d+", "null"))
+        .replaceAll(",?\"insertedId\":\\d+", "");
+  }
+
   /** The rows gone and the new ones, in an order that does not depend on ids. */
   private static String changes(Object lists, String sent) {
     if (lists == null) {
@@ -305,9 +326,19 @@ class TableWriterTest {
               false));
 
   /** Counting up a key is a mistake, not a fault. */
-  private static boolean differsOnPurpose(String expected, String got) {
+  private static boolean differsOnPurpose(AtTable table, String expected, String got) {
     return expected.startsWith(
-        "500 {\"error\":\"Internal Server Error\",\"message\":\"Unsupported filter operator");
+            "500 {\"error\":\"Internal Server Error\",\"message\":\"Unsupported filter operator")
+        // SQLite: a key too large for it is a mistake too
+        || expected.contains("\"datatype mismatch\"") && got.contains(RequestException.OUT_OF_RANGE)
+        // it does not say which key is wrong: when all of the row are right, others refer to it
+        || expected.contains("\"FK_MISSING\"") && got.contains("\"FK_RESTRICT\"")
+        // a row to replace needs its key, as on PostgreSQL: a new one would be that of no row
+        || got.startsWith("400")
+            && table.primaryKey().stream()
+                .anyMatch(key -> got.contains("got undefined\",") && got.contains(key + "\"}"))
+            && table.writes().defaults.stream()
+                .anyMatch(made -> "uuid".equals(made.function()));
   }
 
   private static String answer(TableWriter writer, String method, String at, Object body) {

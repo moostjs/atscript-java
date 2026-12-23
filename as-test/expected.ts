@@ -13,6 +13,8 @@ export interface Expected {
    */
   kind: 'missing' | 'differs' | 'inside'
   why: string
+  /** The database it is about; all where nothing is said. */
+  on?: 'postgres' | 'sqlite'
   tests: string[]
 }
 

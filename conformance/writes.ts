@@ -9,7 +9,7 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { parseArgs } from 'node:util'
 
-import { PgDriver } from '@atscript/db-postgres'
+import { BetterSqlite3Driver } from '@atscript/db-sqlite'
 import { AsDbController, TableController } from '@atscript/moost-db'
 import { MoostHttp } from '@moostjs/event-http'
 import { Inherit, Moost } from 'moost'
@@ -20,7 +20,7 @@ import { sealed } from './encryption.ts'
 import { fill } from './fill.ts'
 import { nestedWritesOf, type TNestedTable } from './nested-requests.ts'
 import { rowsOf } from './requests.ts'
-import { openTables } from './space.ts'
+import { driverOf, openTables, sameEachTime } from './space.ts'
 import { validValues, writesOf } from './write-requests.ts'
 
 const here = import.meta.dirname
@@ -32,6 +32,8 @@ const { values: args } = parseArgs({
     nested: { type: 'string', default: '40' },
     database: { type: 'string' },
     part: { type: 'string', default: '0/1' },
+    // One of so many requests only
+    every: { type: 'string', default: '1' },
   },
 })
 
@@ -40,7 +42,6 @@ const NOW = 1750000000000
 const UUID = '0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d'
 // (the framework logs each failure of a request)
 process.stderr.write = (() => true) as never
-Object.defineProperty(crypto, 'randomUUID', { value: () => UUID })
 
 // ── The recorder ────────────────────────────────────────────────────────────
 
@@ -100,7 +101,8 @@ const recorder = { ...connection, getConnection: async () => connection }
 
 // ── The server ──────────────────────────────────────────────────────────────
 
-const driver = args.database ? new PgDriver(args.database) : recorder
+const driver = args.database ? driverOf(args.database) : recorder
+const sqlite = driver instanceof BetterSqlite3Driver
 const { models, space, runtime } = await openTables(args.root, driver)
 const graph = dumpGraph(models, runtime) as unknown as { tables: Record<string, TTableLayout> }
 const mounts = new Map<string, string>()
@@ -123,9 +125,11 @@ app.registerControllers(...(controllers as never[]))
 await app.init()
 
 if (args.database) {
-  await fill(driver as PgDriver, space, models)
+  sameEachTime()
+  await fill(driver as never, space, models)
 }
 Date.now = () => NOW
+Object.defineProperty(crypto, 'randomUUID', { value: () => UUID, configurable: true })
 
 class Undo extends Error {}
 
@@ -134,7 +138,12 @@ const quoted = (layout: TTableLayout) => `${layout.schema ? `"${layout.schema}".
 /** All rows of the tables, but for what the database fills in by itself: that is never the same twice. */
 function dumpOf(layouts: TTableLayout[]): string {
   const parts = layouts.map(layout => {
-    const own = layout.columns.filter(c => c.default === 'now' || (c.default === 'uuid' && c.native)).map(c => `'${c.column}'`)
+    const filled = (c: TTableLayout['columns'][number]) => c.default === 'now' || (c.default === 'uuid' && c.native)
+    if (sqlite) {
+      const kept = layout.columns.filter(c => !filled(c)).map(c => `'${c.column}', "${c.column}"`)
+      return `SELECT '${layout.name} ' || json_object(${kept.join(', ')}) AS line FROM ${quoted(layout)}`
+    }
+    const own = layout.columns.filter(filled).map(c => `'${c.column}'`)
     const less = own.length > 0 ? ` - ARRAY[${own.join(', ')}]::text[]` : ''
     return `SELECT '${layout.name} ' || (to_jsonb(t)${less})::text AS line FROM ${quoted(layout)} t`
   })
@@ -220,6 +229,7 @@ const texts = new Map<string, number>()
 const textAt = (text: string) => texts.get(text) ?? (texts.set(text, texts.size), texts.size - 1)
 const writes: Record<string, unknown> = {}
 let requests = 0
+let nth = 0
 // (a database for each part: they do not wait for each other then)
 const [part, parts] = args.part.split('/').map(Number) as [number, number]
 for (const [name, mount] of [...mounts].filter((_, i) => i % parts === part)) {
@@ -230,21 +240,23 @@ for (const [name, mount] of [...mounts].filter((_, i) => i % parts === part)) {
   const answers: unknown[] = []
   const adapter = space.get(typeOf(base)).getAdapter()
   const dump = dumpOf(tables.map(at => graph.tables[at]!).filter(at => !at.view))
-  const lines = async () => (await adapter._exec().all(dump)).map((line: any) => line.line) as string[]
+  const all = async (sql: string) => (sqlite ? driver.all(sql) : adapter._exec().all(sql))
+  const lines = async () => (await all(dump)).map((line: any) => line.line) as string[]
   const before = args.database ? await lines() : []
+  const counted = tables.filter(at => graph.tables[at]!.columns.some(c => c.default === 'increment')).map(at => `'${graph.tables[at]!.name}'`)
   const counters = tables.flatMap(at =>
     graph.tables[at]!.columns
       .filter(c => c.default === 'increment')
       .map(c => `setval(pg_get_serial_sequence('${quoted(graph.tables[at]!)}', '${c.column}'), 1001, false)`)
   )
-  const restart = counters.length > 0 ? `SELECT (${counters.join(' + ')})::text AS line` : undefined
+  const restart = counters.length === 0 ? undefined : sqlite ? `UPDATE sqlite_sequence SET seq = 1000 WHERE name IN (${counted.join(', ')}) RETURNING name AS line` : `SELECT (${counters.join(' + ')})::text AS line`
   const requested = [
     ...writesOf(layout, typeOf(base), base, Number(args.count), !!args.database),
     ...nestedWritesOf(nestedTables.get(layout.node)!, node => nestedTables.get(node), Number(args.nested)),
   ]
   // (rows of a view are sent back as they came)
   const seen = (item: unknown) => (item && typeof item === 'object' && !Array.isArray(item) ? { ...item, ...Object.fromEntries(own!.map((field, i) => [field, [1, 'x', null, { a: 1 }][i % 4]])) } : item)
-  for (const [method, at, sent] of requested) {
+  for (const [method, at, sent] of requested.filter(() => nth++ % Number(args.every) === 0)) {
     const body = !own || sent === undefined ? sent : Array.isArray(sent) ? sent.map(seen) : seen(sent)
     const send = () =>
       http.request(`/${mount}${at.replace(/^\/(?=\?|$)/, '')}`, {
@@ -264,7 +276,7 @@ for (const [name, mount] of [...mounts].filter((_, i) => i % parts === part)) {
     } else {
       try {
         await adapter.withTransaction(async () => {
-          if (restart) await adapter._exec().all(restart)
+          if (restart) await all(restart)
           const response = (await send())!
           const text = await response.text()
           // (only what changed: rows gone, rows new; a request that fails is taken back by its own transaction)

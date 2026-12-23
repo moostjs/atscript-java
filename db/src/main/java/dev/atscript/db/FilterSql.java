@@ -132,7 +132,7 @@ final class FilterSql implements FilterVisitor<FilterSql.Part> {
     if (columns.size() == 1) {
       AtColumn column = columns.get(0);
       List<Object> values = new ArrayList<>(keys.size());
-      keys.forEach(key -> values.add(column.kinds().convert(key.get(0))));
+      keys.forEach(key -> values.add(param(dialect, column, key.get(0))));
       return dialect.oneOf(column, values);
     }
     List<Sql> rows = new ArrayList<>(keys.size());
@@ -140,7 +140,7 @@ final class FilterSql implements FilterVisitor<FilterSql.Part> {
       List<Sql> parts = new ArrayList<>(key.size());
       for (int i = 0; i < key.size(); i++) {
         AtColumn column = columns.get(i);
-        parts.add(compare(column, Sql.quote(column.name()), "=", key.get(i)));
+        parts.add(compare(dialect, column, Sql.quote(column.name()), "=", key.get(i)));
       }
       rows.add(Sql.join(parts, " AND ", "", ""));
     }
@@ -220,7 +220,7 @@ final class FilterSql implements FilterVisitor<FilterSql.Part> {
         }
         yield value == null
             ? plain(new Sql(name + " IS NULL", List.of()))
-            : new Part(compare(column, name, "=", lookup(column, value)), column, name);
+            : new Part(compare(dialect, column, name, "=", lookup(column, value)), column, name);
       }
       case "$ne" -> {
         if (value instanceof RegExpValue) {
@@ -229,12 +229,12 @@ final class FilterSql implements FilterVisitor<FilterSql.Part> {
         yield plain(
             value == null
                 ? new Sql(name + " IS NOT NULL", List.of())
-                : compare(column, name, "!=", lookup(column, value)));
+                : compare(dialect, column, name, "!=", lookup(column, value)));
       }
-      case "$gt" -> plain(compare(column, name, ">", value));
-      case "$gte" -> plain(compare(column, name, ">=", value));
-      case "$lt" -> plain(compare(column, name, "<", value));
-      case "$lte" -> plain(compare(column, name, "<=", value));
+      case "$gt" -> plain(compare(dialect, column, name, ">", value));
+      case "$gte" -> plain(compare(dialect, column, name, ">=", value));
+      case "$lt" -> plain(compare(dialect, column, name, "<", value));
+      case "$lte" -> plain(compare(dialect, column, name, "<=", value));
       case "$in" -> in(column, name, value, false);
       case "$nin" -> in(column, name, value, true);
       case "$exists" ->
@@ -254,8 +254,13 @@ final class FilterSql implements FilterVisitor<FilterSql.Part> {
     return use != Use.ROWS || column.type() == null ? value : Normalizer.normalize(column.type(), value);
   }
 
-  private static Sql compare(AtColumn column, String name, String op, Object value) {
-    Object param = column.kinds().convert(value);
+  private static Object param(Dialect dialect, AtColumn column, Object value) {
+    return dialect.param(column, column.kinds().convert(value));
+  }
+
+  private static Sql compare(
+      Dialect dialect, AtColumn column, String name, String op, Object value) {
+    Object param = param(dialect, column, value);
     return new Sql(
         name + " " + op + " " + column.placeholder(param), Collections.singletonList(param));
   }
@@ -263,7 +268,7 @@ final class FilterSql implements FilterVisitor<FilterSql.Part> {
   private Part in(AtColumn column, String name, Object value, boolean not) {
     List<Object> params = new ArrayList<>();
     for (Object one : (List<?>) value) {
-      params.add(column.kinds().convert(lookup(column, one)));
+      params.add(param(dialect, column, lookup(column, one)));
     }
     if (params.isEmpty()) {
       return not ? plain(Sql.ALWAYS) : new Part(Sql.NEVER, column, name);

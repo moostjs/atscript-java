@@ -102,8 +102,9 @@ public final class JdbcDatabase implements Database {
       return work.get();
     }
     try (Connection connection = source.getConnection()) {
+      ready(connection);
       boolean auto = connection.getAutoCommit();
-      connection.setAutoCommit(false);
+      dialect.begin(connection);
       open.set(connection);
       try {
         T out = work.get();
@@ -126,10 +127,11 @@ public final class JdbcDatabase implements Database {
     return dialect == null ? new DatabaseException(sql, e) : dialect.refused(sql, e);
   }
 
-  private void known(Connection connection) throws SQLException {
+  private void ready(Connection connection) throws SQLException {
     if (dialect == null) {
       dialect = Dialect.ofProduct(connection.getMetaData().getDatabaseProductName());
     }
+    dialect.ready(connection, transactions == null);
   }
 
   private interface Work<R> {
@@ -157,6 +159,7 @@ public final class JdbcDatabase implements Database {
         return prepared(own, sql, run);
       }
       try (Connection connection = source.getConnection()) {
+        ready(connection);
         return prepared(connection, sql, run);
       }
     } catch (SQLException e) {
@@ -165,7 +168,6 @@ public final class JdbcDatabase implements Database {
   }
 
   private <R> R prepared(Connection connection, Sql sql, Run<R> run) throws SQLException {
-    known(connection);
     try (PreparedStatement statement = connection.prepareStatement(sql.text())) {
       int at = 1;
       for (Object param : sql.params()) {

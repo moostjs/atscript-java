@@ -1,5 +1,6 @@
 /** The sample tables in a real database: created anew, with rows that sort, compare and round badly. */
 import type { PgDriver } from '@atscript/db-postgres'
+import { BetterSqlite3Driver } from '@atscript/db-sqlite'
 import { syncSchema } from '@atscript/db/sync'
 
 import type { TLoadedModels } from '../packages/java/src/graph.ts'
@@ -293,19 +294,24 @@ export const liveWrites: Record<string, Array<[string, string, unknown?]>> = {
   ],
 }
 
-export async function fill(driver: PgDriver, space: any, models: TLoadedModels): Promise<void> {
-  const all = new Map([...models.values()].flatMap(types => [...types]))
-  const types = Object.keys(MAKE).map(name => [name, all.get(name)!] as const)
+async function clear(driver: PgDriver): Promise<void> {
   await driver.exec('DROP VIEW IF EXISTS ticket_rows, agent_load')
   await driver.exec('DROP TABLE IF EXISTS tickets, agents, customers, coupons, tasks, teams, authors, tags, book_tags, shelves, copies, marks, clients, people, projects, memberships, stages, checks, remarks, reviews, articles, writers, badges, sales, places, vaults, memos, __atscript_control, __atscript_counters CASCADE')
   await driver.exec('DROP SCHEMA IF EXISTS warehouse CASCADE; CREATE SCHEMA warehouse')
   await driver.exec('DROP SCHEMA IF EXISTS library CASCADE; CREATE SCHEMA library')
+}
+
+export async function fill(driver: PgDriver | BetterSqlite3Driver, space: any, models: TLoadedModels): Promise<void> {
+  const all = new Map([...models.values()].flatMap(types => [...types]))
+  const types = Object.keys(MAKE).map(name => [name, all.get(name)!] as const)
+  const postgres = !(driver instanceof BetterSqlite3Driver)
+  if (postgres) await clear(driver)
   await syncSchema(space, [...types.map(([, type]) => type), ...['TicketRow', 'AgentLoad'].map(name => all.get(name)!)])
   for (const [name, type] of types) {
     await space.getTable(type).insertMany(Array.from({ length: ROWS }, (_, i) => MAKE[name]!(i)))
   }
   // (they find the nearest rows only nearly, and not the same ones each time)
-  await driver.exec(`DO $$ DECLARE name text; BEGIN FOR name IN SELECT indexname FROM pg_indexes WHERE indexdef LIKE '%USING hnsw%' AND schemaname = 'public' LOOP EXECUTE format('DROP INDEX %I', name); END LOOP; END $$`)
+  if (postgres) await driver.exec(`DO $$ DECLARE name text; BEGIN FOR name IN SELECT indexname FROM pg_indexes WHERE indexdef LIKE '%USING hnsw%' AND schemaname = 'public' LOOP EXECUTE format('DROP INDEX %I', name); END LOOP; END $$`)
   // (update-only: an insert leaves it out)
   if (all.has('Review')) await driver.exec('UPDATE reviews SET "projectId" = 1 + id % 9 WHERE id % 3 > 0')
 }

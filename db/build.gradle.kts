@@ -1,17 +1,21 @@
 plugins { `java-library` }
 
-description = "Atscript tables: reading them from PostgreSQL as their clients ask."
+description = "Atscript tables: reading them from PostgreSQL or SQLite as their clients ask."
 
 dependencies {
   api(project(":atscript-runtime"))
   implementation(project(":atscript-query"))
   implementation("org.postgresql:postgresql:42.7.15")
+  // (an application on SQLite brings the driver)
+  compileOnly("org.xerial:sqlite-jdbc:3.55.0.0")
+  testImplementation("org.xerial:sqlite-jdbc:3.55.0.0")
   testImplementation("com.zaxxer:HikariCP:7.0.2")
 }
 
 tasks.test {
   maxParallelForks = 4
   inputs.dir("../conformance/golden/tables")
+  inputs.dir("../conformance/golden/sqlite")
   inputs.files("../conformance/golden/search.json", "../conformance/golden/lists.json")
   // Another export of conformance/db.ts: -Ptables.dir=/path
   providers.gradleProperty("tables.dir").orNull?.let {
