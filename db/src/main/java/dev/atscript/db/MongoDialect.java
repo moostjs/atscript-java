@@ -18,6 +18,12 @@ final class MongoDialect extends Dialect {
     return new UnsupportedOperationException("MongoDB takes no SQL");
   }
 
+  /** (a dot leads into an object) */
+  @Override
+  String alias(String name) {
+    return name.replace('.', '\uFF0E');
+  }
+
   @Override
   boolean documents() {
     return true;

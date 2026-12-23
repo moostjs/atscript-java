@@ -7,6 +7,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
+import java.util.function.UnaryOperator;
 
 /**
  * A checked query for totals: groups of rows and what is computed of each. It reads the rows of a
@@ -62,11 +63,13 @@ final class TotalsLevel {
   final Long skip;
 
   private final Function<String, Source> sources;
+  private final UnaryOperator<String> names;
 
   /** The computed columns by alias. */
   final Map<String, Source> computed = new LinkedHashMap<>();
 
   /**
+   * @param names what a computed column is called in the database
    * @param sources what the level reads, by name
    * @param resolved the answer of {@link Aggregates#resolveBuckets} for it
    * @param nulls where groups without a value go in {@code $sort}, by what the query says
@@ -74,12 +77,14 @@ final class TotalsLevel {
    * @param ties the columns that tell rows apart which are equal in {@code $rowOrder}
    */
   TotalsLevel(
+      UnaryOperator<String> names,
       Map<String, Object> controls,
       Function<String, Source> sources,
       Map<String, Object> resolved,
       Nulls nulls,
       Nulls rowNulls,
       List<String> ties) {
+    this.names = names;
     this.sources = sources;
     for (Object raw : list(resolved.get("buckets"))) {
       Map<String, Object> bucket = Values.object(raw);
@@ -183,6 +188,7 @@ final class TotalsLevel {
           new Source(
               AtColumn.computed(
                   alias,
+                  this.names.apply(alias),
                   kind,
                   ValueKinds.computed(kind.equals("long") ? "longs" : kind),
                   "",
@@ -195,6 +201,7 @@ final class TotalsLevel {
     AtColumn column =
         AtColumn.computed(
             alias,
+            this.names.apply(alias),
             design(of.kind),
             of.held == null ? ValueKinds.computed(of.kind) : of.held.kinds(),
             of.column.sqlType(),
@@ -202,9 +209,13 @@ final class TotalsLevel {
     computed.put(alias, new Source(column, of.held, of.kind, false));
   }
 
-  private static Source column(String alias, AtColumn held, String kind, String values) {
+  private Source column(String alias, AtColumn held, String kind, String values) {
     return new Source(
-        AtColumn.computed(alias, design(kind), ValueKinds.computed(values)), held, kind, false);
+        AtColumn.computed(
+            alias, this.names.apply(alias), design(kind), ValueKinds.computed(values), "", false),
+        held,
+        kind,
+        false);
   }
 
   private static String design(String kind) {

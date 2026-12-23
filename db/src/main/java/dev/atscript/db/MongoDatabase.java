@@ -7,6 +7,8 @@ import com.mongodb.client.MongoCollection;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Supplier;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.bson.Document;
 
 /**
@@ -17,6 +19,10 @@ public final class MongoDatabase implements Database {
   /** A pattern the server cannot read. */
   private static final Set<Integer> BAD_REGEX = Set.of(51091, 51108, 51109, 51111);
 
+  private static final Set<Integer> BAD_SELECT = Set.of(31249, 31254);
+  private static final int UNKNOWN_ZONE = 40485;
+  private static final Pattern ZONE =
+      Pattern.compile("time zone identifier:\\s*\"([^\"]*)\"");
   private static final int BAD_VALUE = 2;
 
   private final MongoClient client;
@@ -66,12 +72,29 @@ public final class MongoDatabase implements Database {
     if (BAD_REGEX.contains(code) || code == BAD_VALUE && message.contains("Regular expression")) {
       return RequestException.invalidQuery("", "Invalid pattern ($regex): " + reason(message));
     }
+    if (BAD_SELECT.contains(code)) {
+      return RequestException.invalidQuery("$select", own(message));
+    }
+    if (code == UNKNOWN_ZONE) {
+      Matcher zone = ZONE.matcher(message);
+      return RequestException.unavailable(
+          "$select",
+          zone.find()
+              ? "MongoDB does not recognize time zone \"" + zone.group(1)
+                  + "\" — its time zone database may be outdated"
+              : "MongoDB does not recognize a bucket time zone: " + reason(message),
+          "BUCKET_TZ_UNAVAILABLE");
+    }
     return e;
+  }
+
+  private static String own(String message) {
+    return message.replaceFirst("^[^']*'?.*?\\(.*?\\): '(.*)' on server .*$", "$1");
   }
 
   /** (the driver adds where it was, the server where it met it) */
   private static String reason(String message) {
-    String own = message.replaceFirst("^[^']*'?.*?\\(.*?\\): '(.*)' on server .*$", "$1");
+    String own = own(message);
     int cause = own.lastIndexOf(" :: caused by :: ");
     return cause < 0 ? own : own.substring(cause + " :: caused by :: ".length()).strip();
   }

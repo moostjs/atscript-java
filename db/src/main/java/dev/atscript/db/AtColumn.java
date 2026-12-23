@@ -76,9 +76,9 @@ public final class AtColumn {
 
   /** A column of a query itself: a total, an expression. It is no field and has no {@link #type}. */
   private AtColumn(
-      String name, String design, ValueKinds kinds, String sqlType, boolean summed) {
+      String path, String name, String design, ValueKinds kinds, String sqlType, boolean summed) {
     raw = Map.of();
-    path = name;
+    this.path = path;
     this.name = name;
     this.design = design;
     storage = Storage.COLUMN;
@@ -98,14 +98,10 @@ public final class AtColumn {
     this.summed = summed;
   }
 
-  static AtColumn computed(String name, String design, ValueKinds kinds) {
-    return computed(name, design, kinds, "", false);
-  }
-
   /** {@code sqlType}: that of a column the values are some of, or nothing. */
   static AtColumn computed(
-      String name, String design, ValueKinds kinds, String sqlType, boolean summed) {
-    return new AtColumn(name, design, kinds, sqlType, summed);
+      String path, String name, String design, ValueKinds kinds, String sqlType, boolean summed) {
+    return new AtColumn(path, name, design, kinds, sqlType, summed);
   }
 
   /** The dotted path of the field in the model. */

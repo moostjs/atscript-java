@@ -12,7 +12,6 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import org.bson.BsonRegularExpression;
 import org.bson.Document;
 
@@ -42,14 +41,44 @@ final class MongoFilter {
    */
   record Plan(Document match, List<Document> stages, Document collation) {}
 
+  /** What a filter names. */
+  interface Fields {
+    /** A field, or null for an object. */
+    AtColumn column(String path);
+
+    /** The fields of an object. */
+    default List<AtColumn> below(String path) {
+      return List.of();
+    }
+
+    static Fields of(AtTable table) {
+      return new Fields() {
+        @Override
+        public AtColumn column(String path) {
+          return table.columns().get(path);
+        }
+
+        @Override
+        public List<AtColumn> below(String path) {
+          return table.below(path);
+        }
+      };
+    }
+  }
+
+  /** A regular expression. */
+  record Pattern(String source, String flags) {}
+
   private static final String TEMP = "__atscript_rf_";
   private static final Document NO_ROWS = new Document("_id", new Document("$in", List.of()));
 
   /** (as MongoDB has it) */
   private static final double EARTH_RADIUS = 6_378_100;
 
-  private static final Pattern REGEX = Pattern.compile("(?s)/(.+)/([gimsuy]*)");
-  private static final Pattern SPECIAL = Pattern.compile("[\\\\^$.|?*+()\\[\\]{}]");
+  private static final java.util.regex.Pattern REGEX =
+      java.util.regex.Pattern.compile("(?s)/(.+)/([gimsuy]*)");
+  private static final java.util.regex.Pattern SPECIAL =
+      java.util.regex.Pattern.compile("[\\\\^$.|?*+()\\[\\]{}]");
   private static final Set<String> RANGES = Set.of("$gt", "$gte", "$lt", "$lte");
 
   /** Numbers the look-ups of a request. */
@@ -64,6 +93,36 @@ final class MongoFilter {
 
   static Where made(Document condition) {
     return new Where(List.of(new Part(null, null, condition)));
+  }
+
+  /** A condition on groups. */
+  static Document having(Map<String, Object> filter, Fields fields) {
+    return Filters.walkFilter(filter, new MongoFilter().new Visitor(fields));
+  }
+
+  /** The pattern a text is: {@code /source/flags}, or the source alone. */
+  static Pattern pattern(Object value) {
+    Matcher parts = REGEX.matcher(String.valueOf(value));
+    return parts.matches()
+        ? new Pattern(parts.group(1), parts.group(2))
+        : new Pattern(String.valueOf(value), "");
+  }
+
+  /** What to compare a field with. */
+  static Object operand(AtColumn column, String op, Object value) {
+    if (value instanceof List<?> list && (op.equals("$in") || op.equals("$nin"))) {
+      List<Object> out = new ArrayList<>();
+      list.forEach(one -> out.add(one(column, one, true)));
+      return out;
+    }
+    return one(column, value, op.equals("$eq") || op.equals("$ne"));
+  }
+
+  /** (values are stored normalized: only a range is of the ones asked) */
+  private static Object one(AtColumn column, Object value, boolean equal) {
+    Object asked =
+        equal && column.type() != null ? Normalizer.normalize(column.type(), value) : value;
+    return MongoValues.stored(column, column.kinds().convert(asked));
   }
 
   static Plan plan(AtTable table, Condition where) {
@@ -192,7 +251,11 @@ final class MongoFilter {
   }
 
   private final class Visitor implements FilterVisitor<Document> {
+    private final Fields names;
+
+    /** (null for groups: nothing is related to those) */
     private final AtTable table;
+
     private final ReadRules rules;
 
     /** Takes the ways the texts of the fields are compared; null to write each comparison so. */
@@ -201,7 +264,15 @@ final class MongoFilter {
     private List<Document> lookups;
     private List<String> temp;
 
+    Visitor(Fields names) {
+      this.names = names;
+      this.table = null;
+      this.rules = ReadRules.ALL;
+      this.texts = new LinkedHashSet<>();
+    }
+
     Visitor(AtTable table, ReadRules rules, Set<String> texts) {
+      this.names = Fields.of(table);
       this.table = table;
       this.rules = rules;
       this.texts = texts;
@@ -209,12 +280,13 @@ final class MongoFilter {
 
     @Override
     public Document comparison(String path, String op, Object value) {
-      AtColumn column = table.columns().get(path);
+      AtColumn column = names.column(path);
       if (column == null) {
         return ofObject(path, op, value);
       }
       String field = column.name();
-      Object collate = column.type().meta("db.column.collate");
+      Object collate =
+          column.type() == null ? null : column.type().meta("db.column.collate");
       if (collate != null && texts != null) {
         texts.add(collate.toString());
       }
@@ -224,7 +296,7 @@ final class MongoFilter {
                 ? null
                 : new BsonRegularExpression(regex.source(), options(regex.flags()));
         if (pattern == null) {
-          Document digits = digits(field, regex.source(), regex.flags());
+          Document digits = new Document("$expr", MongoExpr.digits("$" + field, regex.source(), regex.flags()));
           return op.equals("$ne") ? not(digits) : digits;
         }
         return new Document(field, op.equals("$ne") ? new Document("$not", pattern) : pattern);
@@ -234,12 +306,11 @@ final class MongoFilter {
           return new Document(field, (Boolean) value ? new Document("$ne", null) : null);
         }
         case "$regex" -> {
-          Matcher parts = REGEX.matcher(String.valueOf(value));
-          boolean delimited = parts.matches();
-          String source = delimited ? parts.group(1) : String.valueOf(value);
-          String flags = delimited ? parts.group(2) : "";
+          Pattern pattern = pattern(value);
+          String source = pattern.source();
+          String flags = pattern.flags();
           if (column.kinds().integerText()) {
-            return digits(field, source, flags);
+            return new Document("$expr", MongoExpr.digits("$" + field, source, flags));
           }
           Document regex = new Document("$regex", source);
           return new Document(field, flags.isEmpty() ? regex : regex.append("$options", flags));
@@ -274,25 +345,10 @@ final class MongoFilter {
     private Document ofObject(String path, String op, Object value) {
       boolean present = op.equals("$ne") || op.equals("$exists") && (Boolean) value;
       List<Document> fields =
-          table.below(path).stream()
+          names.below(path).stream()
               .map(leaf -> new Document(leaf.name(), present ? new Document("$ne", null) : null))
               .toList();
       return present ? or(fields) : and(fields);
-    }
-
-    private Object operand(AtColumn column, String op, Object value) {
-      if (value instanceof List<?> list && (op.equals("$in") || op.equals("$nin"))) {
-        List<Object> out = new ArrayList<>();
-        list.forEach(one -> out.add(one(column, one, true)));
-        return out;
-      }
-      return one(column, value, op.equals("$eq") || op.equals("$ne"));
-    }
-
-    /** (values are stored normalized: only a range is of the ones asked) */
-    private Object one(AtColumn column, Object value, boolean equal) {
-      Object asked = equal ? Normalizer.normalize(column.type(), value) : value;
-      return MongoValues.stored(column, column.kinds().convert(asked));
     }
 
     /** A comparison of texts where the request has no way of its own to compare them. */
@@ -333,24 +389,6 @@ final class MongoFilter {
           ? new BsonRegularExpression(
               "^" + SPECIAL.matcher(text).replaceAll("\\\\$0").replace("\0", "\\x00") + "\\z", "i")
           : value;
-    }
-
-    /** (a floating number would be written with an exponent) */
-    private static Document digits(String field, String source, String flags) {
-      Document number =
-          new Document(
-              "$convert",
-              new Document("input", "$" + field)
-                  .append("to", "long")
-                  .append("onError", null)
-                  .append("onNull", null));
-      Document match =
-          new Document("input", new Document("$toString", number)).append("regex", source);
-      String options = flags.replaceAll("[^imsx]", "");
-      if (!options.isEmpty()) {
-        match.append("options", options);
-      }
-      return new Document("$expr", new Document("$regexMatch", match));
     }
 
     /** (as the JavaScript driver writes them) */

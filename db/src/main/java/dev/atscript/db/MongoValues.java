@@ -32,7 +32,7 @@ final class MongoValues {
       String exact = Numbers.longText(value);
       return exact == null ? plain(value) : (Object) Long.valueOf(exact);
     }
-    return column.path().indexOf('.') < 0 && objectId(column.type()) ? id(value) : plain(value);
+    return column.type() != null && column.path().indexOf('.') < 0 && objectId(column.type()) ? id(value) : plain(value);
   }
 
   private static boolean objectId(AtNode type) {

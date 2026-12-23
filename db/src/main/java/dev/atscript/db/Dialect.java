@@ -124,6 +124,11 @@ abstract class Dialect {
     return true;
   }
 
+  /** What a computed column is called in the database. */
+  String alias(String name) {
+    return name;
+  }
+
   /** Whether a condition on groups has to name a bucket, not to say it again. */
   boolean namesBuckets() {
     return false;

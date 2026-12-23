@@ -356,6 +356,9 @@ final class FieldGate {
     if (sealedProblem(column) != null) {
       return sealedProblem(column);
     }
+    if (column.within()) {
+      return "inside JSON-stored column \"" + table.columnAround(column.path()).path() + "\".";
+    }
     return column.time() ? roleProblem(column) : "not a timestamp field (declare it number.timestamp).";
   }
 

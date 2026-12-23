@@ -193,6 +193,7 @@ final class TotalsReader {
 
     TotalsLevel level =
         new TotalsLevel(
+            table.dialect()::alias,
             nested ? withKeys(inner) : inner,
             name -> table.columns().containsKey(name) ? Source.of(table.columns().get(name)) : null,
             resolved,
@@ -235,6 +236,7 @@ final class TotalsReader {
     }
     TotalsLevel level =
         new TotalsLevel(
+            table.dialect()::alias,
             own,
             inner::result,
             resolved,
@@ -618,6 +620,17 @@ final class TotalsReader {
                     + " needs a number, decimal or long field");
           }
         }
+      }
+    }
+    for (Object item : list(level.get("$select"))) {
+      if (Aggregates.isAggregateExpr(item)
+          && Aggregates.ROW_ORDER_FNS.contains(Values.object(item).get("$fn"))
+          && Values.object(item).get("$field") instanceof String field
+          && table.columns().containsKey(field)
+          && !table.columns().get(field).comparable()) {
+        issues.add(
+            Values.object(item).get("$fn") + "(\"" + field
+                + "\") needs a scalar field — not a JSON value or array");
       }
     }
     List<Map<String, Object>> found = new ArrayList<>();

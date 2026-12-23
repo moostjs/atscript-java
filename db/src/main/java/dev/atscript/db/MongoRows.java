@@ -8,6 +8,7 @@ import com.mongodb.client.model.CollationStrength;
 import com.mongodb.client.model.CountOptions;
 import dev.atscript.db.GeoSearch.Near;
 import dev.atscript.db.MongoFilter.Plan;
+import dev.atscript.db.MongoOrder.By;
 import dev.atscript.db.MongoSearchIndex.MongoMatch;
 import dev.atscript.db.Sorting.Key;
 import dev.atscript.db.TextSearch.Search;
@@ -22,7 +23,6 @@ import org.bson.Document;
 
 /** Reads the documents of one collection. */
 final class MongoRows extends RowSource {
-  private static final String FLAG = "__atscript_nulls_";
   private static final String NUMBER = "__atscript_rn";
   private static final String DISTANCE = "__atscript_distance";
 
@@ -107,39 +107,10 @@ final class MongoRows extends RowSource {
 
   // ── Orders ────────────────────────────────────────────────────────────────
 
-  /** Whether a row without a value is to be where the database does not put it: it has them first. */
-  private static boolean placed(Key key) {
-    return key.nullsFirst() != null && key.nullsFirst() == key.descending();
-  }
-
-  /** The fields to order by. A flag stands before one that {@link #placed} is said of. */
-  private static Document order(List<Key> keys) {
-    Document out = new Document();
-    for (int i = 0; i < keys.size(); i++) {
-      Key key = keys.get(i);
-      if (placed(key)) {
-        out.put(FLAG + i, key.nullsFirst() ? -1 : 1);
-      }
-      out.putIfAbsent(key.column().name(), key.descending() ? -1 : 1);
-    }
-    return out;
-  }
-
-  /** The stage that makes the flags, or null when there are none. */
-  private static Document flags(List<Key> keys) {
-    Document out = new Document();
-    for (int i = 0; i < keys.size(); i++) {
-      if (placed(keys.get(i))) {
-        List<Object> value = new ArrayList<>();
-        value.add("$" + keys.get(i).column().name());
-        value.add(null);
-        List<Object> none = new ArrayList<>();
-        none.add(new Document("$ifNull", value));
-        none.add(null);
-        out.put(FLAG + i, new Document("$eq", none));
-      }
-    }
-    return out.isEmpty() ? null : new Document("$addFields", out);
+  private static List<By> by(List<Key> keys) {
+    return keys.stream()
+        .map(key -> new By(key.column().name(), key.descending(), key.nullsFirst()))
+        .toList();
   }
 
   // ── Rows ──────────────────────────────────────────────────────────────────
@@ -188,9 +159,9 @@ final class MongoRows extends RowSource {
       Long skip) {
     List<AtColumn> columns = with(shown, keys);
     Plan plan = MongoFilter.plan(table, where);
-    Document flags = flags(order);
+    List<By> by = by(order);
     Document fields = projection(columns);
-    if (plan.stages() == null && flags == null) {
+    if (plan.stages() == null && MongoOrder.flags(by) == null) {
       return found(
           shown,
           columns,
@@ -200,7 +171,7 @@ final class MongoRows extends RowSource {
                     database.session() == null
                         ? documents().find(plan.match())
                         : documents().find(database.session(), plan.match());
-                rows.collation(collation(plan)).projection(fields).sort(order(order));
+                rows.collation(collation(plan)).projection(fields).sort(MongoOrder.sort(by));
                 if (skip != null) {
                   rows.skip(Math.toIntExact(skip));
                 }
@@ -213,12 +184,7 @@ final class MongoRows extends RowSource {
               }));
     }
     List<Document> stages = stages(plan);
-    if (flags != null) {
-      stages.add(flags);
-    }
-    if (!order.isEmpty()) {
-      stages.add(new Document("$sort", order(order)));
-    }
+    stages.addAll(MongoOrder.stages(by));
     return found(shown, columns, run(plan, page(stages, columns, limit, skip)));
   }
 
@@ -271,7 +237,7 @@ final class MongoRows extends RowSource {
     List<AtColumn> columns = with(shown, keys);
     Plan plan = MongoFilter.plan(table, where);
     List<Document> stages = stages(plan);
-    Document flags = flags(order);
+    Document flags = MongoOrder.flags(by(order));
     if (flags != null) {
       stages.add(flags);
     }
@@ -283,7 +249,7 @@ final class MongoRows extends RowSource {
         new Document(
             "$setWindowFields",
             new Document("partitionBy", group)
-                .append("sortBy", order.isEmpty() ? new Document("_id", 1) : order(order))
+                .append("sortBy", order.isEmpty() ? new Document("_id", 1) : MongoOrder.sort(by(order)))
                 .append(
                     "output",
                     new Document(
@@ -482,18 +448,36 @@ final class MongoRows extends RowSource {
     return MongoValues.read(field.column, stored);
   }
 
-  // ── To come ───────────────────────────────────────────────────────────────
+  // ── Totals ────────────────────────────────────────────────────────────────
 
-  private static RequestException later(String what) {
-    return RequestException.unavailable("", what + " are not available on MongoDB yet", "NOT_SUPPORTED");
-  }
-
+  /** (the database says itself which one it does not know) */
   @Override
   void checkZone(String zone) {}
 
+  /** Texts are compared as they are: a way to compare them would be that of the groups too. */
   @Override
   List<Map<String, Object>> totals(
       Condition where, TotalsLevel level, TotalsLevel outer, boolean count) {
-    throw later("Totals");
+    MongoTotals totals = new MongoTotals(level, MongoFilter.Fields.of(table));
+    List<Document> stages = stages(MongoFilter.plan(table, where));
+    if (outer != null) {
+      stages = totals.rows(stages);
+      totals = new MongoTotals(outer, name -> level.result(name).column());
+    }
+    if (count) {
+      List<Document> groups = totals.count(stages);
+      List<Document> found = groups == null ? null : aggregate(groups);
+      Object number =
+          found == null ? 1 : found.isEmpty() ? 0 : found.get(0).get("count");
+      return List.of(Map.of("count", ((Number) number).longValue()));
+    }
+    Long limit = (outer == null ? level : outer).limit;
+    return limit != null && limit == 0
+        ? List.of()
+        : totals.read(aggregate(totals.rows(stages)));
+  }
+
+  private List<Document> aggregate(List<Document> stages) {
+    return database.ask(() -> pipeline(stages).into(new ArrayList<>()));
   }
 }

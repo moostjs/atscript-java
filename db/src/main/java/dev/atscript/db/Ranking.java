@@ -12,7 +12,13 @@ interface Ranking {
 
   /** The distance as a column of the answer. */
   AtColumn COLUMN =
-      AtColumn.computed("__atscript_distance", "number", ValueKinds.computed("number"));
+      AtColumn.computed(
+          "__atscript_distance",
+          "__atscript_distance",
+          "number",
+          ValueKinds.computed("number"),
+          "",
+          false);
 
   /**
    * {@code columns} of the rows that are near enough, with their distance: a statement without its
