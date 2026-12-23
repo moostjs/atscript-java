@@ -20,6 +20,7 @@
     "@uniqu/core": "0.6.1",
     "@uniqu/url": "0.6.1",
     "better-sqlite3": "^12.11.1",
+    "mongodb": "^7.10.0",
     "moost": "0.7.26",
     "mysql2": "^3.27.0",
     "pg": "8.23.1",

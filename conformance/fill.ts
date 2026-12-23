@@ -3,7 +3,7 @@ import { Mysql2Driver } from '@atscript/db-mysql'
 import { PgDriver } from '@atscript/db-postgres'
 import { syncSchema } from '@atscript/db/sync'
 
-import type { TDriver } from './space.ts'
+import { Mongo, type TDriver } from './space.ts'
 import type { TLoadedModels } from '../packages/java/src/graph.ts'
 import { random } from './payloads.ts'
 
@@ -314,18 +314,21 @@ async function clearMysql(driver: Mysql2Driver): Promise<void> {
 
 export async function fill(driver: TDriver, space: any, models: TLoadedModels): Promise<void> {
   const all = new Map([...models.values()].flatMap(types => [...types]))
-  const types = Object.keys(MAKE).map(name => [name, all.get(name)!] as const)
+  // (MongoDB cannot hold them all)
+  const types = Object.keys(MAKE).filter(name => all.has(name)).map(name => [name, all.get(name)!] as const)
   const postgres = driver instanceof PgDriver
   if (postgres) await clear(driver)
   if (driver instanceof Mysql2Driver) await clearMysql(driver)
+  if (driver instanceof Mongo) await driver.db.dropDatabase()
   await syncSchema(space, [...types.map(([, type]) => type), ...['TicketRow', 'AgentLoad'].map(name => all.get(name)!)])
   for (const [name, type] of types) {
     const rows = Array.from({ length: ROWS }, (_, i) => MAKE[name]!(i))
-    if (!(driver instanceof Mysql2Driver)) {
+    if (!(driver instanceof Mysql2Driver || driver instanceof Mongo)) {
       await space.getTable(type).insertMany(rows)
       continue
     }
-    // (`Ann` and `ann` are one key there: the second is left out, and what refers to it)
+    // (`Ann` and `ann` are one key to MySQL: the second is left out, and what refers to it;
+    // MongoDB takes no reference to a row of the same insert)
     let left = 0
     for (const row of rows) {
       await space.getTable(type).insertOne(row).catch((error: any) => {
@@ -338,7 +341,9 @@ export async function fill(driver: TDriver, space: any, models: TLoadedModels): 
   // (they find the nearest rows only nearly, and not the same ones each time)
   if (postgres) await driver.exec(`DO $$ DECLARE name text; BEGIN FOR name IN SELECT indexname FROM pg_indexes WHERE indexdef LIKE '%USING hnsw%' AND schemaname = 'public' LOOP EXECUTE format('DROP INDEX %I', name); END LOOP; END $$`)
   // (update-only: an insert leaves it out)
-  if (all.has('Review')) {
+  if (all.has('Review') && driver instanceof Mongo) {
+    await driver.db.collection('reviews').updateMany({ $expr: { $gt: [{ $mod: ['$id', 3] }, 0] } }, [{ $set: { projectId: { $add: [1, { $mod: ['$id', 9] }] } } }])
+  } else if (all.has('Review') && !(driver instanceof Mongo)) {
     const field = driver instanceof Mysql2Driver ? '`projectId`' : '"projectId"'
     await driver.exec(`UPDATE reviews SET ${field} = 1 + id % 9 WHERE id % 3 > 0`)
   }

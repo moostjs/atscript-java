@@ -144,7 +144,7 @@ export interface TSearchIndexLayout {
 export interface TTableLayout {
   node: number
   /** The database the table is in; PostgreSQL where nothing is said. */
-  dialect?: 'sqlite' | 'mysql'
+  dialect?: 'sqlite' | 'mysql' | 'mongodb'
   name: string
   schema?: string
   view?: 1
@@ -266,7 +266,8 @@ function layoutOf(
       path: fd.path,
       column: fd.physicalName,
       design: fd.designType,
-      sql: table.dbAdapter.typeMapper(fd),
+      // (MongoDB has no columns)
+      sql: table.dbAdapter.typeMapper?.(fd) ?? '',
       node: nodeOf({ ...fd.type, metadata: table.flatMap.get(fd.path).metadata }),
     }
     if (fd.storage !== 'column') {
@@ -310,7 +311,7 @@ function layoutOf(
   }
   const objects = [...parents].map(path => ({ path, empty: presence(type, path) ?? 'required' }))
   const relations = [...table.relations].map(([name, relation]: [string, any]) =>
-    relationOf(table, name, relation, rel, space, nodeOf)
+    relationOf(table, name, relation, { db, rel, space }, nodeOf)
   )
   const stored = new Set(columns.map(column => column.path))
   const search = searchIndexes(table, db)
@@ -371,27 +372,30 @@ function dialectOf(table: any): TTableLayout['dialect'] {
     if (at.constructor.name === 'PostgresAdapter') return undefined
     if (at.constructor.name === 'SqliteAdapter') return 'sqlite'
     if (at.constructor.name === 'MysqlAdapter') return 'mysql'
+    if (at.constructor.name === 'MongoAdapter') return 'mongodb'
   }
   throw new Error(`"${table.tableName}" is in a database Java cannot read: ${table.dbAdapter.constructor.name}`)
 }
 
 function searchIndexes(table: any, db: any): TSearchIndexLayout[] {
   const adapter = table.dbAdapter
-  const sqlite = dialectOf(table) === 'sqlite'
-  const known = new Map<string, any>([...table.indexes.values()].map(index => [sqlite ? index.name : index.key, index]))
+  const dialect = dialectOf(table)
+  const sqlite = dialect === 'sqlite'
+  const named = sqlite || dialect === 'mongodb'
+  const known = new Map<string, any>([...table.indexes.values()].map(index => [named ? index.name : index.key, index]))
   const prefix = ({ min, max }: { min: number; max: number }): TPrefix => [min, max]
   return adapter
     .getSearchIndexes()
     .filter((info: any) => info.type !== 'vector')
     .map((info: any) => {
-      const index = known.get(sqlite ? info.name : info.aliases[0])
+      const index = known.get(named ? info.name : info.aliases[0])
       const fields = index.fields.map((field: any, i: number) => ({ ...field, path: info.fields[i] }))
       const { text, integer } = db.splitFulltextFields({ fields })
       return {
         name: info.name,
         ...(sqlite ? {} : { key: index.key }),
         description: info.description,
-        ...(sqlite ? tokenizer(adapter, index) : dialectOf(table) === 'mysql' ? {} : { config: adapter._textSearchConfig(index) }),
+        ...(sqlite ? tokenizer(adapter, index) : dialect ? {} : { config: adapter._textSearchConfig(index) }),
         ...(index.match ? { match: index.match } : {}),
         ...(info.isDefault ? { default: 1 } : {}),
         text: text.map((f: any) => ({ path: f.path, ...(f.weight === undefined ? {} : { weight: f.weight }) })),
@@ -431,20 +435,19 @@ function relationOf(
   table: any,
   name: string,
   relation: any,
-  rel: any,
-  space: any,
+  { db, rel, space }: TDbRuntime,
   nodeOf: (type: TAtscriptAnnotatedType) => number
 ): TRelationLayout {
   const target = relation.targetType()
-  // (the read plan splits `@db.rel.filter` by the table each condition is about)
-  const [plan] = table._translateRead({ controls: { $with: [{ name }] } }).withPlan
+  // (`@db.rel.filter`, by the table each condition is about)
+  const only = db.relationStaticFilter(relation, name)
   const out = {
     name,
     direction: relation.direction,
     isArray: relation.isArray,
     target: nodeOf(target),
     ...(relation.filterable ? { filterable: 1 as const } : {}),
-    ...(plan.query.filter ? { filter: plan.query.filter } : {}),
+    ...(only.target ? { filter: only.target } : {}),
   }
   const missing = () => new Error(`Relation "${name}" of "${table.tableName}" has no foreign key`)
   if (relation.direction === 'to') {
@@ -472,7 +475,7 @@ function relationOf(
       target: nodeOf(between),
       local: [...here.fields],
       remote: [...there.fields],
-      ...(plan.junctionFilter ? { filter: plan.junctionFilter } : {}),
+      ...(only.junction ? { filter: only.junction } : {}),
     },
   }
 }

@@ -1,4 +1,4 @@
-/** The models of a directory as the TypeScript server has them: tables of an adapter for PostgreSQL, SQLite or MySQL. */
+/** The models of a directory as the TypeScript server has them: tables of an adapter for PostgreSQL, SQLite, MySQL or MongoDB. */
 import { mkdirSync, rmSync } from 'node:fs'
 import path from 'node:path'
 
@@ -6,12 +6,14 @@ import type { TAtscriptPlugin } from '@atscript/core'
 import * as db from '@atscript/db'
 import dbPlugin from '@atscript/db/plugin'
 import * as rel from '@atscript/db/rel'
+import { MongoAdapter } from '@atscript/db-mongo'
 import { MongoPlugin } from '@atscript/db-mongo/plugin'
 import { MysqlAdapter, Mysql2Driver } from '@atscript/db-mysql'
 import { PgDriver, PostgresAdapter } from '@atscript/db-postgres'
 import { PostgresPlugin } from '@atscript/db-postgres/plugin'
 import { BetterSqlite3Driver, SqliteAdapter } from '@atscript/db-sqlite'
 import { AsDbReadableController } from '@atscript/moost-db'
+import { type Db, MongoClient } from 'mongodb'
 import { Moost } from 'moost'
 
 import { loadModels, type TLoadedModels } from '../packages/java/src/graph.ts'
@@ -30,11 +32,22 @@ export interface TOpened {
   refused: string[]
 }
 
-export type TDriver = PgDriver | BetterSqlite3Driver | Mysql2Driver
+/** A database of MongoDB: its adapter has no driver of its own. */
+export class Mongo {
+  readonly client: MongoClient
+  readonly db: Db
+  constructor(url: string) {
+    this.client = new MongoClient(url)
+    this.db = this.client.db()
+  }
+}
+
+export type TDriver = PgDriver | BetterSqlite3Driver | Mysql2Driver | Mongo
 
 /** The driver for a database; that of a `sqlite:<file>` is created anew. */
 export function driverOf(url: string): TDriver {
   if (url.startsWith('mysql:')) return new Mysql2Driver(url)
+  if (url.startsWith('mongodb:')) return new Mongo(url)
   if (!url.startsWith('sqlite:')) return new PgDriver(url)
   const file = url.slice('sqlite:'.length)
   mkdirSync(path.dirname(file), { recursive: true })
@@ -51,6 +64,7 @@ export function sameEachTime(): void {
 
 /** (a recorder counts as PostgreSQL) */
 function adapterOf(driver: unknown): unknown {
+  if (driver instanceof Mongo) return new MongoAdapter(driver.db, driver.client)
   if (driver instanceof BetterSqlite3Driver) return new SqliteAdapter(driver)
   return driver instanceof Mysql2Driver ? new MysqlAdapter(driver) : new PostgresAdapter(driver as never)
 }
