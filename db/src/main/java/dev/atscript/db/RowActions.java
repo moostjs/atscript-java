@@ -1,6 +1,8 @@
 package dev.atscript.db;
 
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -31,6 +33,9 @@ final class RowActions {
 
   private final Map<Map<String, Object>, Condition> conditions = new LinkedHashMap<>();
   private final Condition within;
+
+  /** What each action may not see of what is read for others: what it says of a row must not tell. */
+  private final Map<TableAction, List<AtColumn>> hidden = new HashMap<>();
 
   /** What other tables add, for the rows of theirs that these show. */
   private final List<OfferedActions> offered;
@@ -65,6 +70,45 @@ final class RowActions {
       }
     }
     this.columns = List.copyOf(needed);
+    for (TableAction action : actions) {
+      if (action.refuse != null) {
+        Set<AtColumn> own = new HashSet<>(TableActions.columns(table, action, reads, rules));
+        own.addAll(table.columns(table.preferredId()));
+        List<AtColumn> others = columns.stream().filter(one -> !own.contains(one)).toList();
+        if (!others.isEmpty()) {
+          hidden.put(action, others);
+        }
+      }
+    }
+  }
+
+  /** The row as an action sees it. */
+  private Map<String, Object> seen(TableAction action, Map<String, Object> row) {
+    Map<String, Object> out = row;
+    for (AtColumn column : hidden.getOrDefault(action, List.of())) {
+      out = without(out, column.path());
+    }
+    return out;
+  }
+
+  private static Map<String, Object> without(Map<String, Object> row, String path) {
+    int dot = path.indexOf('.');
+    String name = dot < 0 ? path : path.substring(0, dot);
+    if (!row.containsKey(name)) {
+      return row;
+    }
+    Map<String, Object> out = new LinkedHashMap<>(row);
+    if (dot < 0) {
+      out.remove(name);
+    } else if (row.get(name) instanceof Map<?, ?> inside) {
+      Map<String, Object> rest = without(Values.object(inside), path.substring(dot + 1));
+      if (rest.isEmpty()) {
+        out.remove(name);
+      } else {
+        out.put(name, rest);
+      }
+    }
+    return out;
   }
 
   /** What is read of the rows to decide. */
@@ -101,7 +145,8 @@ final class RowActions {
             action.refuse == null
                 ? null
                 : action.refuse.apply(
-                    new ActionRow(null, rows.get(i), table.preferredId(), action.fields));
+                    new ActionRow(
+                        null, seen(action, rows.get(i)), table.preferredId(), action.fields));
         if (refusal == null) {
           listed.names.add(action.name);
         } else if (!refusal.isEmpty()) {

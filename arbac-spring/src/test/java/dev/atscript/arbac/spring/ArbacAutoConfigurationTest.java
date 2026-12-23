@@ -26,6 +26,8 @@ import org.springframework.security.authentication.TestingAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.authority.AuthorityUtils;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -48,6 +50,25 @@ class ArbacAutoConfigurationTest {
     @Override
     protected ReadRules rules() {
       return ReadRules.ALL;
+    }
+  }
+
+  @RestController
+  @RequestMapping("/levels")
+  static class SameNames extends AtListController<Served.Any> {
+    SameNames() {
+      super(Served.type("values.as#Level"), List.of());
+    }
+
+    @GetMapping("/export")
+    @ArbacAction("exportAll")
+    String export() {
+      return "";
+    }
+
+    @GetMapping("/export/{id}")
+    String export(@PathVariable("id") String id) {
+      return id;
     }
   }
 
@@ -89,6 +110,18 @@ class ArbacAutoConfigurationTest {
                     .getFailure()
                     .rootCause()
                     .hasMessageContaining("OwnRules overrides rules()"));
+  }
+
+  /** (one of them would be allowed by what is said of the other) */
+  @Test
+  void endpointsOfOneNameThatRolesKnowByTwoStopTheApp() {
+    app.withBean(Arbac.class, () -> new Arbac<String>(List.of()))
+        .withBean(SameNames.class)
+        .run(
+            context ->
+                assertThat(context)
+                    .getFailure()
+                    .hasMessageContaining("several endpoints called \"export\""));
   }
 
   @Test

@@ -11,8 +11,10 @@ import dev.atscript.arbac.Scope;
 import dev.atscript.arbac.Subject;
 import dev.atscript.db.Database;
 import dev.atscript.db.RequestException;
+import dev.atscript.db.ReadRules;
 import dev.atscript.db.Rows;
 import dev.atscript.db.Take;
+import dev.atscript.db.WriteRules;
 import dev.atscript.spring.AtscriptAutoConfiguration;
 import java.util.List;
 import java.util.Map;
@@ -151,7 +153,7 @@ class OwnRowsTest {
           assertThat(all.count(Map.of())).isEqualTo(before - 5);
           assertThatThrownBy(() -> mine.touch(List.of(Map.of("id", 3, "version", 1))))
               .isInstanceOf(UnsupportedOperationException.class);
-          assertThatThrownBy(() -> mine.within(null, dev.atscript.db.WriteRules.ALL))
+          assertThatThrownBy(() -> mine.within(null, WriteRules.ALL, ReadRules.ALL))
               .isInstanceOf(IllegalStateException.class);
         });
   }
@@ -161,8 +163,12 @@ class OwnRowsTest {
     with(
         (mine, all) -> {
           assertThat(mine.first(Map.of("id", 2)).orElseThrow().toMap()).doesNotContainKey("agent");
-          for (Served.Any row : mine.find(Map.of(), Take.ALL.with("agent"))) {
+          for (Served.Any row : all.find(Map.of("agentId", 2), Take.ALL.with("agent"))) {
             assertThat(Served.object(row.toMap().get("agent"))).containsEntry("id", 2L);
+          }
+          // (who may not read agents has none; NoWayAroundTest has some who may read a few)
+          for (Served.Any row : mine.find(Map.of(), Take.ALL.with("agent"))) {
+            assertThat(row.toMap()).containsEntry("agent", null);
           }
           assertRefused(400, () -> mine.find(Map.of(), Take.ALL.with("nothing")));
           assertThatThrownBy(() -> mine.removeMany(Map.of(), Take.first(1).with("agent")))

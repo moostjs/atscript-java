@@ -45,7 +45,10 @@ import java.util.concurrent.atomic.AtomicLong;
 public final class UserTable<T extends AtModel> {
   private static final int MOST = 1000;
 
-  private record Kept<T>(Subject<T> user, long since) {}
+  /** {@code id}: as the row has it, which the database may find by another text too. */
+  private record Kept<T>(Subject<T> user, String id, long since) {}
+
+  private record Read<T>(Subject<T> user, String id) {}
 
   private final Rows<T> rows;
   private final String id;
@@ -130,7 +133,8 @@ public final class UserTable<T extends AtModel> {
   /** To be called when a user or their roles were changed. */
   public void changed(String id) {
     changes.incrementAndGet();
-    kept.remove(id);
+    kept.entrySet()
+        .removeIf(one -> one.getKey().equalsIgnoreCase(id) || one.getValue().id.equalsIgnoreCase(id));
   }
 
   /** {@link #changed(String)}, for any of them. */
@@ -142,7 +146,7 @@ public final class UserTable<T extends AtModel> {
   /** The user with an id. One there is not has no roles, so that nothing is allowed. */
   public Subject<T> find(String id) {
     if (time == null) {
-      return read(id).orElseGet(() -> nobody(id));
+      return read(id).map(Read::user).orElseGet(() -> nobody(id));
     }
     long now = System.nanoTime();
     Kept<T> known = kept.get(id);
@@ -150,7 +154,7 @@ public final class UserTable<T extends AtModel> {
       return known.user;
     }
     long before = changes.get();
-    Optional<Subject<T>> user = read(id);
+    Optional<Read<T>> user = read(id);
     if (user.isEmpty()) {
       kept.remove(id);
       return nobody(id);
@@ -158,13 +162,13 @@ public final class UserTable<T extends AtModel> {
     if (kept.size() >= MOST) {
       drop(now);
     }
-    Kept<T> fresh = new Kept<>(user.get(), now);
+    Kept<T> fresh = new Kept<>(user.get().user, user.get().id, now);
     kept.put(id, fresh);
     if (changes.get() != before) {
       // (what was read may be older than the change)
       kept.remove(id, fresh);
     }
-    return user.get();
+    return user.get().user;
   }
 
   private void drop(long now) {
@@ -185,13 +189,25 @@ public final class UserTable<T extends AtModel> {
         });
   }
 
-  private Optional<Subject<T>> read(String id) {
-    Take one = Take.first(1);
-    return rows.filterOf(this.id, id)
-        .flatMap(
-            filter ->
-                rows.find(filter, named == null ? one : one.with(role)).stream().findFirst())
-        .map(row -> new Subject<>(id, role == null ? List.of() : roles(row), () -> row));
+  private Optional<Read<T>> read(String id) {
+    // (a second one would be somebody else)
+    Take some = Take.first(2);
+    List<T> found =
+        rows.filterOf(this.id, id)
+            .map(filter -> rows.find(filter, named == null ? some : some.with(role)))
+            .orElse(List.of());
+    if (found.size() > 1) {
+      throw new IllegalStateException(
+          "Several rows of " + rows.table().type().id() + " have the " + this.id + " of one user: "
+              + id);
+    }
+    return found.stream()
+        .findFirst()
+        .map(
+            row ->
+                new Read<>(
+                    new Subject<>(id, role == null ? List.of() : roles(row), () -> row),
+                    String.valueOf(row.toMap().get(this.id))));
   }
 
   private List<String> roles(T row) {

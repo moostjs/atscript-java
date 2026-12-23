@@ -62,6 +62,11 @@ public abstract class AtListController<T extends AtModel> {
     return guard == null ? ReadRules.ALL : guard.reads(guarded(), Endpoint.Now.of(this));
   }
 
+  /** Those for what an endpoint does, also where the application calls it from another one. */
+  private ReadRules rules(String endpoint) {
+    return Endpoint.Now.doing(this, endpoint, this::rules);
+  }
+
   @Autowired(required = false)
   void guard(TableGuard guard) {
     Method method = ReflectionUtils.findMethod(ClassUtils.getUserClass(this), "rules");
@@ -115,7 +120,7 @@ public abstract class AtListController<T extends AtModel> {
   public ResponseEntity<byte[]> meta(HttpServletRequest request) {
     String uri = request.getRequestURI();
     String path = uri.substring(0, uri.length() - "/meta".length());
-    ReadRules rules = rules();
+    ReadRules rules = rules(TableGuard.META);
     Translation translation = translating.current();
     return served(
         rules == ReadRules.ALL && !varies(request)
@@ -136,24 +141,24 @@ public abstract class AtListController<T extends AtModel> {
   @Endpoint(TableGuard.QUERY)
   @GetMapping("/query")
   public ResponseEntity<byte[]> query(HttpServletRequest request) {
-    return answer(reader.query(request.getQueryString(), rules()));
+    return answer(reader.query(request.getQueryString(), rules(TableGuard.QUERY)));
   }
 
   @Endpoint("pages")
   @GetMapping("/pages")
   public ResponseEntity<byte[]> pages(HttpServletRequest request) {
-    return answer(reader.pages(request.getQueryString(), rules()));
+    return answer(reader.pages(request.getQueryString(), rules("pages")));
   }
 
   @Endpoint(TableGuard.ONE)
   @GetMapping("/one/{id}")
   public ResponseEntity<byte[]> one(@PathVariable("id") String id) {
-    return answer(reader.one(id, rules()));
+    return answer(reader.one(id, rules(TableGuard.ONE)));
   }
 
   @Endpoint("getOneComposite")
   @GetMapping("/one")
   public ResponseEntity<byte[]> one(HttpServletRequest request) {
-    return answer(reader.one(request::getParameter, rules()));
+    return answer(reader.one(request::getParameter, rules("getOneComposite")));
   }
 }

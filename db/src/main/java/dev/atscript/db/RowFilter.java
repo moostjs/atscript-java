@@ -72,7 +72,23 @@ final class RowFilter implements FilterVisitor<Predicate<Map<String, Object>>> {
   @Override
   public Predicate<Map<String, Object>> comparison(String field, String op, Object value) {
     Predicate<Object> test = test(field, op, value);
-    return row -> test.test(row.get(field));
+    return row -> test.test(at(row, field));
+  }
+
+  /** The value of a field, also of one inside objects; of a list of objects those of all of them. */
+  private static Object at(Map<?, ?> row, String field) {
+    int dot = field.indexOf('.');
+    if (dot < 0 || row.containsKey(field)) {
+      return row.get(field);
+    }
+    Object value = row.get(field.substring(0, dot));
+    String rest = field.substring(dot + 1);
+    if (value instanceof List<?> list) {
+      return list.stream()
+          .map(one -> one instanceof Map<?, ?> object ? at(object, rest) : null)
+          .toList();
+    }
+    return value instanceof Map<?, ?> object ? at(object, rest) : null;
   }
 
   private Predicate<Object> test(String field, String op, Object value) {

@@ -80,7 +80,8 @@ class UserTableTest {
     assertEquals(List.of(), kept.find("bob@x").roles());
     // (who was not there is asked for again)
     assertEquals(List.of("lead"), kept.find("new@x").roles());
-    kept.changed("bob@x");
+    // (a database may take both for the same)
+    kept.changed("Bob@x");
     assertEquals(List.of("clerk"), kept.find("bob@x").roles());
     staff.update(Map.of("id", 2, "roles", List.of()));
     UserTable<Row> brief = always.keeping(Duration.ofNanos(1));
@@ -92,7 +93,10 @@ class UserTableTest {
   @Test
   void aModelHasToSayWhoIsWho() throws IOException {
     Database database = open();
-    assertEquals(List.of(), new UserTable<>(type("MemberGrant"), database).find("writer").roles());
+    UserTable<Row> grants = new UserTable<>(type("MemberGrant"), database);
+    assertEquals(List.of(), grants.find("writer").roles());
+    // (there are two of these: whose roles would it be?)
+    assertThrows(IllegalStateException.class, () -> grants.find("reader"));
     Subject<Row> nobody = new UserTable<>(type("Guest"), database).find("x");
     assertThrows(IllegalStateException.class, () -> nobody.attributes().get());
   }

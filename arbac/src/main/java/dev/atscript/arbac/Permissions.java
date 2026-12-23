@@ -111,16 +111,23 @@ public final class Permissions<A> {
 
   /** What the request may write by an action, refusing it if nothing allows that. */
   public WriteRules writes(GovernedTable table, String action) {
+    if (GovernedTable.READS.contains(action)) {
+      throw new IllegalArgumentException("\"" + action + "\" writes nothing");
+    }
     return new GrantedWrites(table.table(), require(table, action), this);
   }
 
   /**
    * Rows as an endpoint of the application may work with them on behalf of the request: those the grant
-   * reaches, and what is written has to be in it too, with what it refers to. Which fields are
-   * written is up to the application, and so are the values of {@link Grant#set()}.
+   * reaches, and what is written has to be in it too, with what it refers to. Of related rows those are
+   * loaded that the request may read. Which fields are read and written is up to the application, and
+   * so are the values of {@link Grant#set()}.
    */
   public <T extends AtModel> Rows<T> rows(Rows<T> all, Grant grant) {
-    return all.within(grant.filter(), new GrantedWrites(all.table(), grant, this, true));
+    return all.within(
+        grant.filter(),
+        new GrantedWrites(all.table(), grant, this, true),
+        new GrantedReads(all.table(), grant, this));
   }
 
   /** Which actions the request may run. */

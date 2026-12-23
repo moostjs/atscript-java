@@ -38,6 +38,9 @@ public final class ListReader {
   private final Set<String> exact = new HashSet<>();
   private final List<String> searched;
 
+  /** Deeper than this no object is looked into for numbers kept as text. */
+  private static final int MOST_INSIDE = 8;
+
   /** The field that identifies a row, or null. */
   private final String key;
 
@@ -74,6 +77,7 @@ public final class ListReader {
       } else if ("decimal".equals(kind) || "long".equals(kind)) {
         exact.add(name);
       }
+      exactInside(field, name, 0);
       if (field.meta("ui.dict.searchable") != null) {
         marked.add(name);
       }
@@ -98,6 +102,22 @@ public final class ListReader {
 
   public AtNode type() {
     return type;
+  }
+
+  /** (a condition of the rules may be about a number inside an object) */
+  private void exactInside(AtNode field, String path, int depth) {
+    AtNode of = field.type().of() == null ? field : field.type().of();
+    if (depth > MOST_INSIDE) {
+      return;
+    }
+    for (String name : of.type().propNames()) {
+      AtNode inner = of.prop(name);
+      String kind = inner.type().designType();
+      if ("decimal".equals(kind) || "long".equals(kind)) {
+        exact.add(path + "." + name);
+      }
+      exactInside(inner, path + "." + name, depth + 1);
+    }
   }
 
   private static String text(Object value) {
@@ -282,8 +302,32 @@ public final class ListReader {
     } else {
       fields.keySet().forEach(name -> copy(row, name, out));
     }
-    out.keySet().removeIf(name -> !rules.visible(name));
+    return rules == ReadRules.ALL ? out : shown(out, "", rules);
+  }
+
+  /** What the rules show of an object, and of those in it. */
+  private static Map<String, Object> shown(
+      Map<String, Object> object, String prefix, ReadRules rules) {
+    Map<String, Object> out = new LinkedHashMap<>();
+    object.forEach(
+        (name, value) -> {
+          if (rules.visible(prefix + name)) {
+            out.put(name, shownIn(value, prefix + name + ".", rules));
+          }
+        });
     return out;
+  }
+
+  private static Object shownIn(Object value, String prefix, ReadRules rules) {
+    if (value instanceof Map<?, ?> object) {
+      return shown(Values.object(object), prefix, rules);
+    }
+    if (value instanceof List<?> list) {
+      List<Object> out = new ArrayList<>(list.size());
+      list.forEach(one -> out.add(shownIn(one, prefix, rules)));
+      return out;
+    }
+    return value;
   }
 
   private static List<String> names(Map<?, ?> flags) {
@@ -343,11 +387,36 @@ public final class ListReader {
   private Map<String, Object> served(ReadRules rules) {
     Map<String, Object> out = new LinkedHashMap<>(Values.object(AtJson.parse(type.served())));
     if (rules != ReadRules.ALL) {
-      Map<String, Object> shape = new LinkedHashMap<>(Values.object(out.get("type")));
-      Map<String, Object> props = new LinkedHashMap<>(Values.object(shape.get("props")));
-      props.keySet().removeIf(name -> !rules.visible(name));
-      shape.put("props", props);
-      out.put("type", shape);
+      out.put("type", told(out.get("type"), "", rules));
+    }
+    return out;
+  }
+
+  /** A part of a type as clients get it, without the fields the rules hide. */
+  private static Object told(Object part, String prefix, ReadRules rules) {
+    if (part instanceof List<?> list) {
+      List<Object> out = new ArrayList<>(list.size());
+      list.forEach(one -> out.add(told(one, prefix, rules)));
+      return out;
+    }
+    if (!(part instanceof Map<?, ?>)) {
+      return part;
+    }
+    Map<String, Object> out = new LinkedHashMap<>(Values.object(part));
+    if (out.get("props") instanceof Map<?, ?> props) {
+      Map<String, Object> left = new LinkedHashMap<>();
+      props.forEach(
+          (name, node) -> {
+            if (rules.visible(prefix + name)) {
+              left.put((String) name, told(node, prefix + name + ".", rules));
+            }
+          });
+      out.put("props", left);
+    }
+    for (String inside : List.of("type", "of", "items")) {
+      if (out.containsKey(inside)) {
+        out.put(inside, told(out.get(inside), prefix, rules));
+      }
     }
     return out;
   }

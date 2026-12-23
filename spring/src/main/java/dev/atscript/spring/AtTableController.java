@@ -63,6 +63,10 @@ public abstract class AtTableController<T extends AtModel> extends AtReadOnlyTab
         : guard().writes(guarded(), Endpoint.Now.of(this));
   }
 
+  private WriteRules writeRules(String endpoint) {
+    return Endpoint.Now.doing(this, endpoint, this::writeRules);
+  }
+
   @Override
   protected Set<WriteAction> writable() {
     return writes();
@@ -87,7 +91,7 @@ public abstract class AtTableController<T extends AtModel> extends AtReadOnlyTab
   @PostMapping(path = {"", "/"}, consumes = MediaType.APPLICATION_JSON_VALUE)
   public ResponseEntity<byte[]> insert(@RequestBody byte[] body, HttpServletRequest request) {
     Map<String, Object> out =
-        writer.insert(parse(body), request.getQueryString(), rules(), writeRules());
+        writer.insert(parse(body), request.getQueryString(), rules("insert"), writeRules("insert"));
     ResponseEntity.BodyBuilder response =
         ResponseEntity.status(HttpStatus.CREATED).contentType(MediaType.APPLICATION_JSON);
     if (out.containsKey("insertedId")
@@ -111,25 +115,29 @@ public abstract class AtTableController<T extends AtModel> extends AtReadOnlyTab
   @Endpoint("replace")
   @PutMapping(path = {"", "/"}, consumes = MediaType.APPLICATION_JSON_VALUE)
   public ResponseEntity<byte[]> replace(@RequestBody byte[] body) {
-    return answer(writer.replace(parse(body), rules(), writeRules()));
+    return answer(writer.replace(parse(body), rules("replace"), writeRules("replace")));
   }
 
   @Endpoint("update")
   @PatchMapping(path = {"", "/"}, consumes = MediaType.APPLICATION_JSON_VALUE)
   public ResponseEntity<byte[]> update(@RequestBody byte[] body) {
-    return answer(writer.update(parse(body), rules(), writeRules()));
+    return answer(writer.update(parse(body), rules("update"), writeRules("update")));
   }
 
   @Endpoint("remove")
   @DeleteMapping("/{id}")
   public ResponseEntity<byte[]> remove(@PathVariable("id") String id) {
-    return answer(writer.remove(id, rules(), writeRules()));
+    return answer(writer.remove(id, rules("remove"), writeRules("remove")));
   }
 
   @Endpoint("removeComposite")
   @DeleteMapping({"", "/"})
   public ResponseEntity<byte[]> removeByKey(HttpServletRequest request) {
-    return answer(writer.removeByKey(request.getQueryString(), rules(), writeRules()));
+    return answer(
+        writer.removeByKey(
+            request.getQueryString(),
+            rules("removeComposite"),
+            writeRules("removeComposite")));
   }
 
   static Object parse(byte[] body) {

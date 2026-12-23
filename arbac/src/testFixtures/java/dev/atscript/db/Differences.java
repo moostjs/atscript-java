@@ -46,8 +46,12 @@ public final class Differences {
       // Without a bean that makes vectors, Java does not offer to search by them.
       String told = expected.replace("\"vector\",\"threshold\",", "");
       // Who may do nothing with the rows is told all fields, those the application computes too.
+      // Of the others those are left out that the rule for /meta itself hides.
       return told.equals(got)
-          || told.contains("\"crud\":{}") && told.length() < got.length() && table.host().names().size() > 0;
+          || told.contains("\"crud\":{}")
+              && (told.length() < got.length()
+                  ? table.host().names().size() > 0
+                  : fields(before).containsAll(fields(now)));
     }
     if (method.equals("GET") && was.equals("200") && is.equals("200")) {
       return rows(table, null, AtJson.parse(expected.substring(4)), AtJson.parse(got.substring(4)), url);
@@ -99,6 +103,10 @@ public final class Differences {
           && !url.contains("($select");
     }
     if (method.equals("PATCH") || method.equals("PUT")) {
+      if ("VERSION_MISMATCH".equals(code) && code.equals(now.get("code"))) {
+        // Java does not tell a version the rules hide.
+        return !now.containsKey("currentVersion");
+      }
       if (method.equals("PATCH") && is.equals("400") && "NOT_FOUND".equals(now.get("code"))) {
         // A patch that does not say which row it is about.
         return String.valueOf(now.get("message")).startsWith("Missing primary key field ");
@@ -177,6 +185,10 @@ public final class Differences {
       }
     }
     return true;
+  }
+
+  private static Set<?> fields(Map<String, Object> meta) {
+    return meta.get("fields") instanceof Map<?, ?> fields ? fields.keySet() : Set.of();
   }
 
   /** The relations a refusal says there are. */

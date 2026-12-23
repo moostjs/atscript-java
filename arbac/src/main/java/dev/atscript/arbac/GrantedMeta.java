@@ -118,6 +118,11 @@ final class GrantedMeta {
     } else if (writes) {
       // (who only writes needs the fields for that)
       prune(out, null);
+    } else {
+      Grant told = permissions.grant(governed, "meta");
+      if (told != null) {
+        prune(out, new GrantedReads(table, told, permissions));
+      }
     }
     return out;
   }

@@ -30,6 +30,10 @@ public record GovernedTable(
   static final Set<String> WRITES =
       Set.of("insert", "update", "replace", "remove", "removeComposite");
 
+  static final Set<String> READS =
+      Set.of(
+          "query", "pages", "geo", "getOne", "getOneComposite", "meta", "metaForm", "metaActions");
+
   /** What a rule is about. */
   public record Name(String resource, String action) {}
 

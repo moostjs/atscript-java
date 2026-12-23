@@ -225,7 +225,7 @@ class PermissionsTest {
         };
     try {
       ReadRules reads = permissions.reads(table, action);
-      WriteRules writes = permissions.writes(table, action);
+      WriteRules writes = method.equals("GET") ? null : permissions.writes(table, action);
       String id =
           path.lastIndexOf('/') < 0
               ? ""

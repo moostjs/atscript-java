@@ -57,6 +57,9 @@ public final class Rows<T extends AtModel> {
 
   private final WriteRules writes;
 
+  /** Those for the rows of relations. */
+  private final ReadRules related;
+
   private Rows(AtType<T> type, Database database, Clock clock, Supplier<String> uuids) {
     this.type = type;
     this.table = AtTable.of(type.node());
@@ -68,9 +71,11 @@ public final class Rows<T extends AtModel> {
     this.requests = table.view() ? null : new TableWriter(table, database, clock, uuids);
     this.scope = null;
     this.writes = WriteRules.ALL;
+    this.related = ReadRules.ALL;
   }
 
-  private Rows(Rows<T> all, Map<String, Object> scope, WriteRules writes) {
+  private Rows(
+      Rows<T> all, Map<String, Object> scope, WriteRules writes, ReadRules related) {
     this.type = all.type;
     this.table = all.table;
     this.database = all.database;
@@ -81,6 +86,25 @@ public final class Rows<T extends AtModel> {
     this.requests = all.requests;
     this.scope = scope;
     this.writes = writes;
+    this.related = related == ReadRules.ALL ? related : new WholeRows(related);
+  }
+
+  /** Which rows of relations there are, with all their fields. */
+  private record WholeRows(ReadRules rules) implements ReadRules {
+    @Override
+    public Map<String, Object> scope() {
+      return rules.scope();
+    }
+
+    @Override
+    public Map<String, Object> scope(String relation) {
+      return rules.scope(relation);
+    }
+
+    @Override
+    public ReadRules related(String relation) {
+      return new WholeRows(rules.related(relation));
+    }
   }
 
   /**
@@ -104,12 +128,15 @@ public final class Rows<T extends AtModel> {
    * <p>{@link #updateMany} finds the rows first and changes them by their keys.
    *
    * @param scope a filter, or null for all rows
+   * @param related says which rows of relations there are
    */
-  public Rows<T> within(Map<String, Object> scope, WriteRules writes) {
-    if (this.scope != null || this.writes != WriteRules.ALL) {
+  public Rows<T> within(Map<String, Object> scope, WriteRules writes, ReadRules related) {
+    if (this.scope != null
+        || this.writes != WriteRules.ALL
+        || this.related != ReadRules.ALL) {
       throw new IllegalStateException("These rows are limited already");
     }
-    return new Rows<>(this, scope, writes);
+    return new Rows<>(this, scope, writes, related);
   }
 
   // ── Reads ─────────────────────────────────────────────────────────────────
@@ -146,8 +173,8 @@ public final class Rows<T extends AtModel> {
             take.with.stream()
                 .map(name -> Map.of("name", name, "filter", Map.of(), "controls", Map.of()))
                 .toList());
-    RelationReader.checkNames(table, with, ReadRules.ALL);
-    return relations.whole(table, with);
+    RelationReader.checkNames(table, with, related);
+    return relations.whole(table, with, related);
   }
 
   /** The first row that meets a filter: {@code Map.of("id", 7)}. */

@@ -111,8 +111,8 @@ final class RelationReader {
   }
 
   /** {@link #plan} for the application itself: whole rows, with what clients never get. */
-  List<Load> whole(AtTable table, List<With> entries) {
-    return plan(table, entries, ReadRules.ALL).stream().map(RelationReader::whole).toList();
+  List<Load> whole(AtTable table, List<With> entries, ReadRules rules) {
+    return plan(table, entries, rules).stream().map(RelationReader::whole).toList();
   }
 
   private static Load whole(Load load) {

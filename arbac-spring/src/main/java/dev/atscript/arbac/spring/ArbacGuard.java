@@ -22,6 +22,7 @@ import org.springframework.core.Ordered;
 import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.util.ClassUtils;
 import org.springframework.util.ReflectionUtils;
+import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.support.WebDataBinderFactory;
 import org.springframework.web.context.request.NativeWebRequest;
 import org.springframework.web.method.HandlerMethod;
@@ -43,7 +44,14 @@ final class ArbacGuard
   private volatile Map<Object, Served> served = Map.of();
 
   /** What each endpoint is called; null as the resource of one that is not governed. */
-  private final Map<Method, GovernedTable.Name> names = new ConcurrentHashMap<>();
+  private final Map<Asked, GovernedTable.Name> names = new ConcurrentHashMap<>();
+
+  /** (controllers of one base class share its methods, but not what is said of each) */
+  private record Asked(Class<?> controller, Method method) {
+    static Asked of(HandlerMethod method) {
+      return new Asked(method.getBeanType(), method.getMethod());
+    }
+  }
 
   private static final GovernedTable.Name OPEN = new GovernedTable.Name("", "");
 
@@ -70,18 +78,28 @@ final class ArbacGuard
     Class<?> type = ClassUtils.getUserClass(one.controller());
     ArbacResource named = AnnotatedElementUtils.findMergedAnnotation(type, ArbacResource.class);
     String resource = named != null ? named.value() : one.type().id();
-    Map<String, GovernedTable.Name> others = new HashMap<>();
+    Map<String, GovernedTable.Name> all = new HashMap<>();
     for (Method method : ReflectionUtils.getUniqueDeclaredMethods(type)) {
+      if (!AnnotatedElementUtils.hasAnnotation(method, RequestMapping.class)) {
+        continue;
+      }
       ArbacResource own = AnnotatedElementUtils.findMergedAnnotation(method, ArbacResource.class);
       ArbacAction action = AnnotatedElementUtils.findMergedAnnotation(method, ArbacAction.class);
-      if (own != null || action != null) {
-        String endpoint = TableGuard.endpoint(new HandlerMethod(one.controller(), method));
-        others.put(
-            endpoint,
-            new GovernedTable.Name(
-                own == null ? resource : own.value(), action == null ? endpoint : action.value()));
+      String endpoint = TableGuard.endpoint(new HandlerMethod(one.controller(), method));
+      GovernedTable.Name name =
+          new GovernedTable.Name(
+              own == null ? resource : own.value(), action == null ? endpoint : action.value());
+      GovernedTable.Name other = all.put(endpoint, name);
+      if (other != null && !other.equals(name)) {
+        throw new IllegalStateException(
+            type.getName() + " has several endpoints called \"" + endpoint + "\", which roles know as "
+                + other + " and as " + name + ": give the methods names of their own");
       }
     }
+    Map<String, GovernedTable.Name> others = new HashMap<>(all);
+    others
+        .entrySet()
+        .removeIf(e -> e.getValue().equals(new GovernedTable.Name(resource, e.getKey())));
     return new GovernedTable(one.type(), one.table(), resource, others);
   }
 
@@ -157,7 +175,7 @@ final class ArbacGuard
       }
       return true;
     }
-    GovernedTable.Name name = names.computeIfAbsent(method.getMethod(), key -> name(method));
+    GovernedTable.Name name = names.computeIfAbsent(Asked.of(method), key -> name(method));
     if (name != OPEN) {
       access.require(name.resource(), name.action());
     }
@@ -211,7 +229,7 @@ final class ArbacGuard
     if (table != null) {
       return access.permissions().require(table, TableGuard.endpoint(method));
     }
-    GovernedTable.Name name = names.computeIfAbsent(method.getMethod(), key -> name(method));
+    GovernedTable.Name name = names.computeIfAbsent(Asked.of(method), key -> name(method));
     if (name == OPEN) {
       throw new IllegalStateException(
           method.getShortLogMessage() + " takes a Grant, but roles do not decide about it");
