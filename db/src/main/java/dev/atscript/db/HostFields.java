@@ -64,14 +64,18 @@ final class HostFields {
   /** Adds what a checked {@code $select} asks to compute to the columns it reads. */
   Selected selected(List<AtColumn> columns, Object select, ReadRules rules) {
     Set<String> asked = new LinkedHashSet<>();
-    Set<AtColumn> read = new LinkedHashSet<>();
     for (String name : inputs.keySet()) {
       if (asked(name, select) && table.visible(name, rules)) {
         asked.add(name);
-        for (String path : inputs.get(name)) {
-          AtColumn column = table.columns().get(path);
-          read.addAll(column == null ? table.below(path) : List.of(column));
-        }
+      }
+    }
+    if (select instanceof Map<?, ?> flags && flags.containsValue(0L)) {
+      dropNarrowed(asked, flags.keySet());
+    }
+    Set<AtColumn> read = new LinkedHashSet<>();
+    for (String name : asked) {
+      for (String path : inputs.get(name)) {
+        read.addAll(table.reading(path));
       }
     }
     if (columns.isEmpty() && read.isEmpty() && !asked.isEmpty()) {
@@ -82,6 +86,44 @@ final class HostFields {
           .forEach(read::add);
     }
     return new Selected(columns, asked, List.copyOf(read));
+  }
+
+  /**
+   * Leaves out the fields computed from a value that is excluded twice, itself and a part of it: it
+   * is read for them, but less that part.
+   */
+  private void dropNarrowed(Set<String> asked, Set<?> excluded) {
+    Set<String> left = new LinkedHashSet<>();
+    excluded.forEach(path -> left.add((String) path));
+    for (String name : asked) {
+      for (String input : inputs.get(name)) {
+        String around = input;
+        while (around != null && !left.contains(around)) {
+          around = around(around);
+        }
+        if (around != null) {
+          left.remove(around);
+        } else {
+          left.removeIf(path -> path.startsWith(input + "."));
+        }
+      }
+    }
+    asked.removeIf(
+        name ->
+            inputs.get(name).stream()
+                .anyMatch(
+                    input ->
+                        left.stream()
+                            .anyMatch(
+                                path ->
+                                    path.equals(input)
+                                        || path.startsWith(input + ".")
+                                        || input.startsWith(path + "."))));
+  }
+
+  private static String around(String path) {
+    int dot = path.lastIndexOf('.');
+    return dot < 0 ? null : path.substring(0, dot);
   }
 
   static boolean asked(String name, Object select) {
@@ -110,6 +152,34 @@ final class HostFields {
         if (rows.get(i).containsKey(name)) {
           found.rows().get(i).put(name, rows.get(i).get(name));
         }
+      }
+    }
+    if (!table.dialect().documents()) {
+      return;
+    }
+    // (an object is there as it is stored, and empty once what was read for them is gone)
+    for (AtColumn input : selected.inputs) {
+      if (!selected.columns.contains(input) && around(input.path()) != null) {
+        found.rows().forEach(row -> dropEmpty(row, around(input.path())));
+      }
+    }
+  }
+
+  /** Takes out an object with nothing left of it, and so those around it. */
+  private static void dropEmpty(Map<String, Object> row, String path) {
+    Map<?, ?> at = row;
+    String[] keys = path.split("\\.");
+    for (int i = 0; i < keys.length - 1; i++) {
+      if (!(at.get(keys[i]) instanceof Map<?, ?> next)) {
+        return;
+      }
+      at = next;
+    }
+    String last = keys[keys.length - 1];
+    if (at.get(last) instanceof Map<?, ?> object && object.isEmpty()) {
+      at.remove(last);
+      if (keys.length > 1) {
+        dropEmpty(row, around(path));
       }
     }
   }

@@ -76,7 +76,7 @@ final class PostgresSearchIndex extends SearchIndex {
         query == null || !ranked
             ? null
             : new Sql(rank + query.text() + ") DESC", query.params());
-    return new Match(condition, ordered(Sql.NOTHING, condition, same, best), query);
+    return new SqlMatch(condition, ordered(Sql.NOTHING, condition, same, best), query);
   }
 
   @Override

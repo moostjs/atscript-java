@@ -1,6 +1,7 @@
 package dev.atscript.db;
 
 import dev.atscript.db.FilterSql.Operand;
+import dev.atscript.db.SearchIndex.SqlMatch;
 import dev.atscript.db.Sorting.Key;
 import dev.atscript.db.TextSearch.Excerpt;
 import dev.atscript.db.TextSearch.Search;
@@ -45,7 +46,11 @@ final class SqlRows extends RowSource {
   @Override
   Sql found(Search search, Condition where) {
     Sql rows = (Sql) where;
-    return search.match() == null ? rows : rows.and(search.match().condition());
+    return search.match() == null ? rows : rows.and(match(search).condition());
+  }
+
+  private static SqlMatch match(Search search) {
+    return (SqlMatch) search.match();
   }
 
   @Override
@@ -91,7 +96,7 @@ final class SqlRows extends RowSource {
   Found find(List<AtColumn> shown, List<AtColumn> keys, Page asked, Long limit, Long skip) {
     Rows rows =
         asked.best()
-            ? asked.search().match().best().of((Sql) asked.where())
+            ? match(asked.search()).best().of((Sql) asked.where())
             : rows(found(asked.search(), asked.where()), asked.order());
     Excerpt excerpt = asked.excerpt();
     List<AtColumn> columns = with(shown, keys);

@@ -398,7 +398,7 @@ function searchIndexes(table: any, db: any): TSearchIndexLayout[] {
       const { text, integer } = db.splitFulltextFields({ fields })
       return {
         name: info.name,
-        ...(sqlite ? {} : { key: index.key }),
+        ...(!sqlite && info.aliases?.length ? { key: info.aliases[0] } : {}),
         description: info.description,
         ...(sqlite ? tokenizer(adapter, index) : dialect ? {} : { config: adapter._textSearchConfig(index) }),
         ...(index.match ? { match: index.match } : {}),

@@ -66,7 +66,22 @@ final class Sorting {
 
   /** Whether a row may have no value to order it by. */
   static boolean nullable(AtTable table, AtColumn column) {
-    return table.view() || column.optional() || column.partial() || column.derived();
+    return table.view() || column.optional() || column.partial() || column.derived()
+        || table.dialect().documents() && inOptional(table, column.path());
+  }
+
+  /** Whether an object around a field may be missing, and the field with it. */
+  private static boolean inOptional(AtTable table, String path) {
+    for (int dot = path.indexOf('.'); dot > 0; dot = path.indexOf('.', dot + 1)) {
+      String around = path.substring(0, dot);
+      AtColumn column = table.columns().get(around);
+      if (column == null
+          ? table.objects().get(around) != AtTable.Empty.REQUIRED
+          : column.optional()) {
+        return true;
+      }
+    }
+    return false;
   }
 
   private Key order(AtColumn column, boolean descending, Object asked) {

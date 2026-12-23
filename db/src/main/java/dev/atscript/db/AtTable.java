@@ -351,6 +351,19 @@ public final class AtTable {
     return null;
   }
 
+  /** What a field is read by: its column or, of an object, those of its fields. */
+  List<AtColumn> reading(String path) {
+    AtColumn column = columns.get(path);
+    if (column == null) {
+      return below(path);
+    }
+    return dialect.documents()
+        ? columns.values().stream()
+            .filter(one -> one == column || one.path().startsWith(path + "."))
+            .toList()
+        : List.of(column);
+  }
+
   /** The columns of an object kept as columns. */
   List<AtColumn> below(String path) {
     return below.getOrDefault(path, List.of());

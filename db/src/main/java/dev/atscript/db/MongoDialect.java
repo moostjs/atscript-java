@@ -40,13 +40,7 @@ final class MongoDialect extends Dialect {
 
   @Override
   SearchIndex searchIndex(Map<String, Object> raw, AtTable table) {
-    return new SearchIndex(raw, table) {
-      @Override
-      Match match(String term, boolean ranked) {
-        throw RequestException.unavailable(
-            "$search", "Search is not available here yet", "NOT_SUPPORTED");
-      }
-    };
+    return new MongoSearchIndex(raw, table);
   }
 
   // ── SQL ───────────────────────────────────────────────────────────────────

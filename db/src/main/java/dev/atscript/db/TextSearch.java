@@ -241,6 +241,6 @@ final class TextSearch {
           "Field \"" + asked.field() + "\" is not a text field of search index \""
               + search.index.name + "\"");
     }
-    return new Excerpt(search.index, column, excerpt, search.match.query(), asked.size());
+    return new Excerpt(search.index, column, excerpt, ((SearchIndex.SqlMatch) search.match).query(), asked.size());
   }
 }

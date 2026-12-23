@@ -6,7 +6,9 @@ import com.mongodb.client.MongoCollection;
 import com.mongodb.client.model.Collation;
 import com.mongodb.client.model.CollationStrength;
 import com.mongodb.client.model.CountOptions;
+import dev.atscript.db.GeoSearch.Near;
 import dev.atscript.db.MongoFilter.Plan;
+import dev.atscript.db.MongoSearchIndex.MongoMatch;
 import dev.atscript.db.Sorting.Key;
 import dev.atscript.db.TextSearch.Search;
 import java.util.ArrayList;
@@ -22,6 +24,7 @@ import org.bson.Document;
 final class MongoRows extends RowSource {
   private static final String FLAG = "__atscript_nulls_";
   private static final String NUMBER = "__atscript_rn";
+  private static final String DISTANCE = "__atscript_distance";
 
   /** A field of the documents, with those inside of it by the names they are stored by. */
   private static final class Field {
@@ -75,7 +78,9 @@ final class MongoRows extends RowSource {
 
   @Override
   Condition found(Search search, Condition where) {
-    return where;
+    return search.match() == null
+        ? where
+        : MongoFilter.made(((MongoMatch) search.match()).condition()).and(where);
   }
 
   @Override
@@ -214,16 +219,7 @@ final class MongoRows extends RowSource {
     if (!order.isEmpty()) {
       stages.add(new Document("$sort", order(order)));
     }
-    if (skip != null && skip > 0) {
-      stages.add(new Document("$skip", skip));
-    }
-    if (limit != null) {
-      stages.add(new Document("$limit", limit));
-    }
-    if (fields != null) {
-      stages.add(new Document("$project", fields));
-    }
-    return found(shown, columns, run(plan, stages));
+    return found(shown, columns, run(plan, page(stages, columns, limit, skip)));
   }
 
   private List<Document> stages(Plan plan) {
@@ -242,8 +238,30 @@ final class MongoRows extends RowSource {
 
   @Override
   Found find(List<AtColumn> shown, List<AtColumn> keys, Page page, Long limit, Long skip) {
-    return find(
-        shown, keys, found(page.search(), page.where()), page.order(), limit, skip);
+    Condition where = found(page.search(), page.where());
+    if (!page.best()) {
+      return find(shown, keys, where, page.order(), limit, skip);
+    }
+    List<AtColumn> columns = with(shown, keys);
+    Plan plan = MongoFilter.plan(table, where);
+    List<Document> stages = stages(plan);
+    stages.addAll(((MongoMatch) page.search().match()).order());
+    return found(shown, columns, run(plan, page(stages, columns, limit, skip)));
+  }
+
+  private List<Document> page(
+      List<Document> stages, List<AtColumn> columns, Long limit, Long skip) {
+    if (skip != null && skip > 0) {
+      stages.add(new Document("$skip", skip));
+    }
+    if (limit != null) {
+      stages.add(new Document("$limit", limit));
+    }
+    Document fields = projection(columns);
+    if (fields != null) {
+      stages.add(new Document("$project", fields));
+    }
+    return stages;
   }
 
   @Override
@@ -288,6 +306,60 @@ final class MongoRows extends RowSource {
       stages.add(new Document("$project", fields));
     }
     return found(shown, columns, run(plan, stages));
+  }
+
+  /** The rows by their distance: this has to be the first stage. */
+  private List<Document> around(Plan plan, Near near) {
+    List<Document> after = stages(plan);
+    Document match = new Document();
+    if (!after.isEmpty() && after.get(0).get("$match") instanceof Document first) {
+      match = first;
+      after.remove(0);
+    }
+    Document stage =
+        new Document(
+                "near",
+                new Document("type", "Point")
+                    .append("coordinates", List.of(near.point().lng(), near.point().lat())))
+            .append("distanceField", DISTANCE)
+            .append("spherical", true)
+            .append("key", near.column().name())
+            .append("query", match);
+    if (near.most() != null) {
+      stage.append("maxDistance", near.most());
+    }
+    if (near.least() != null) {
+      stage.append("minDistance", near.least());
+    }
+    after.add(0, new Document("$geoNear", stage));
+    return after;
+  }
+
+  @Override
+  long count(Condition where, Ranking near) {
+    Plan plan = MongoFilter.plan(table, where);
+    List<Document> stages = around(plan, (Near) near);
+    stages.add(new Document("$count", "count"));
+    List<Document> count = run(plan, stages);
+    return count.isEmpty() ? 0 : ((Number) count.get(0).get("count")).longValue();
+  }
+
+  @Override
+  Found near(
+      List<AtColumn> shown, List<AtColumn> keys, Condition where, Ranking near, long limit,
+      Long skip) {
+    List<AtColumn> columns = with(shown, keys);
+    Plan plan = MongoFilter.plan(table, where);
+    List<Document> stages = page(around(plan, (Near) near), columns, limit, skip);
+    if (stages.get(stages.size() - 1).get("$project") instanceof Document fields) {
+      fields.append(DISTANCE, 1);
+    }
+    List<Document> documents = run(plan, stages);
+    Found found = found(shown, columns, documents);
+    for (int i = 0; i < documents.size(); i++) {
+      near.tell(found.rows().get(i), MongoValues.read(null, documents.get(i).get(DISTANCE)));
+    }
+    return found;
   }
 
   // ── Documents ─────────────────────────────────────────────────────────────
@@ -414,18 +486,6 @@ final class MongoRows extends RowSource {
 
   private static RequestException later(String what) {
     return RequestException.unavailable("", what + " are not available on MongoDB yet", "NOT_SUPPORTED");
-  }
-
-  @Override
-  long count(Condition where, Ranking near) {
-    throw later("Rows by their distance");
-  }
-
-  @Override
-  Found near(
-      List<AtColumn> shown, List<AtColumn> keys, Condition where, Ranking near, long limit,
-      Long skip) {
-    throw later("Rows by their distance");
   }
 
   @Override

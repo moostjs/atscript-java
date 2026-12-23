@@ -51,7 +51,7 @@ final class SqliteSearchIndex extends SearchIndex {
     List<Sql> same = numbers(term);
     if (texts.isEmpty()) {
       Sql condition = any(same);
-      return new Match(condition, ordered(Sql.NOTHING, condition, same, null), null);
+      return new SqlMatch(condition, ordered(Sql.NOTHING, condition, same, null), null);
     }
     Sql query = new Sql("?", List.of(query(term)));
     List<Sql> found = new ArrayList<>();
@@ -61,7 +61,7 @@ final class SqliteSearchIndex extends SearchIndex {
             query.params()));
     found.addAll(same);
     Sql condition = any(found);
-    return new Match(
+    return new SqlMatch(
         condition,
         ranked ? best(query, same) : ordered(Sql.NOTHING, condition, same, null),
         query);

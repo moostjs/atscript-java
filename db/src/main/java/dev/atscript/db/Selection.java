@@ -139,17 +139,12 @@ final class Selection {
 
   private void add(Set<AtColumn> out, List<String> paths, List<AtColumn> open) {
     for (String path : paths) {
+      // (a part of a value that is never read whole may be asked for)
       AtColumn column = table.columns().get(path);
-      if (column != null) {
-        if (open.contains(column)) {
-          out.add(column);
-        }
-        if (table.dialect().documents()) {
-          open.stream().filter(one -> one.path().startsWith(path + ".")).forEach(out::add);
-        }
-      } else {
-        table.below(path).stream().filter(open::contains).forEach(out::add);
-      }
+      boolean part = column != null && insideOfSealed(column) && !column.writeOnly();
+      table.reading(path).stream()
+          .filter(one -> open.contains(one) || part && one == column)
+          .forEach(out::add);
     }
   }
 }

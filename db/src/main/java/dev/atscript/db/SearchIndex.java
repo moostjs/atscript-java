@@ -13,13 +13,19 @@ abstract class SearchIndex {
   /** A field found by its number: the very number, or its first digits within {@code prefix}. */
   private record Member(AtColumn column, Range prefix) {}
 
+  /** What a term finds, for the {@link RowSource} of the table. */
+  interface Match {}
+
   /**
-   * What a term finds.
+   * What a term finds with SQL.
    *
    * @param best the rows with the best ones first
    * @param query the term as the database reads it, or null for an index without text
    */
-  record Match(Sql condition, SqlRows.Rows best, Sql query) {}
+  record SqlMatch(Sql condition, SqlRows.Rows best, Sql query) implements Match {}
+
+  /** A number the term is, or the first digits of: that of a column within a range. */
+  record Number(AtColumn column, Range range) {}
 
   final String name;
 
@@ -51,7 +57,7 @@ abstract class SearchIndex {
     for (Object entry : (List<?>) raw.get("text")) {
       Map<?, ?> member = (Map<?, ?>) entry;
       texts.add(table.columns().get((String) member.get("path")));
-      weights.add(member.get("weight") instanceof Number w ? w.doubleValue() : 1.0);
+      weights.add(member.get("weight") instanceof java.lang.Number w ? w.doubleValue() : 1.0);
     }
     for (Object entry : (List<?>) raw.get("integers")) {
       Map<?, ?> member = (Map<?, ?>) entry;
@@ -70,8 +76,8 @@ abstract class SearchIndex {
     if (!(raw instanceof List<?> ends)) {
       return null;
     }
-    double from = Math.ceil(((Number) ends.get(0)).doubleValue());
-    double to = Math.floor(((Number) ends.get(1)).doubleValue());
+    double from = Math.ceil(((java.lang.Number) ends.get(0)).doubleValue());
+    double to = Math.floor(((java.lang.Number) ends.get(1)).doubleValue());
     return new Range((long) Math.max(from, 0), (long) Math.min(to, Numbers.MAX_SAFE));
   }
 
@@ -108,27 +114,36 @@ abstract class SearchIndex {
     throw new UnsupportedOperationException();
   }
 
-  /** The conditions that a number is the one of the term. */
-  final List<Sql> numbers(String term) {
+  /** The numbers the term finds rows by. */
+  final List<Number> numbersOf(String term) {
     Long exact = SearchTerm.integer(term);
     if (exact == null) {
       return List.of();
     }
-    List<Sql> out = new ArrayList<>();
+    List<Number> out = new ArrayList<>();
     for (Member member : numbers) {
-      String column = Sql.quote(member.column.name());
-      for (Range range :
+      List<Range> ranges =
           member.prefix == null
               ? List.of(new Range(exact, exact))
-              : SearchTerm.startingWith(term, member.prefix)) {
-        String from = member.column.placeholder(range.from());
-        out.add(
-            range.from() == range.to()
-                ? new Sql(column + " = " + from, List.of(range.from()))
-                : new Sql(
-                    column + " BETWEEN " + from + " AND " + member.column.placeholder(range.to()),
-                    List.of(range.from(), range.to())));
-      }
+              : SearchTerm.startingWith(term, member.prefix);
+      ranges.forEach(range -> out.add(new Number(member.column, range)));
+    }
+    return out;
+  }
+
+  /** The conditions that a number is the one of the term. */
+  final List<Sql> numbers(String term) {
+    List<Sql> out = new ArrayList<>();
+    for (Number number : numbersOf(term)) {
+      Range range = number.range();
+      String column = Sql.quote(number.column().name());
+      String from = number.column().placeholder(range.from());
+      out.add(
+          range.from() == range.to()
+              ? new Sql(column + " = " + from, List.of(range.from()))
+              : new Sql(
+                  column + " BETWEEN " + from + " AND " + number.column().placeholder(range.to()),
+                  List.of(range.from(), range.to())));
     }
     return out;
   }

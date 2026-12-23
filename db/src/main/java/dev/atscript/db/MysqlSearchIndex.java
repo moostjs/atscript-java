@@ -71,7 +71,7 @@ final class MysqlSearchIndex extends SearchIndex {
     Rows best =
         ordered(
             Sql.NOTHING, condition, same, query == null || !ranked ? null : query.then(" DESC"));
-    return new Match(condition, best, query);
+    return new SqlMatch(condition, best, query);
   }
 
   /** (each condition has an index of its own, but none serves them all at once) */
