@@ -52,7 +52,9 @@ final class Request {
     String[] path = request.getRequestURI().split("/", -1);
     String last = path.length > 3 ? path[3] : "";
     return switch (last) {
-      case "query", "pages", "one", "geo", "meta" -> last;
+      case "query", "pages", "one", "geo" -> last;
+      case "meta" ->
+          path.length == 4 ? last : path[4].equals("form") ? "metaForm" : "metaActions";
       case "actions" -> "action";
       default ->
           switch (request.getMethod()) {

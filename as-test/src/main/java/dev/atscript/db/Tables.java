@@ -1,5 +1,6 @@
 package dev.atscript.db;
 
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -27,6 +28,12 @@ public final class Tables {
     return new TableWriter(table, database).update(patch, ReadRules.ALL, WriteRules.ALL);
   }
 
+  /** Stores the rows that are not there yet. */
+  public Map<String, Object> insertNew(AtTable table, Object rows) {
+    return new TableWriter(table, database)
+        .insert(rows, "$onConflict=ignore", ReadRules.ALL, WriteRules.ALL);
+  }
+
   public long delete(AtTable table, Map<String, Object> filter) {
     return database.update(statement(table, "DELETE FROM " + table.quoted(), filter));
   }
@@ -35,13 +42,33 @@ public final class Tables {
     return database.count(statement(table, "SELECT COUNT(*) FROM " + table.quoted(), filter));
   }
 
+  /**
+   * What a client gets for a filter and controls, given as they are and not as a query string. (Only
+   * so can there be totals of all rows.)
+   */
+  public Object query(AtTable table, Map<String, Object> filter, Map<String, Object> controls) {
+    Map<String, Object> parsed = new LinkedHashMap<>();
+    parsed.put("filter", filter);
+    parsed.put("controls", new LinkedHashMap<>(controls));
+    parsed.put("insights", Map.of());
+    TableReader reader = new TableReader(table, database, List.of(), () -> null, (rows, fields) -> {}, null);
+    return reader.query(parsed, ReadRules.ALL, ActionRules.ALL);
+  }
+
   /** All rows, in the order of the primary key. */
   public List<Map<String, Object>> all(AtTable table) {
+    return find(table, Map.of(), Map.of());
+  }
+
+  /** The rows that match. No rule restricts what the filter may name. */
+  public List<Map<String, Object>> find(
+      AtTable table, Map<String, Object> filter, Map<String, Object> sort) {
+    Sql where = filter.isEmpty() ? Sql.ALWAYS : FilterSql.where(table, filter);
     RowSource source = new RowSource(table, database);
     return source
         .find(
-            List.copyOf(table.columns().values()), List.of(), Sql.ALWAYS,
-            source.sorting.pageOrder(Map.of()), null, null)
+            List.copyOf(table.columns().values()), List.of(), where,
+            source.sorting.pageOrder(sort), null, null)
         .rows();
   }
 

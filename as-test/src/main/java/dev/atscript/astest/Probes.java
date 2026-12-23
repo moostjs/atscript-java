@@ -7,18 +7,24 @@ import static dev.atscript.astest.Fixtures.table;
 import dev.atscript.AtJson;
 import dev.atscript.AtType;
 import dev.atscript.astest.models.*;
+import dev.atscript.db.AtTable;
 import dev.atscript.db.Database;
+import dev.atscript.db.RequestException;
 import dev.atscript.db.Tables;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.function.Supplier;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 /** What the tests ask of the server beside its tables: to clean up, and to put things in place. */
@@ -67,6 +73,18 @@ class Probes {
           Map.entry("sc_job_lines", ScJobLine.TYPE),
           Map.entry("sc_handles", ScHandle.TYPE),
           Map.entry("sc_badges", ScBadge.TYPE),
+          Map.entry("fl_issue_log", FlIssueLog.TYPE),
+          Map.entry("al_order_tiers", AlOrderTier.TYPE),
+          Map.entry("rf_teams", RfTeam.TYPE),
+          Map.entry("rf_tickets", RfTicket.TYPE),
+          Map.entry("rf_issues", RfIssue.TYPE),
+          Map.entry("rf_labels", RfLabel.TYPE),
+          Map.entry("rf_ticket_labels", RfTicketLabel.TYPE),
+          Map.entry("rf_boards", RfBoard.TYPE),
+          Map.entry("rf_cards", RfCard.TYPE),
+          Map.entry("rf_notes", RfNote.TYPE),
+          Map.entry("rf_tags", RfTag.TYPE),
+          Map.entry("rf_tag_uses", RfTagUse.TYPE),
           Map.entry("dc_orders", DcOrder.TYPE));
 
   private final Tables tables;
@@ -127,6 +145,70 @@ class Probes {
   @PostMapping("/db/ic-probes/count-items")
   Map<String, Object> items() {
     return Map.of("count", tables.count(table(IcItem.TYPE), Map.of()));
+  }
+
+  @PostMapping("/db/ic-probes/tx-ignore-then-write")
+  ResponseEntity<byte[]> ignoreThenWrite(@RequestBody byte[] raw) {
+    Map<String, Object> body = object(parse(raw));
+    return json(
+        tables.transaction(
+            () -> {
+              Map<String, Object> out =
+                  tables.insertNew(table(IcItem.TYPE), body.get("batch"));
+              tables.insert(table(IcItem.TYPE), body.get("after"));
+              return out;
+            }));
+  }
+
+  /** What a query of the server answers, or how it is refused. */
+  @PostMapping("/db/probes/sdk/aggregate")
+  @ResponseStatus(HttpStatus.CREATED)
+  byte[] aggregate(@RequestBody byte[] raw) {
+    Map<String, Object> body = object(parse(raw));
+    return attempt(
+            () ->
+                tables.query(
+                    table(named(body.get("table"))), object(body.get("filter")),
+                    object(body.get("controls"))))
+        .getBody();
+  }
+
+  @PostMapping("/db/rf-probes/find")
+  ResponseEntity<byte[]> find(@RequestBody byte[] raw) {
+    Map<String, Object> body = object(parse(raw));
+    AtTable table = table(named(body.get("table")));
+    Map<String, Object> filter = object(body.get("filter"));
+    Map<String, Object> controls = object(body.get("controls"));
+    return attempt(
+        () ->
+            Boolean.TRUE.equals(body.get("count"))
+                ? tables.count(table, filter)
+                : Set.of("$sort").containsAll(controls.keySet())
+                    ? tables.find(table, filter, controls)
+                    : tables.query(table, filter, controls));
+  }
+
+  @PostMapping("/db/vx-records/update-one")
+  ResponseEntity<byte[]> updateOne(@RequestBody byte[] raw) {
+    return json(tables.update(table(VxRecord.TYPE), object(parse(raw))));
+  }
+
+  @PostMapping("/db/rf-probes/delete-many")
+  ResponseEntity<byte[]> deleteMany(@RequestBody byte[] raw) {
+    Map<String, Object> body = object(parse(raw));
+    return attempt(
+        () ->
+            Map.of(
+                "deletedCount",
+                tables.delete(table(named(body.get("table"))), object(body.get("filter")))));
+  }
+
+  private static ResponseEntity<byte[]> attempt(Supplier<Object> work) {
+    try {
+      return json(Map.of("result", work.get()));
+    } catch (RequestException e) {
+      return json(Map.of("error", e.body()));
+    }
   }
 
   @PostMapping("/db/hp/tickets/fixture/reset")

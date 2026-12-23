@@ -1,6 +1,7 @@
 package dev.atscript.astest;
 
 import dev.atscript.astest.models.*;
+import dev.atscript.db.ActionRules;
 import dev.atscript.db.Database;
 import dev.atscript.db.ReadRules;
 import dev.atscript.spring.AtReadOnlyTableController;
@@ -153,6 +154,28 @@ final class Hidden {
     @Override
     protected ReadRules rules() {
       return Rules.of();
+    }
+  }
+
+  @RestController
+  @RequestMapping("/db/sc-spots")
+  static class ScSpotController extends AtTableController<ScSpot> {
+    ScSpotController(Database database) {
+      super(ScSpot.TYPE, database);
+    }
+
+    @Override
+    protected ReadRules rules() {
+      Traces.prepare();
+      return Rules.of();
+    }
+
+    @Override
+    protected ActionRules actionRules() {
+      if (Request.endpoint().equals("metaForm")) {
+        Traces.prepare();
+      }
+      return ActionRules.ALL;
     }
   }
 

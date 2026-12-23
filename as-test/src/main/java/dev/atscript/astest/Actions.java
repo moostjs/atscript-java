@@ -49,6 +49,9 @@ final class Actions {
 
     @Override
     protected ReadRules rules() {
+      if (Request.header("x-deny") != null) {
+        throw Request.refusal(403, "denied by prepareRequest");
+      }
       return Rules.of(
           Rules.scope("tenant", "x-tenant"),
           Request.reads() ? Rules.scope("tenant", "x-read-tenant") : null,
@@ -70,7 +73,10 @@ final class Actions {
             return null;
           }
           String owner = Request.header("x-scope-owner");
-          return owner == null ? Request.json("x-scope") : Map.of("owner", owner);
+          Map<String, Object> scope =
+              owner == null ? Request.json("x-scope") : Map.of("owner", owner);
+          Map<String, Object> one = Request.json("x-one");
+          return one == null || scope == null ? scope : Map.of("$and", List.of(scope, one));
         }
       };
     }
@@ -144,6 +150,16 @@ final class Actions {
   static class ScTicketController extends Scoped<ScTicket> {
     ScTicketController(Database database) {
       super(ScTicket.TYPE, database);
+    }
+
+    @Override
+    protected ActionRules actionRules() {
+      return new ActionRules() {
+        @Override
+        public boolean allows(String action) {
+          return !action.equals("resolve") || Request.header("x-deny-form") == null;
+        }
+      };
     }
 
     @PostMapping("/actions/touch")
@@ -473,9 +489,14 @@ final class Actions {
       String fails = Request.header("x-fail-id");
       String throwsAt = Request.header("x-throw-on-batch");
       String moved = Request.header("x-move-after-first");
+      Traces.add("handler", "action", "close", "matched", issues.matched());
       int n = 0;
       for (List<ActionRow> batch : issues.batches()) {
         n++;
+        Traces.add(
+            "batch",
+            "ids", batch.stream().map(row -> row.id().get("id")).toList(),
+            "rows", batch.stream().map(Tables::values).toList());
         if (throwsAt != null && n == Integer.parseInt(throwsAt)) {
           throw Request.refusal(503, "backend down");
         }
@@ -500,24 +521,28 @@ final class Actions {
     @PostMapping("/actions/archive")
     @AtAction(value = "archive", label = "Archive", fields = "status", queryTarget = true)
     Map<String, Object> archive(@ActionId List<Long> ids, ActionRun run) {
+      Traces.add("handler", "action", "archive", "ids", ids);
       return Map.of("ids", ids, "summary", run.summary());
     }
 
     @PostMapping("/actions/archive-skip")
     @AtAction(value = "archiveSkip", label = "Archive (skip)", fields = "status", skipRefused = true, queryTarget = true, maxRows = 5)
     Map<String, Object> archiveSkip(@ActionId List<Long> ids, ActionRun run) {
+      Traces.add("handler", "action", "archiveSkip", "ids", ids);
       return Map.of("ids", ids, "summary", run.summary());
     }
 
     @PostMapping("/actions/archive-small")
     @AtAction(value = "archiveSmall", label = "Archive (small)", maxIds = 3, queryTarget = true)
     Map<String, Object> archiveSmall(@ActionId List<Long> ids) {
+      Traces.add("handler", "action", "archiveSmall", "ids", ids);
       return Map.of("ids", ids);
     }
 
     @PostMapping("/actions/touch")
     @AtAction(value = "touch", label = "Touch")
     Map<String, Object> touch(@ActionId List<Long> ids) {
+      Traces.add("handler", "action", "touch", "ids", ids);
       return Map.of("ids", ids);
     }
 

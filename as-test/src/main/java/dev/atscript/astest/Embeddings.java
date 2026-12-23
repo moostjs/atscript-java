@@ -72,6 +72,19 @@ final class Embeddings {
   }
 
   @RestController
+  @RequestMapping("/db/vec_notes")
+  static class VecNoteController extends AtTableController<VecNote> {
+    VecNoteController(Database database) {
+      super(VecNote.TYPE, database);
+    }
+
+    @Override
+    protected Embedding embedding() {
+      return CACHED;
+    }
+  }
+
+  @RestController
   @RequestMapping("/db/sc-articles")
   static class ScArticleController extends AtTableController<Article> {
     ScArticleController(Database database) {
@@ -80,7 +93,10 @@ final class Embeddings {
 
     @Override
     protected Embedding embedding() {
-      return CACHED;
+      return (text, table, index) -> {
+        Traces.add("embed", "name", index);
+        return CACHED.of(text, table, index);
+      };
     }
 
     @Override

@@ -134,6 +134,8 @@ final class Computed {
 
     @Override
     protected void computeHost(List<Map<String, Object>> rows, Set<String> fields) {
+      // (only the fields the model has are taken from here)
+      Request.current().setAttribute("asked", fields.stream().sorted().toList());
       for (Map<String, Object> row : rows) {
         if (fields.contains("band")) {
           row.put("band", ((Number) row.get("score")).doubleValue() >= 50 ? "high" : "low");
@@ -144,6 +146,14 @@ final class Computed {
         if (fields.contains("statusUpper")) {
           row.put("statusUpper", ((String) row.get("status")).toUpperCase(Locale.ROOT));
         }
+      }
+    }
+
+    @Override
+    protected void decorateRows(List<Map<String, Object>> rows) {
+      for (Map<String, Object> row : rows) {
+        row.put("$endpoint", Request.endpoint());
+        row.put("$hostFields", Request.current().getAttribute("asked"));
       }
     }
 
