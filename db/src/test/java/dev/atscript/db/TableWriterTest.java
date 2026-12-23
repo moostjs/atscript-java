@@ -304,12 +304,9 @@ class TableWriterTest {
               false,
               false));
 
-  /**
-   * Counting up a key is a mistake, not a fault. So is a list of too few numbers for a vector.
-   */
+  /** Counting up a key is a mistake, not a fault. */
   private static boolean differsOnPurpose(String expected, String got) {
-    return expected.startsWith("500") && got.contains("Invalid vector: ")
-        || expected.startsWith(
+    return expected.startsWith(
         "500 {\"error\":\"Internal Server Error\",\"message\":\"Unsupported filter operator");
   }
 

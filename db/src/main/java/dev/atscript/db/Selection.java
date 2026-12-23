@@ -23,10 +23,8 @@ final class Selection {
     this.readable =
         table.columns().values().stream().filter(c -> !c.writeOnly() && !c.sealed()).toList();
     for (AtColumn column : readable) {
-      Object ref = column.type().meta("db.amount.currency.ref");
-      ref = ref == null ? column.type().meta("db.unit.ref") : ref;
-      if (ref instanceof String path) {
-        companions.put(column.path(), path);
+      if (column.quantity() != null) {
+        companions.put(column.path(), column.quantity());
       }
     }
   }
