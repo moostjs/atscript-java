@@ -43,7 +43,7 @@ import org.springframework.web.servlet.HandlerMapping;
  * methods annotated with {@link AtAction} are what else they may do.
  */
 public abstract class AtReadOnlyTableController<T extends AtModel> {
-  private record Served(byte[] json, String etag) {
+  record Served(byte[] json, String etag) {
     static Served of(byte[] json) {
       return new Served(json, "W/\"" + DigestUtils.md5DigestAsHex(json) + "\"");
     }
@@ -157,7 +157,7 @@ public abstract class AtReadOnlyTableController<T extends AtModel> {
   }
 
   /** Whether the path the table is served at has variables. */
-  private static boolean varies(HttpServletRequest request) {
+  static boolean varies(HttpServletRequest request) {
     return request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE) instanceof String at
         && at.contains("{");
   }
@@ -188,7 +188,7 @@ public abstract class AtReadOnlyTableController<T extends AtModel> {
         .body(json(body));
   }
 
-  private static ResponseEntity<byte[]> served(Served meta) {
+  static ResponseEntity<byte[]> served(Served meta) {
     // (a client asks again each time, and is told when nothing changed)
     return ResponseEntity.ok()
         .contentType(MediaType.APPLICATION_JSON)

@@ -32,10 +32,10 @@ import java.util.stream.Stream;
  */
 public final class TableReader {
   private static final long DEFAULT_LIMIT = 1000;
-  private static final long DEFAULT_PAGE_SIZE = 10;
+  static final long DEFAULT_PAGE_SIZE = 10;
 
-  private static final Validator QUERY = controls("QueryControls");
-  private static final Validator PAGES = controls("PagesControls");
+  static final Validator QUERY = controls("QueryControls");
+  static final Validator PAGES = controls("PagesControls");
   private static final Validator ONE = controls("OneControls");
   private static final Validator GEO = controls("GeoControls");
 
@@ -268,7 +268,7 @@ public final class TableReader {
     return page(data, page, limit, skip, () -> found.blank() ? 0 : source.count(where));
   }
 
-  private static Map<String, Object> page(
+  static Map<String, Object> page(
       List<Map<String, Object>> data, double page, long limit, long skip, LongSupplier all) {
     // (a page that is not full is the last one: it tells how many rows there are)
     boolean last = data.size() < limit && (skip == 0 || !data.isEmpty());
@@ -396,7 +396,7 @@ public final class TableReader {
 
   // ── Request ───────────────────────────────────────────────────────────────
 
-  private record Request(
+  record Request(
       Map<String, Object> filter,
       Map<String, Object> controls,
       List<With> with,
@@ -418,7 +418,7 @@ public final class TableReader {
     return checked(parsed, ONE);
   }
 
-  private static Map<String, Object> parsed(String query) {
+  static Map<String, Object> parsed(String query) {
     return parse(query == null ? "" : EMPTY_COUNT.matcher(query).replaceAll("$1"));
   }
 
@@ -427,7 +427,7 @@ public final class TableReader {
     return (Map<String, Set<String>>) parsed.get("insights");
   }
 
-  private static Request checked(Map<String, Object> parsed, Validator validator) {
+  static Request checked(Map<String, Object> parsed, Validator validator) {
     Map<String, Object> controls = Values.object(parsed.get("controls"));
     if (controls.get("$actions") instanceof String text) {
       controls.put("$actions", text.isEmpty() || text.equals("true") || text.equals("1"));
@@ -518,11 +518,11 @@ public final class TableReader {
   }
 
   /** A count of rows a control gives, or null. */
-  private static Long row(Map<String, Object> controls, String name) {
+  static Long row(Map<String, Object> controls, String name) {
     return controls.get(name) instanceof Number n ? safe(name, n.doubleValue()) : null;
   }
 
-  private static long safe(String name, double n) {
+  static long safe(String name, double n) {
     if (n > Numbers.MAX_SAFE) {
       throw RequestException.invalidQuery(
           name, name + " must be an integer from 0, got " + JsValues.number(n));
@@ -530,7 +530,7 @@ public final class TableReader {
     return (long) n;
   }
 
-  private static double numberOf(Object digits, double otherwise) {
+  static double numberOf(Object digits, double otherwise) {
     return digits instanceof String text && !text.isEmpty() ? Double.parseDouble(text) : otherwise;
   }
 

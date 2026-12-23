@@ -41,11 +41,6 @@ export const EXPECTED: Expected[] = [
   { kind: 'missing', why: 'texts in the language of the client', tests: ['170.1', '170.4', '170.5', '170.6', '170.7', '170.8', '170.9', '170.10', '170.11'] },
   {
     kind: 'missing',
-    why: 'value help over a list that is no table (`AsJsonValueHelpController`)',
-    tests: ['95.4', '96.7', '96.8', '96.9', '96.10', '169.11'],
-  },
-  {
-    kind: 'missing',
     why: 'rules for the controls of a request: refuse some, switch off totals of totals, change a limit',
     tests: ['95.3', '95.5', '103.16', '169.1', '169.13', '169.14'],
   },
@@ -94,7 +89,7 @@ export const EXPECTED: Expected[] = [
     kind: 'inside',
     why: 'methods of its library with no request behind them',
     tests: [
-      '53.9', '86.12', '91.3', '91.6', '91.10', '91.11', '92.1', '92.2', '92.3', '92.8', '92.9', '98.16',
+      '96.7', '53.9', '86.12', '91.3', '91.6', '91.10', '91.11', '92.1', '92.2', '92.3', '92.8', '92.9', '98.16',
       '98.18d', '108.20', '108.20b', '108.22', '162.15',
       '167.14',
     ],

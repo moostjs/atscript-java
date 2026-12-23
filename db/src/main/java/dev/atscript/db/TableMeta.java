@@ -200,10 +200,15 @@ public final class TableMeta {
   /** The type, telling clients where its own rows are. */
   private static Map<String, Object> type(
       AtTable table, String httpPath, ReadRules rules, UnaryOperator<String> paths) {
-    Object served =
+    return at(
+        httpPath,
         located(
             rules == ReadRules.ALL ? table.served() : prune(table.served(), "", table, rules),
-            paths);
+            paths));
+  }
+
+  /** A served type whose rows are at {@code httpPath}, or null for no path to tell. */
+  static Map<String, Object> at(String httpPath, Object served) {
     Map<String, Object> out = new LinkedHashMap<>();
     ((Map<?, ?>) served).forEach((key, value) -> out.put((String) key, value));
     Map<String, Object> metadata = new LinkedHashMap<>();

@@ -1,0 +1,106 @@
+package dev.atscript.spring;
+
+import static dev.atscript.spring.AtReadOnlyTableController.answer;
+import static dev.atscript.spring.AtReadOnlyTableController.json;
+import static dev.atscript.spring.AtReadOnlyTableController.served;
+import static dev.atscript.spring.AtReadOnlyTableController.varies;
+
+import dev.atscript.AtModel;
+import dev.atscript.AtType;
+import dev.atscript.db.ListReader;
+import dev.atscript.db.ReadRules;
+import dev.atscript.spring.AtReadOnlyTableController.Meta;
+import dev.atscript.spring.AtReadOnlyTableController.Served;
+import jakarta.servlet.http.HttpServletRequest;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import org.springframework.aop.framework.AopProxyUtils;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+
+/**
+ * Lets Atscript clients choose from a fixed list that is in no database: the values of a field that
+ * refers to the model of the list ({@code status: Status.id}). Extend it, and give the class its
+ * path:
+ *
+ * <pre>{@code
+ * @RestController
+ * @RequestMapping("/api/statuses")
+ * class StatusController extends AtListController<Status> {
+ *   StatusController() {
+ *     super(Status.TYPE, List.of(new Status("open", "Open"), new Status("done", "Done")));
+ *   }
+ * }
+ * }</pre>
+ *
+ * <p>{@code @ui.dict.*} annotations of the model tell clients what to offer; they restrict nothing.
+ */
+public abstract class AtListController<T extends AtModel> {
+  private final ListReader reader;
+
+  /** The unrestricted answers, by the path the list is served at. */
+  private final Map<String, Served> metas = new ConcurrentHashMap<>();
+
+  private TablePaths paths;
+
+  protected AtListController(AtType<T> type, List<T> rows) {
+    this.reader = new ListReader(type.node(), rows);
+  }
+
+  /** What the current request may see. Override it to decide from the signed-in user. */
+  protected ReadRules rules() {
+    return ReadRules.ALL;
+  }
+
+  @Autowired(required = false)
+  void locate(TablePaths paths) {
+    this.paths = paths;
+  }
+
+  /** The id of the model of a list, or null for a bean that serves none. */
+  static String typeOf(Object bean) {
+    Object target = AopProxyUtils.getSingletonTarget(bean);
+    return (target == null ? bean : target) instanceof AtListController<?> list
+        ? list.reader.type().id()
+        : null;
+  }
+
+  @Meta
+  @GetMapping("/meta")
+  public ResponseEntity<byte[]> meta(HttpServletRequest request) {
+    String uri = request.getRequestURI();
+    String path = uri.substring(0, uri.length() - "/meta".length());
+    ReadRules rules = rules();
+    return served(
+        rules == ReadRules.ALL && !varies(request)
+            ? metas.computeIfAbsent(path, at -> describe(at, rules))
+            : describe(varies(request) ? null : path, rules));
+  }
+
+  private Served describe(String path, ReadRules rules) {
+    return Served.of(json(reader.meta(path, rules, type -> paths == null ? null : paths.of(type))));
+  }
+
+  @GetMapping("/query")
+  public ResponseEntity<byte[]> query(HttpServletRequest request) {
+    return answer(reader.query(request.getQueryString(), rules()));
+  }
+
+  @GetMapping("/pages")
+  public ResponseEntity<byte[]> pages(HttpServletRequest request) {
+    return answer(reader.pages(request.getQueryString(), rules()));
+  }
+
+  @GetMapping("/one/{id}")
+  public ResponseEntity<byte[]> one(@PathVariable("id") String id) {
+    return answer(reader.one(id, rules()));
+  }
+
+  @GetMapping("/one")
+  public ResponseEntity<byte[]> one(HttpServletRequest request) {
+    return answer(reader.one(request::getParameter, rules()));
+  }
+}

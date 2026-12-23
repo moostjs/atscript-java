@@ -58,9 +58,12 @@ final class TablePaths {
         .forEach(
             entry -> {
               HandlerMethod method = entry.getValue().createWithResolvedBean();
-              AtTable table = AtReadOnlyTableController.of(method.getBean()).table();
-              String type = table.type().id();
-              String written = table.entry() == null ? type : table.entry().type().id();
+              String list = AtListController.typeOf(method.getBean());
+              AtTable table =
+                  list == null ? AtReadOnlyTableController.of(method.getBean()).table() : null;
+              String type = list == null ? table.type().id() : list;
+              String written =
+                  list != null || table.entry() == null ? type : table.entry().type().id();
               for (String pattern : entry.getKey().getPatternValues()) {
                 if (pattern.endsWith(META) && pattern.indexOf('{') < 0 && pattern.indexOf('*') < 0) {
                   String path =

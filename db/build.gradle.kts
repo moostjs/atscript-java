@@ -12,7 +12,7 @@ dependencies {
 tasks.test {
   maxParallelForks = 4
   inputs.dir("../conformance/golden/tables")
-  inputs.file("../conformance/golden/search.json")
+  inputs.files("../conformance/golden/search.json", "../conformance/golden/lists.json")
   // Another export of conformance/db.ts: -Ptables.dir=/path
   providers.gradleProperty("tables.dir").orNull?.let {
     inputs.dir(it)

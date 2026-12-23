@@ -1,4 +1,4 @@
-package dev.atscript;
+package dev.atscript.internal;
 
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
@@ -9,9 +9,9 @@ import java.util.regex.PatternSyntaxException;
  * patterns differently ({@code $}, {@code .}, {@code \s}, {@code \b}, brackets in classes), so the
  * pattern is translated once.
  *
- * <p>Refused, with an error naming the pattern: the {@code v} flag.
+ * <p>Refused, with an error naming the pattern: the {@code v} flag. Not a public API.
  */
-final class JsRegex {
+public final class JsRegex {
   private static final ConcurrentHashMap<String, JsRegex> CACHE = new ConcurrentHashMap<>();
 
   private static final String SPACE =
@@ -32,7 +32,8 @@ final class JsRegex {
     this.units = units;
   }
 
-  static JsRegex of(String source, String flags) {
+  /** The compiled pattern of a model, kept for good. */
+  public static JsRegex of(String source, String flags) {
     String key = (flags == null ? "" : flags) + "/" + source;
     JsRegex known = CACHE.get(key);
     if (known == null) {
@@ -42,7 +43,7 @@ final class JsRegex {
     return known;
   }
 
-  boolean test(String value) {
+  public boolean test(String value) {
     return pattern.matcher(units ? units(value) : value).find();
   }
 
@@ -63,7 +64,12 @@ final class JsRegex {
     return s;
   }
 
-  private static JsRegex compile(String source, String flags) {
+  /**
+   * A pattern that is not kept, as one of a request.
+   *
+   * @throws IllegalArgumentException when it is no pattern
+   */
+  public static JsRegex compile(String source, String flags) {
     if (flags.indexOf('v') >= 0) {
       throw new IllegalArgumentException(
           "Regular expression /" + source + "/" + flags + ": the v flag is not supported");
@@ -321,7 +327,8 @@ final class JsRegex {
     private int hex(int digits, int otherwise) {
       int code = 0;
       for (int i = 0; i < digits; i++) {
-        int digit = at + i < in.length() ? AtJson.hex(in.charAt(at + i)) : -1;
+        char c = at + i < in.length() ? in.charAt(at + i) : ' ';
+        int digit = c < 128 ? Character.digit(c, 16) : -1;
         if (digit < 0) {
           return otherwise;
         }

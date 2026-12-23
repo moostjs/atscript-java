@@ -1,5 +1,6 @@
 package dev.atscript;
 
+import dev.atscript.internal.JsRegex;
 import java.util.List;
 import java.util.Map;
 
