@@ -1,0 +1,55 @@
+// How a module is published. Signed where there is a key: SIGNING_KEY (the armored text) and SIGNING_PASSWORD.
+apply(plugin = "signing")
+
+configure<JavaPluginExtension> { withJavadocJar() }
+
+tasks.withType<Javadoc>().configureEach {
+  (options as StandardJavadocDocletOptions).apply {
+    encoding = "UTF-8"
+    addStringOption("Xdoclint:all,-missing", "-quiet")
+  }
+}
+
+configure<PublishingExtension> {
+  repositories {
+    maven {
+      name = "central"
+      url = uri(file("${rootDir.path.removeSuffix("/gradle-plugin")}/build/central"))
+    }
+  }
+  // (a Gradle plugin makes its own)
+  if (!plugins.hasPlugin("java-gradle-plugin")) {
+    publications.create<MavenPublication>("maven") { from(components["java"]) }
+  }
+  publications.withType<MavenPublication>().configureEach {
+    pom {
+      name = artifactId
+      description = provider { project.description }
+      url = "https://java.atscript.dev"
+      licenses {
+        license {
+          name = "MIT"
+          url = "https://opensource.org/license/mit"
+        }
+      }
+      developers {
+        developer {
+          id = "moostjs"
+          url = "https://github.com/moostjs"
+        }
+      }
+      scm {
+        url = "https://github.com/moostjs/atscript-java"
+        connection = "scm:git:https://github.com/moostjs/atscript-java.git"
+      }
+    }
+  }
+}
+
+configure<SigningExtension> {
+  val key = providers.environmentVariable("SIGNING_KEY").orNull
+  if (key != null) {
+    useInMemoryPgpKeys(key, providers.environmentVariable("SIGNING_PASSWORD").orNull ?: "")
+    sign(extensions.getByType<PublishingExtension>().publications)
+  }
+}

@@ -1,4 +1,8 @@
-plugins { `java-gradle-plugin` }
+plugins {
+  `java-gradle-plugin`
+  `maven-publish`
+}
+apply(from = "../gradle/publish.gradle.kts")
 
 description = "Gradle plugin: generates Java classes from Atscript models."
 group = "dev.atscript"

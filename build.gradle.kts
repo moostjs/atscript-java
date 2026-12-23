@@ -20,7 +20,16 @@ subprojects {
     }
     tasks.withType<Test>().configureEach { useJUnitPlatform() }
   }
+
+  // The modules others use: `./gradlew publish` puts them into build/central, as Maven Central takes them.
+  plugins.withId("java-library") {
+    if (name.startsWith("atscript-")) {
+      apply(plugin = "maven-publish")
+      apply(from = rootProject.file("gradle/publish.gradle.kts"))
+    }
+  }
 }
 
 // (a build of its own, so that the pilot can be built with it)
+tasks.register("publish") { dependsOn(gradle.includedBuild("gradle-plugin").task(":publish")) }
 tasks.register("build") { dependsOn(gradle.includedBuild("gradle-plugin").task(":build")) }

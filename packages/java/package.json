@@ -29,18 +29,23 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
-    "./presets.as": "./models/presets.as",
+    "./presets.as": {
+      "atscript": "./models/presets.as",
+      "types": "./dist/presets.d.ts",
+      "default": "./dist/presets.js"
+    },
     "./package.json": "./package.json"
   },
   "publishConfig": {
     "access": "public"
   },
   "scripts": {
-    "build": "rm -rf dist && tsc -p tsconfig.build.json && chmod +x dist/cli.js",
+    "build": "rm -rf dist && tsc -p tsconfig.build.json && chmod +x dist/cli.js && node compile-models.mjs",
     "prepack": "pnpm build"
   },
   "devDependencies": {
     "@atscript/core": "0.2.51",
+    "@atscript/db": "0.1.242",
     "@atscript/typescript": "0.2.51"
   },
   "peerDependencies": {

@@ -82,14 +82,13 @@ importers:
         version: 5.9.3
 
   packages/java:
-    dependencies:
-      '@atscript/db':
-        specifier: ^0.1.242
-        version: 0.1.242(@atscript/core@0.2.51)(@atscript/typescript@0.2.51)(@uniqu/core@0.6.1)
     devDependencies:
       '@atscript/core':
         specifier: 0.2.51
         version: 0.2.51
+      '@atscript/db':
+        specifier: 0.1.242
+        version: 0.1.242(@atscript/core@0.2.51)(@atscript/typescript@0.2.51)(@uniqu/core@0.6.1)
       '@atscript/typescript':
         specifier: 0.2.51
         version: 0.2.51(@atscript/core@0.2.51)(@atscript/db@0.1.242)(@prostojs/logger@0.4.4)(@prostojs/router@0.3.8)(@wooksjs/event-core@0.8.16)(wooks@0.8.16)

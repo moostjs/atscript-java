@@ -1,0 +1,65 @@
+# Atscript for Java
+
+One [Atscript](https://atscript.dev) model gives a Spring Boot application its Java records, its validation, its database access and the HTTP endpoints that the Atscript tables and forms in the browser use. The answers are the same as those of a TypeScript server, so the same UI works with both.
+
+```atscript
+@db.table 'products'
+export interface Product {
+    @meta.id
+    @db.default.increment
+    id: number.int
+
+    @meta.label 'Name'
+    @expect.minLength 2, 'Give at least two letters'
+    name: string.required
+
+    @meta.label 'Price'
+    price: decimal
+}
+```
+
+```java
+@RestController
+@RequestMapping("/api/products")
+class ProductController extends AtTableController<Product> {
+  ProductController(Database database) {
+    super(Product.TYPE, database);
+  }
+}
+```
+
+That controller reads, filters, sorts, searches, inserts, changes and removes products, and tells the UI how to show them.
+
+## What there is
+
+| Artifact | For |
+| --- | --- |
+| `dev.atscript:atscript-spring-boot-starter` | controllers for tables, lists, actions and saved table presets; JSON Schema and OpenAPI |
+| `dev.atscript:atscript-arbac-spring-boot-starter` | roles that decide which rows, fields, relations and actions a user has |
+| `dev.atscript` (Gradle), `dev.atscript:atscript-maven-plugin` | generating the Java classes from the models |
+| `@atscript/java` (npm) | the generator the two plugins run |
+
+It needs Java 17, Spring Boot 4 and, for the build, Node 22. Tables can be in PostgreSQL, MySQL, SQLite or MongoDB; `asc db sync` creates and changes them.
+
+## Start
+
+[`example/`](example) is a small complete application, with SQLite and a Vue table:
+
+```sh
+cd example
+npm install
+npm run sync            # creates the tables
+gradle bootRun          # or: mvn spring-boot:run
+npm run client          # in another terminal: http://localhost:5173
+```
+
+The documentation is at [java.atscript.dev](https://java.atscript.dev).
+
+## Working on this repository
+
+```sh
+pnpm install
+./gradlew build
+```
+
+The TypeScript packages decide how things behave: `conformance/` records what they answer, and the Java tests compare. `pnpm corpus` records again. Tests for PostgreSQL, MySQL and MongoDB run where `POSTGRES_URI`, `MYSQL_URI` and `MONGODB_URI` name a database. `node scripts/try-example.mjs <empty directory>` builds the example with nothing but what would be published. What comes next is in [PLAN.md](PLAN.md).

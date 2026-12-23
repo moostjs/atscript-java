@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<plugin>
+  <name>Atscript Maven Plugin</name>
+  <description>Generates Java classes from Atscript models.</description>
+  <groupId>dev.atscript</groupId>
+  <artifactId>atscript-maven-plugin</artifactId>
+  <version>@version@</version>
+  <goalPrefix>atscript</goalPrefix>
+  <isolatedRealm>false</isolatedRealm>
+  <inheritedByDefault>true</inheritedByDefault>
+  <mojos>
+    <mojo>
+      <goal>generate</goal>
+      <description>Generates Java classes from the Atscript models of the project.</description>
+      <requiresProject>true</requiresProject>
+      <phase>generate-sources</phase>
+      <implementation>dev.atscript.maven.GenerateMojo</implementation>
+      <language>java</language>
+      <instantiationStrategy>per-lookup</instantiationStrategy>
+      <executionStrategy>once-per-session</executionStrategy>
+      <threadSafe>true</threadSafe>
+      <parameters>
+        <parameter>
+          <name>packageName</name>
+          <type>java.lang.String</type>
+          <required>true</required>
+          <editable>true</editable>
+          <description>The Java package of the classes.</description>
+        </parameter>
+        <parameter>
+          <name>config</name>
+          <type>java.io.File</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>The atscript.config file. By default the one Atscript tools find from the project.</description>
+        </parameter>
+        <parameter>
+          <name>node</name>
+          <type>java.lang.String</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>The program that runs Node.</description>
+        </parameter>
+        <parameter>
+          <name>generator</name>
+          <type>java.io.File</type>
+          <required>false</required>
+          <editable>true</editable>
+          <description>The script of the generator. By default that of @atscript/java, in the node_modules of the project or of a directory around it.</description>
+        </parameter>
+        <parameter>
+          <name>sources</name>
+          <type>java.io.File</type>
+          <required>true</required>
+          <editable>true</editable>
+          <description>Where the classes go.</description>
+        </parameter>
+        <parameter>
+          <name>resources</name>
+          <type>java.io.File</type>
+          <required>true</required>
+          <editable>true</editable>
+          <description>Where what the classes read goes.</description>
+        </parameter>
+        <parameter>
+          <name>project</name>
+          <type>org.apache.maven.project.MavenProject</type>
+          <required>true</required>
+          <editable>false</editable>
+          <description>The project.</description>
+        </parameter>
+      </parameters>
+      <configuration>
+        <packageName implementation="java.lang.String">${atscript.packageName}</packageName>
+        <config implementation="java.io.File">${atscript.config}</config>
+        <node implementation="java.lang.String" default-value="node">${atscript.node}</node>
+        <generator implementation="java.io.File">${atscript.generator}</generator>
+        <sources implementation="java.io.File" default-value="${project.build.directory}/generated-sources/atscript"/>
+        <resources implementation="java.io.File" default-value="${project.build.directory}/generated-resources/atscript"/>
+        <project implementation="org.apache.maven.project.MavenProject" default-value="${project}"/>
+      </configuration>
+    </mojo>
+  </mojos>
+</plugin>

@@ -27,3 +27,10 @@ tasks.test {
   // All differences, in a file: -Parbac.report=/path
   providers.gradleProperty("arbac.report").orNull?.let { systemProperty("arbac.report", it) }
 }
+
+// (they are for the tests of this repository)
+(components["java"] as AdhocComponentWithVariants).apply {
+  listOf("testFixturesApiElements", "testFixturesRuntimeElements").forEach {
+    withVariantsFromConfiguration(configurations[it]) { skip() }
+  }
+}
