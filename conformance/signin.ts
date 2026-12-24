@@ -504,19 +504,6 @@ async function signedInAs(jar: Map<string, string>): Promise<string | undefined>
   return ((await auth.validate(jar.get('aooth_session') ?? 'none')) as any)?.userId
 }
 
-/** Whether a link still goes to an address of the user: if not, it is of no use in Java. Nor does it live as long as time here. */
-async function good(link: { kind: string; to: string; at: number }, person: TPerson, other: TPerson) {
-  if (link.kind === 'INVITATION') return true
-  if (now - link.at > 800_000) return false
-  for (const { id } of [person, other]) {
-    const row = id && ((await userTable.findOne({ filter: { id } } as never)) as any)
-    if (!row) continue
-    const inbox = row.account.verifiedEmail ?? row.mfa.methods.find((one: any) => one.name === 'email' && one.confirmed)?.value
-    if (link.kind === 'LOGIN_LINK' || policy.byFactor ? inbox === link.to : [row.username, row.email].includes(link.to)) return true
-  }
-  return false
-}
-
 const ATTRIBUTES = ['max-age', 'path', 'samesite', 'secure', 'httponly', 'domain']
 /** A cookie, its value by name and its attributes in one order. */
 const cookie = (line: string) => {
@@ -589,8 +576,6 @@ for (let i = 0; i < Number(args.count); i++) {
       const who = other.id && chance(0.5) ? 1 : 0
       const target = who === 1 ? other : person
       const op = pick(['lock', 'unlock', 'deactivate', 'activate', 'setPassword', 'removeFactor', 'addFactor', 'endSessions', 'revokeInvitation'])
-      // (there, who is being invited is signed in all the same)
-      if (op === 'setPassword' && target === other && focus === 'invite') continue
       const given: unknown[] = op === 'setPassword' ? ['pass77'] : op === 'removeFactor' ? [pick(['totp', 'email', 'sms'])] : op === 'addFactor' ? ['totp', SECRETS[1]] : []
       if (op === 'lock') await users.lockAccount(target.id, 'because', 0)
       if (op === 'unlock') await users.unlockAccount(target.id)
@@ -615,7 +600,8 @@ for (let i = 0; i < Number(args.count); i++) {
     let who = state?.who ?? person
     const body: Record<string, unknown> = {}
     const link = !state && links.length > 0 && chance(0.7) ? (chance(0.8) ? links.at(-1)! : pick(links)) : undefined
-    if (link && (await good(link, person, other))) {
+    // (a link does not live as long as time here)
+    if (link && (link.kind === 'INVITATION' || now - link.at <= 800_000)) {
       who = link.kind === 'INVITATION' ? other : link.to === person.email || link.to.includes(person.name) ? person : other
       browser = chance(link.kind === 'INVITATION' ? 0.1 : 0.8) ? 0 : 1
       body.wfs = met(link.token, 'state')

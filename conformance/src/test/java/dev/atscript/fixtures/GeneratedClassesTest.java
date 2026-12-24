@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.atscript.AtEnum;
 import dev.atscript.AtJson;
 import dev.atscript.AtModel;
 import dev.atscript.AtNode;
@@ -33,6 +34,7 @@ class GeneratedClassesTest {
     assertEquals(new BigDecimal("1200.50"), order.price());
     assertEquals(Long.MAX_VALUE, order.views());
     assertEquals(Order.Status.PLACED, order.status());
+    assertEquals("placed", ((AtEnum) order.status()).value());
     assertNull(order.shipTo());
     CardPayment card = assertInstanceOf(CardPayment.class, order.payment());
     assertEquals("card", card.kind());

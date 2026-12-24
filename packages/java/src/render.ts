@@ -55,6 +55,7 @@ interface TJava {
 
 /** The names generated code uses from elsewhere, written `#Name` until a file's imports are known. */
 const LIBRARY: Record<string, string> = {
+  AtEnum: 'dev.atscript.AtEnum',
   AtModel: 'dev.atscript.AtModel',
   AtType: 'dev.atscript.AtType',
   Bind: 'dev.atscript.Bind',
@@ -575,7 +576,7 @@ class Renderer {
     const values = this.nonNull(c.node).map(i => this.def(i).v as string)
     const constants = values.map(v => `  ${unique(constantName(v), taken)}(${quote(v)})`)
     return [
-      `public enum ${name} {`,
+      `public enum ${name} implements #AtEnum {`,
       `${constants.join(',\n')};`,
       '',
       ...(c.source ? [...this.typeConstant(c), ''] : []),
@@ -586,6 +587,7 @@ class Renderer {
       '  }',
       '',
       '  /** The value in JSON. */',
+      '  @#Override',
       '  public #String value() {',
       '    return value;',
       '  }',

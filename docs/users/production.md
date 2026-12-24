@@ -41,13 +41,7 @@ An endpoint **of the app** that takes an HTML form is open to pages on other sub
 
 A Java server and one with `@aooth/auth-moost` can share the tables of users and sessions, and users stay signed in at both. The one with TypeScript needs `tokens: { hashAtRest: true }`; until all its sessions are over, use `Sessions…keys(Keys.MIGRATING)`.
 
-A few things are stricter in Java:
-
-| | Java | `@aooth/auth-moost` 0.2.76 |
-| --- | --- | --- |
-| Someone invited, whose password an administrator resets before they have finished | has to sign in | is signed in |
-| A link after the address of the user has changed | is good no more | is good until its time is over |
-| Checking a password in a transaction | refused | possible |
+One thing is stricter in Java: `login` and the other methods named above refuse to run in a transaction.
 
 ## See also
 

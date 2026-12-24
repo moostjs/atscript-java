@@ -12,7 +12,7 @@ With the starter present nothing is allowed until a role allows it. The app does
 
 ```java
 @Bean
-Arbac<Staff> roles() {
+Arbac<Staff> arbac() {
   return Arbac.of(
       Role.<Staff>named("admin").use(Access.<Staff>to("Ticket").read().write().actions("close", "purge")),
       Role.<Staff>named("agent")

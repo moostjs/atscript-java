@@ -226,8 +226,11 @@ final class FieldGate {
   /**
    * {@link #own} for a condition of the rules. A wrong name in it is a fault of the server; a wrong
    * value may be one of the request it is made from.
+   *
+   * @return the condition with JSON values only
    */
-  void scope(Map<?, ?> scope) {
+  Map<String, Object> scope(Map<String, Object> given) {
+    Map<String, Object> scope = JavaValues.filter(table, given);
     try {
       names(scope);
     } catch (RequestException e) {
@@ -235,15 +238,13 @@ final class FieldGate {
           "The rules for " + table.name() + " have a wrong condition: " + e.getMessage(), e);
     }
     values(scope);
+    return scope;
   }
 
   /** The condition of the rules for the rows of this table, checked; null for none. */
   Map<String, Object> scope(ReadRules rules) {
     Map<String, Object> scope = rules.scope();
-    if (scope != null) {
-      scope(scope);
-    }
-    return scope;
+    return scope == null ? null : scope(scope);
   }
 
   static void checkLogic(Map<?, ?> filter) {

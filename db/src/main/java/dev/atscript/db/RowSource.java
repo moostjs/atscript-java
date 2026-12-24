@@ -96,8 +96,7 @@ abstract class RowSource {
     if (scope == null || scope.isEmpty()) {
       return Condition.ALL;
     }
-    gate.scope(scope);
-    return where(scope, ReadRules.ALL, null);
+    return where(gate.scope(scope), ReadRules.ALL, null);
   }
 
   /**

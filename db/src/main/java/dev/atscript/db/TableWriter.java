@@ -260,9 +260,14 @@ public final class TableWriter {
             default -> WriteMode.PATCH;
           };
       writer.normalize(out, mode);
-      out.replaceAll(row -> Values.object(Values.copy(writes.incoming(action, row))));
+      out.replaceAll(row -> incoming(writes, action, row));
     }
     return out;
+  }
+
+  private Map<String, Object> incoming(
+      WriteRules writes, WriteAction action, Map<String, Object> row) {
+    return Values.object(Values.copy(JavaValues.row(table, writes.incoming(action, row))));
   }
 
   /** A field hidden from the client is no field to write either. */
@@ -432,8 +437,7 @@ public final class TableWriter {
 
           @Override
           public long matching(Map<String, Object> condition) {
-            table.gate().scope(condition);
-            return counted(keys, condition);
+            return counted(keys, table.gate().scope(condition));
           }
 
           @Override
@@ -494,10 +498,10 @@ public final class TableWriter {
 
           @Override
           public long matching(Map<String, Object> condition) {
-            table.gate().scope(condition);
+            Map<String, Object> scope = table.gate().scope(condition);
             return rows.isEmpty()
                 ? 0
-                : store.count(Map.of("$and", List.of(Map.of("$or", rows), condition)));
+                : store.count(Map.of("$and", List.of(Map.of("$or", rows), scope)));
           }
         });
   }

@@ -209,7 +209,7 @@ public final class ListReader {
 
   private Predicate<Map<String, Object>> scope(ReadRules rules) {
     Map<String, Object> scope = rules.scope();
-    return scope == null ? row -> true : RowFilter.of(scope, exact);
+    return scope == null ? row -> true : RowFilter.of(JavaValues.filter(type, scope), exact);
   }
 
   /** The rows a request is for, in their order. */

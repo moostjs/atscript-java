@@ -742,12 +742,12 @@ final class RowWriter {
         return 0;
       }
       RowWriter target = writers.of(table());
-      target.table.gate().scope(condition);
+      Map<String, Object> scope = target.table.gate().scope(condition);
       Map<String, Object> any = References.any(key.refers(), values);
       // (a value the target cannot hold is that of no row)
       target.table.gate().values(any);
       return target.store.count(
-          condition.isEmpty() ? any : Map.of("$and", List.of(any, condition)));
+          scope.isEmpty() ? any : Map.of("$and", List.of(any, scope)));
     }
   }
 

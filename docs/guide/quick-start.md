@@ -250,11 +250,11 @@ Two small files. `package.json` lists the Atscript tools and their versions, as 
   "private": true,
   "devDependencies": {
     "@atscript/core": "^0.2.54",
-    "@atscript/db": "^0.1.244",
-    "@atscript/db-sqlite": "^0.1.244",
+    "@atscript/db": "^0.1.245",
+    "@atscript/db-sqlite": "^0.1.245",
     "@atscript/java": "^0.1.0",
     "@atscript/typescript": "^0.2.54",
-    "@atscript/ui": "^0.1.242",
+    "@atscript/ui": "^0.1.243",
     "better-sqlite3": "^12.11.1"
   }
 }

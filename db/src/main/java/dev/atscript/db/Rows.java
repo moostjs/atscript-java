@@ -23,9 +23,10 @@ import java.util.function.Supplier;
  * orders.updateMany(Map.of("status", "open"), Map.of("status", "late"));
  * }</pre>
  *
- * <p>Filters, new rows and patches are what clients send: plain values by the names of the model. They
- * are checked in the same way, and defaults, versions and related rows are looked after. But no {@link
- * ReadRules} or {@link WriteRules} are asked: the application sees and may write everything.
+ * <p>Filters, new rows and patches are maps by the names of the model. Their values are those of the
+ * records ({@code BigDecimal}, constants of enums, other records) or what clients send. They are
+ * checked as those of clients are, and defaults, versions and related rows are looked after. But no
+ * {@link ReadRules} or {@link WriteRules} are asked: the application sees and may write everything.
  *
  * <p>Each call is stored as a whole or not at all; {@link Database#transaction} puts several together.
  * May be shared between threads.
@@ -197,7 +198,8 @@ public final class Rows<T extends AtModel> {
     return new RowKeys(table).key(List.of(field), Map.of(field, text)).stream().findFirst();
   }
 
-  private Condition where(Map<String, Object> filter) {
+  private Condition where(Map<String, Object> given) {
+    Map<String, Object> filter = JavaValues.filter(table, given);
     table.gate().own(filter);
     Condition asked = filter.isEmpty() ? Condition.ALL : source.where(filter, ReadRules.ALL, null);
     return scope == null ? asked : source.within(scope).and(asked);
@@ -238,7 +240,7 @@ public final class Rows<T extends AtModel> {
    * or null without one. What the row leaves out gets its default.
    */
   public Object insert(Map<String, Object> row) {
-    return requests().insert(row, null, reads(), writes).get("insertedId");
+    return requests().insert(JavaValues.row(table, row), null, reads(), writes).get("insertedId");
   }
 
   /** Stores new rows and gives their ids. */
@@ -246,7 +248,7 @@ public final class Rows<T extends AtModel> {
     return rows.isEmpty()
         ? List.of()
         : (List<?>)
-            requests().insert(rows, null, reads(), writes).get("insertedIds");
+            requests().insert(plain(rows), null, reads(), writes).get("insertedIds");
   }
 
   /**
@@ -261,7 +263,7 @@ public final class Rows<T extends AtModel> {
 
   /** Changes some fields of the row the patch names by its key: {@code {"id": 7, "status": "late"}}. */
   public Changed update(Map<String, Object> patch) {
-    return changed(requests().update(patch, reads(), writes));
+    return changed(requests().update(JavaValues.row(table, patch), reads(), writes));
   }
 
   /** Applies a patch to all rows that meet a filter; operators count for each row by itself. */
@@ -284,7 +286,7 @@ public final class Rows<T extends AtModel> {
     }
     RowWriter.Some some = some(filter, take);
     Level level = new Level(ReadRules.ALL, 0, clock.millis());
-    RowWriter.Item item = writer.prepareMany(Values.object(Values.copy(patch)), level);
+    RowWriter.Item item = writer.prepareMany(Values.object(Values.copy(JavaValues.row(table, patch))), level);
     boolean picks = writer.picks(item, some);
     if (picks) {
       requireKey();
@@ -319,7 +321,7 @@ public final class Rows<T extends AtModel> {
             .toList();
     return patches.isEmpty()
         ? new Changed(0, 0)
-        : changed(requests().update(patches, reads(), writes));
+        : changed(requests().update(plain(patches), reads(), writes));
   }
 
   /** Removes all rows that meet a filter, and gives how many. */
@@ -365,7 +367,7 @@ public final class Rows<T extends AtModel> {
     List<Map<String, Object>> filters = new ArrayList<>();
     Set<String> known = new HashSet<>();
     for (int i = 0; i < keys.size(); i++) {
-      Map<String, Object> key = keys.get(i);
+      Map<String, Object> key = JavaValues.row(table, keys.get(i));
       String at = "[" + i + "]";
       Map<String, Object> filter = new LinkedHashMap<>();
       for (String field : table.primaryKey()) {
@@ -411,7 +413,12 @@ public final class Rows<T extends AtModel> {
     return requests;
   }
 
-  private RowWriter.Some some(Map<String, Object> filter, Take take) {
+  private List<Map<String, Object>> plain(List<Map<String, Object>> rows) {
+    return rows.stream().map(row -> JavaValues.row(table, row)).toList();
+  }
+
+  private RowWriter.Some some(Map<String, Object> given, Take take) {
+    Map<String, Object> filter = JavaValues.filter(table, given);
     if (!take.with.isEmpty()) {
       throw new IllegalArgumentException("A write loads no related rows");
     }
@@ -425,11 +432,10 @@ public final class Rows<T extends AtModel> {
       requireKey();
     }
     table.gate().own(filter);
-    if (scope != null) {
-      table.gate().scope(scope);
-    }
     return new RowWriter.Some(
-        scope == null ? filter : Map.of("$and", List.of(scope, filter)), order(take), take.limit);
+        scope == null ? filter : Map.of("$and", List.of(table.gate().scope(scope), filter)),
+        order(take),
+        take.limit);
   }
 
   private void requireKey() {
