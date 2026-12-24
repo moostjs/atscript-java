@@ -4,7 +4,7 @@ outline: deep
 
 # Sign-In with an aooth Server
 
-A Java app can have its users sign in at an aooth server (`@aooth/auth-moost`): that server is an OpenID Connect provider, and the app is an ordinary client of it, by Spring Security alone. Passwords, second factors, invitations and recovery stay with aooth. The roles come along in the ID token, for [role-based access control](/access/).
+A Java app can have its users sign in at an aooth server (`@aooth/auth-moost`): that server is an OpenID Connect provider, and the app is an ordinary client of it, by Spring Security alone. Passwords, second factors, invitations and recovery stay with aooth. (A Java app can also have [users of its own](/users/).) The roles come along in the ID token, for [role-based access control](/access/).
 
 ## On the aooth server
 

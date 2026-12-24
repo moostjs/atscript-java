@@ -6,9 +6,10 @@ package dev.atscript.auth.spring;
  * @param recoveryUrl the page for a password that was forgotten. It gets what the user has typed as {@code
  *     ?username=}
  * @param signupUrl the page for someone who has no account
+ * @param link whether a user can have a link sent to sign in with, instead of a password
  */
-public record Alternatives(String recoveryUrl, String signupUrl) {
+public record Alternatives(String recoveryUrl, String signupUrl, boolean link) {
   public static Alternatives none() {
-    return new Alternatives(null, null);
+    return new Alternatives(null, null, false);
   }
 }

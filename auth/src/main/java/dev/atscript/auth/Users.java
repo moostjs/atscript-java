@@ -259,6 +259,11 @@ public final class Users<T extends AtModel> {
    * @throws UserException {@code ALREADY_EXISTS}
    */
   public User<T> create(String username, String password, Map<String, Object> fields) {
+    return create(username, password, fields, Map.of());
+  }
+
+  private User<T> create(
+      String username, String password, Map<String, Object> fields, Map<String, Object> more) {
     if (username.isBlank() || password != null && password.isEmpty()) {
       throw new IllegalArgumentException("A user needs a name, and a password or null");
     }
@@ -268,15 +273,16 @@ public final class Users<T extends AtModel> {
     row.put("username", username);
     row.put(
         "password", newPassword(password == null ? hashes.random(16) : password, List.of(), password == null));
-    row.put(
-        "account",
+    Map<String, Object> account =
         Values.of(
             "active", false,
             "locked", false,
             "lockReason", "",
             "lockEnds", 0,
             "failedLoginAttempts", 0,
-            "lastLogin", 0));
+            "lastLogin", 0);
+    account.putAll(more);
+    row.put("account", account);
     row.put("mfa", noFactors());
     row.putAll(fields);
     try {
@@ -285,6 +291,24 @@ public final class Users<T extends AtModel> {
       throw taken(e, "User \"" + username + "\" already exists");
     }
     return get((String) row.get("id"));
+  }
+
+  /**
+   * Stores someone who signs up with an address they have shown to be theirs: they have no password yet, and
+   * {@link #activate} lets them sign in. Who did not come to the end the last time goes on with the same user.
+   *
+   * @param fields those of the app
+   * @throws UserException {@code ALREADY_EXISTS}
+   */
+  public User<T> signUp(String email, Map<String, Object> fields) {
+    User<T> user = findByHandle(email).orElse(null);
+    if (user == null) {
+      return create(email, null, fields, Map.of("pendingSignup", true));
+    }
+    if (!user.unfinishedSignup() || user.active() || user.locked() || storedHandle(user, email) == null) {
+      throw new UserException(Type.ALREADY_EXISTS);
+    }
+    return fields.isEmpty() ? user : update(user.id(), fields);
   }
 
   private static Map<String, Object> noFactors() {
@@ -738,6 +762,26 @@ public final class Users<T extends AtModel> {
   }
 
   /**
+   * Stores someone who is invited: they have no password yet, and {@link #acceptInvitation} and {@link
+   * #activate} let them sign in.
+   *
+   * @param nonce the mark of the link they get
+   * @param by who invites them, or null
+   * @param about what the app wants to know of the invitation, as a text, or null
+   * @param fields those of the app
+   * @throws UserException {@code ALREADY_EXISTS}
+   */
+  public User<T> invite(
+      String email, String nonce, String by, String about, Map<String, Object> fields) {
+    return create(
+        email,
+        null,
+        fields,
+        Values.of(
+            "pendingInvitation", true, "inviteNonce", nonce, "invitedBy", by, "inviteContext", about));
+  }
+
+  /**
    * Notes that an invitation was accepted.
    *
    * @param nonce the mark of the link that was opened
@@ -778,6 +822,31 @@ public final class Users<T extends AtModel> {
    */
   public boolean updateInvited(String id, String nonce, Function<User<T>, Map<String, Object>> change) {
     return change(id, user -> invited(user, nonce) ? change.apply(user) : null);
+  }
+
+  /**
+   * Adds a confirmed second factor of someone invited, on behalf of their link.
+   *
+   * @param first whether it is the one to ask for first
+   * @return false when the link is no longer good: then nothing is changed
+   */
+  public boolean addInvitedFactor(String id, String nonce, SecondFactor factor, boolean first) {
+    return updateInvited(
+        id,
+        nonce,
+        user -> {
+          List<Map<String, Object>> methods = new ArrayList<>(without(user, factor.name()));
+          methods.add(factor.toMap());
+          Map<String, Object> mfa = Values.of("methods", methods);
+          if (first) {
+            mfa.put("defaultMethod", factor.name());
+          }
+          Map<String, Object> out = Values.of("mfa", mfa);
+          if (factor.name().equals(SecondFactor.EMAIL)) {
+            out.put("account", Map.of("verifiedEmail", factor.value()));
+          }
+          return out;
+        });
   }
 
   /**

@@ -98,8 +98,8 @@ In this order, each usable by itself:
 1. Users and credentials: password hashes, tokens, refresh, lockout, limits on attempts.
 2. Login and logout, with password change and expiry.
 3. The second factor.
-4. Recovery and invitations.
-5. Sign-up, and signing in through others.
+4. Recovery, links to sign in with, invitations and sign-up.
+5. Signing in through others.
 6. Being the login server of other applications.
 
 Until then a Java application can use a TypeScript aooth server as its OpenID Connect provider. This

@@ -148,7 +148,13 @@ public final class StepRun<C> {
     return input(type);
   }
 
-  String action(AtType<?> type) {
+  /**
+   * The action the client sent, or null. For a step that does not mind what else is in the form: a {@link
+   * FormInput} is refused when a field that is there is wrong, as one that is still empty.
+   *
+   * @throws Pause for an action the form does not have
+   */
+  public String action(AtType<?> type) {
     return action(type.node());
   }
 

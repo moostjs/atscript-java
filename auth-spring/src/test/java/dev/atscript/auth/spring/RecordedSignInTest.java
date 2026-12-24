@@ -12,9 +12,12 @@ import dev.atscript.auth.PasswordHashes;
 import dev.atscript.auth.PasswordRule;
 import dev.atscript.auth.Refresh;
 import dev.atscript.auth.SecondFactor;
+import dev.atscript.auth.Session;
 import dev.atscript.auth.Sessions;
 import dev.atscript.auth.TableSessions;
+import dev.atscript.auth.Tokens;
 import dev.atscript.auth.Totp;
+import dev.atscript.auth.User;
 import dev.atscript.auth.UserException;
 import dev.atscript.auth.Users;
 import dev.atscript.db.Database;
@@ -25,6 +28,7 @@ import jakarta.servlet.Filter;
 import jakarta.servlet.http.Cookie;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -192,7 +196,87 @@ class RecordedSignInTest {
       EVENTS.add(
           Arrays.asList(
               "message", message.kind().name(), message.method(), message.recipient(), message.code(),
-              message.expiresIn() == null ? null : message.expiresIn().toMillis()));
+              message.expiresIn() == null ? null : message.expiresIn().toMillis(), message.link()));
+    }
+
+    @Override
+    protected void later(Runnable sending) {
+      sending.run();
+    }
+
+    @Override
+    protected RecoveryWay recovery(SignInState state) {
+      return RecoveryWay.valueOf(text("recovery"));
+    }
+
+    @Override
+    protected boolean recoversByFactor(SignInState state) {
+      return is("byFactor");
+    }
+
+    @Override
+    protected boolean recoveryUnlocks(SignInState state) {
+      return is("unlocks");
+    }
+
+    @Override
+    protected boolean signsInAfterRecovery(SignInState state) {
+      return is("signsInRecovered");
+    }
+
+    @Override
+    protected boolean takesSignUps(SignInState state) {
+      return is("signUps");
+    }
+
+    @Override
+    protected Map<String, Object> newUser(SignInState state) {
+      return map(policy.get("newUser"));
+    }
+
+    @Override
+    protected boolean mayInvite(SignInState state, Session by) {
+      return true;
+    }
+
+    @Override
+    protected List<String> rolesToGive(SignInState state, Session by) {
+      return texts("roles");
+    }
+
+    @Override
+    protected boolean invitesAgain(SignInState state, User<Row> invited) {
+      return is("again");
+    }
+
+    @Override
+    protected boolean returnsInvitations(SignInState state) {
+      return is("returnsLink");
+    }
+
+    @Override
+    protected boolean choosesUsername(SignInState state) {
+      return is("choosesName");
+    }
+
+    @Override
+    protected boolean signsInAfterInvitation(SignInState state) {
+      return is("signsInInvited");
+    }
+
+    @Override
+    protected void afterRecovery(SignInState state) {
+      EVENTS.add(List.of("afterRecovery", state.userId()));
+    }
+
+    @Override
+    protected void afterSignUp(SignInState state) {
+      EVENTS.add(List.of("afterSignUp", state.userId()));
+    }
+
+    @Override
+    protected void afterInvitation(SignInState state) {
+      EVENTS.add(List.of("afterInvitation", state.userId()));
     }
 
     @Override
@@ -212,7 +296,7 @@ class RecordedSignInTest {
 
     @Override
     protected Alternatives alternatives(SignInState state) {
-      return new Alternatives(text("recoveryUrl"), text("signupUrl"));
+      return new Alternatives(text("recoveryUrl"), text("signupUrl"), is("link"));
     }
 
     @Override
@@ -329,6 +413,8 @@ class RecordedSignInTest {
   // ── The requests ──────────────────────────────────────────────────────────
 
   private static final Pattern MADE_UP = Pattern.compile("@(code|wrong|totp)([^:]*)(?::(.*))?");
+  private static final Pattern ID =
+      Pattern.compile("(?!00000000)[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}");
   private static final Pattern REST =
       Pattern.compile("\\$scrypt\\$.*|[0-9a-f]{64}\\.[0-9a-f]{64}");
   private static final List<String> ATTRIBUTES =
@@ -342,6 +428,9 @@ class RecordedSignInTest {
   private final List<String> differences = new ArrayList<>();
 
   private String met(String value, String kind) {
+    if (value.startsWith("@")) {
+      return value;
+    }
     return names.computeIfAbsent(
         value,
         one -> {
@@ -362,7 +451,11 @@ class RecordedSignInTest {
                 .replaceAll(
                     (MatchResult one) ->
                         Matcher.quoteReplacement("secret=" + met(one.group(1), "secret")));
-        default -> names.getOrDefault(text, REST.matcher(text).matches() ? "#" : text);
+        case "inviteNonce" -> met(text, "nonce");
+        default -> text.startsWith("https:") && text.contains("?wfs=")
+            ? text.substring(0, text.indexOf("?wfs=") + 5)
+                + met(text.substring(text.indexOf("?wfs=") + 5), "state")
+            : ID.matcher(text).matches() ? met(text, "user") : names.getOrDefault(text, REST.matcher(text).matches() ? "#" : text);
       };
     }
     if (value instanceof List<?> list) {
@@ -463,6 +556,10 @@ class RecordedSignInTest {
                 "logging.level.root=warn",
                 "atscript.workflow.secret=" + "0123456789abcdef".repeat(4),
                 "atscript.auth.issuer=" + settings.get("issuer"),
+                "atscript.auth.links.login=https://app.example/LOGIN_LINK",
+                "atscript.auth.links.recovery=https://app.example/RECOVERY_LINK",
+                "atscript.auth.links.invitation=https://app.example/INVITATION",
+                "atscript.auth.links.same-browser=" + settings.get("sameBrowser"),
                 "atscript.auth.lockouts=" + settings.get("lockouts"),
                 "atscript.auth.codes.attempts=" + codes.get("attempts"),
                 "atscript.auth.codes.wrong=" + codes.get("wrong"),
@@ -502,7 +599,8 @@ class RecordedSignInTest {
       List<?> cases = (List<?>) CASES.get("cases");
       int current = -1;
       Running app = null;
-      Map<String, String> jar = new LinkedHashMap<>();
+      List<Map<String, String>> jars = List.of(new LinkedHashMap<>(), new LinkedHashMap<>());
+      String other = null;
       Object row = null;
       int before = 0;
       for (int i = 0; i < steps.size(); i++) {
@@ -516,7 +614,8 @@ class RecordedSignInTest {
           app = apps.get(number(one.get("set")));
           policy = map(one.get("policy"));
           app.rows.insert(map(one.get("user")));
-          jar.clear();
+          jars.forEach(Map::clear);
+          other = null;
           names.clear();
           values.clear();
           counts.clear();
@@ -530,19 +629,30 @@ class RecordedSignInTest {
         }
         String id = (String) map(map(cases.get(at)).get("user")).get("id");
         String op = (String) step.get(2);
+        int which = number(step.get(op.equals("request") ? 12 : 3));
         if (op.equals("forget")) {
-          jar.clear();
+          jars.get(which).clear();
           continue;
         }
+        if (op.equals("signIn")) {
+          Tokens tokens = app.context.getBean(Sessions.class).start(id);
+          jars.get(which).put("aooth_session", tokens.access());
+          continue;
+        }
+        String invited = "new" + at + "@example.com";
         if (!op.equals("request")) {
-          change(app, op, id, step);
+          change(app, op, which == 0 ? id : other, step);
+          other = met(app, other, invited);
           continue;
         }
+        Map<String, String> jar = jars.get(which);
         EVENTS.clear();
         MockHttpServletResponse response = ask(app.web, step, jar);
         String what = AtJson.write(step.subList(3, 7)) + " " + AtJson.write(policy);
         compare(i, "status of " + what, step.get(7), (long) response.getStatus());
+        other = met(app, other, invited);
         List<Object> cookies = new ArrayList<>();
+        List<Object> events = named();
         for (String line : response.getHeaders("Set-Cookie")) {
           cookies.add(cookie(line, jar));
         }
@@ -555,14 +665,6 @@ class RecordedSignInTest {
           int known = payloads.indexOf(payload);
           asked.put("payload", known < 0 ? payload : (Object) (long) known);
         }
-        for (int k = 0; k < EVENTS.size(); k++) {
-          if (EVENTS.get(k) instanceof List<?> event && event.get(0).equals("message") && event.get(4) != null) {
-            codes.add((String) event.get(4));
-            List<Object> known = new ArrayList<>(event);
-            known.set(4, "@code" + (codes.size() - 1));
-            EVENTS.set(k, known);
-          }
-        }
         if (step.get(8) instanceof Map<?, ?> told && told.get("inputRequired") != null) {
           // (the same form may be there twice, with its messages in another order)
           Map<String, Object> asked = map(told.get("inputRequired"));
@@ -571,12 +673,21 @@ class RecordedSignInTest {
         }
         compare(i, "answer to " + what, step.get(8), answer);
         compare(i, "cookies of " + what, step.get(9), cookies);
-        compare(i, "events of " + what, step.get(10), EVENTS);
-        row = step.size() > 12 ? step.get(12) : row;
-        compare(i, "row after " + what, row, app.rows.find(Map.of("id", id)).get(0).toMap());
-        compare(
-            i, "sessions after " + what, step.get(11),
-            (long) app.context.getBean(Sessions.class).of(id).size());
+        compare(i, "events of " + what, step.get(10), events);
+        row = step.size() > 13 ? step.get(13) : row;
+        List<Object> rows = new ArrayList<>();
+        List<Object> sessions = new ArrayList<>();
+        for (String one : Arrays.asList(id, other)) {
+          Map<String, Object> found =
+              one == null ? null : new HashMap<>(app.rows.find(Map.of("id", one)).get(0).toMap());
+          if (found != null) {
+            found.remove("version");
+          }
+          rows.add(found);
+          sessions.add(one == null ? 0L : app.context.getBean(Sessions.class).of(one).size());
+        }
+        compare(i, "row after " + what, row, rows);
+        compare(i, "sessions after " + what, step.get(11), sessions);
       }
       assertEquals(
           "0 differ\n",
@@ -588,6 +699,35 @@ class RecordedSignInTest {
     }
   }
 
+  /** What the app was told, with names for codes. */
+  @SuppressWarnings("unchecked")
+  private List<Object> named() {
+    List<Object> out = new ArrayList<>();
+    for (Object one : EVENTS) {
+      List<Object> event = new ArrayList<>((List<Object>) one);
+      if (event.get(0).equals("message") && event.get(4) != null) {
+        codes.add((String) event.get(4));
+        event.set(4, "@code" + (codes.size() - 1));
+      }
+      out.add(named(event, ""));
+    }
+    return out;
+  }
+
+  /** The id of the second user of a case, once there. */
+  private String met(Running app, String id, String name) {
+    List<Row> found = id == null ? List.of() : app.rows.find(Map.of("id", id));
+    if (found.isEmpty()) {
+      found = app.rows.find(Map.of("username", Map.of("$in", List.of(name, name.toUpperCase(Locale.ROOT)))));
+    }
+    if (found.isEmpty()) {
+      return null;
+    }
+    String there = (String) found.get(0).toMap().get("id");
+    met(there, "user");
+    return there;
+  }
+
   private static void change(Running app, String op, String id, List<?> step) {
     Users<Row> users = app.users;
     switch (op) {
@@ -595,14 +735,15 @@ class RecordedSignInTest {
       case "unlock" -> users.unlock(id);
       case "activate" -> users.activate(id);
       case "deactivate" -> users.deactivate(id);
-      case "removeFactor" -> users.removeFactor(id, (String) step.get(3));
+      case "removeFactor" -> users.removeFactor(id, (String) step.get(4));
       case "addFactor" ->
           users.addFactor(
-              id, new SecondFactor((String) step.get(3), true, (String) step.get(4)));
+              id, new SecondFactor((String) step.get(4), true, (String) step.get(5)));
+      case "revokeInvitation" -> users.revokeInvitation(id);
       case "endSessions" -> app.context.getBean(Sessions.class).revokeAll(id);
       default -> {
         try {
-          users.setPassword(id, (String) step.get(3));
+          users.setPassword(id, (String) step.get(4));
         } catch (UserException e) {
           // (as there)
         }
@@ -613,7 +754,7 @@ class RecordedSignInTest {
   private MockHttpServletResponse ask(MockMvc web, List<?> step, Map<String, String> jar)
       throws Exception {
     MockHttpServletRequestBuilder request =
-        MockMvcRequestBuilders.post("/auth/" + step.get(3))
+        MockMvcRequestBuilders.post(URI.create("/auth/" + step.get(3)))
             .contentType("application/json")
             .content(AtJson.write(real(step.get(6))).getBytes(StandardCharsets.UTF_8))
             .with(

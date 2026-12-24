@@ -1,6 +1,7 @@
 package dev.atscript.auth.spring;
 
 import dev.atscript.AtModel;
+import dev.atscript.auth.Session;
 import dev.atscript.auth.Sessions;
 import dev.atscript.auth.User;
 import dev.atscript.auth.Users;
@@ -12,6 +13,12 @@ import dev.atscript.workflow.spring.WorkflowSource;
 import dev.atscript.workflow.spring.WorkflowSupport;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -46,6 +53,14 @@ public abstract class AtSignIn<T extends AtModel> implements WorkflowSource {
   static final String CHANGE_PASSWORD = "auth/change-password/flow";
   static final String FACTORS = "auth/add-mfa/flow";
 
+  static final String RECOVERY = "auth/recovery/flow";
+  static final String SIGN_UP = "auth/signup/flow";
+  static final String INVITATION = "auth/invite/start";
+
+  private static final Logger LOG = LoggerFactory.getLogger(AtSignIn.class);
+
+  private static final ThreadPoolExecutor LATER = threads();
+
   private SignInFlows<T> flows;
 
   @Autowired
@@ -78,6 +93,27 @@ public abstract class AtSignIn<T extends AtModel> implements WorkflowSource {
             issuer);
   }
 
+  private static ThreadPoolExecutor threads() {
+    ThreadPoolExecutor out =
+        new ThreadPoolExecutor(
+            2,
+            2,
+            30,
+            TimeUnit.SECONDS,
+            new LinkedBlockingQueue<>(10_000),
+            work -> {
+              Thread thread = new Thread(work, "atscript-sign-in");
+              thread.setDaemon(true);
+              return thread;
+            });
+    out.allowCoreThreadTimeOut(true);
+    return out;
+  }
+
+  AccountFlows<T> accounts() {
+    return flows.accounts;
+  }
+
   @Override
   public final void addTo(Workflows.Builder workflows) {
     flows.addTo(workflows);
@@ -88,12 +124,41 @@ public abstract class AtSignIn<T extends AtModel> implements WorkflowSource {
   /** Sends an email or a text message. What it throws ends the request, and the user can try again. */
   protected abstract void deliver(SignInMessage message);
 
+  /**
+   * Sends a message to someone who has only typed a name or an address. Nobody waits for it: how long that
+   * takes, or an error, would tell whether there is such a user. It runs in another thread, without the
+   * request; an app with a queue for its messages gives it to that.
+   */
+  protected void later(Runnable sending) {
+    try {
+      LATER.execute(
+          () -> {
+            try {
+              sending.run();
+            } catch (RuntimeException | Error e) {
+              LOG.error("A message for someone who signs in was not sent", e);
+            }
+          });
+    } catch (RejectedExecutionException e) {
+      LOG.error("A message for someone who signs in was not sent: too many wait", e);
+    }
+  }
+
   /** Called when a user has signed in, before there is a session. What it throws keeps them out. */
   protected void afterLogin(SignInState state) {}
 
   protected void afterPasswordChanged(SignInState state) {}
 
   protected void afterFactorsChanged(SignInState state) {}
+
+  /** Called when a user has chosen a new password for one they had forgotten. */
+  protected void afterRecovery(SignInState state) {}
+
+  /** Called when someone has signed up, before they are signed in. */
+  protected void afterSignUp(SignInState state) {}
+
+  /** Called when someone has accepted their invitation, before they are signed in. */
+  protected void afterInvitation(SignInState state) {}
 
   /**
    * A form of the app's own, or more than one, before a user signs in for the first time. It is asked again
@@ -224,7 +289,7 @@ public abstract class AtSignIn<T extends AtModel> implements WorkflowSource {
 
   /** What the authenticator app calls the account. */
   protected String accountName(SignInState state, User<T> user) {
-    return user.username();
+    return state.email() == null ? user.username() : state.email();
   }
 
   /** Whether the user is asked before a code is sent, when they are signed in and change their factors. */
@@ -234,6 +299,90 @@ public abstract class AtSignIn<T extends AtModel> implements WorkflowSource {
 
   /** Whether a user who changes their password is signed out everywhere else. */
   protected boolean endsOtherSessions(SignInState state) {
+    return true;
+  }
+
+  // ── A password that was forgotten ─────────────────────────────────────────
+
+  /** How someone who has forgotten their password shows who they are. */
+  protected RecoveryWay recovery(SignInState state) {
+    return RecoveryWay.CODE;
+  }
+
+  /**
+   * Whether a code or link goes to the confirmed second factor of the user, by text message if they have
+   * that, and not to the address they type: for users who sign in with a name.
+   */
+  protected boolean recoversByFactor(SignInState state) {
+    return false;
+  }
+
+  /** Whether a new password ends a lock of the account as well. */
+  protected boolean recoveryUnlocks(SignInState state) {
+    return false;
+  }
+
+  /** Whether a user is signed in with their new password at once, if they have no second factor. */
+  protected boolean signsInAfterRecovery(SignInState state) {
+    return false;
+  }
+
+  // ── New users ─────────────────────────────────────────────────────────────
+
+  /** Whether anyone can sign up. */
+  protected boolean takesSignUps(SignInState state) {
+    return false;
+  }
+
+  /**
+   * The fields of the app of someone who signs up or is invited: {@link SignInState#email} is their address,
+   * {@link SignInState#roles} what whoever invites them has chosen.
+   */
+  protected Map<String, Object> newUser(SignInState state) {
+    return Map.of();
+  }
+
+  /**
+   * Whether this user may invite others.
+   *
+   * @param by their session
+   */
+  protected boolean mayInvite(SignInState state, Session by) {
+    return false;
+  }
+
+  /**
+   * The roles this user may give to someone they invite; they go to the field {@code roles} of the new user.
+   *
+   * @param by their session
+   */
+  protected List<String> rolesToGive(SignInState state, Session by) {
+    return List.of();
+  }
+
+  /**
+   * Whether someone who is invited already is invited anew: with the fields and roles of now, and the link
+   * they have is good no more. A user can always have the same invitation sent again.
+   */
+  protected boolean invitesAgain(SignInState state, User<T> invited) {
+    return true;
+  }
+
+  /**
+   * Whether the user who invites someone gets the link, to hand it over themselves, and no message is sent.
+   * The address of the new user counts as not verified then.
+   */
+  protected boolean returnsInvitations(SignInState state) {
+    return false;
+  }
+
+  /** Whether someone who is invited chooses a name to sign in with; else that is their address. */
+  protected boolean choosesUsername(SignInState state) {
+    return false;
+  }
+
+  /** Whether someone who has accepted their invitation is signed in at once. */
+  protected boolean signsInAfterInvitation(SignInState state) {
     return true;
   }
 

@@ -1,6 +1,7 @@
 package dev.atscript.auth.spring;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
+import dev.atscript.auth.SecondFactor;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -25,6 +26,17 @@ public final class SignInState {
   boolean own;
 
   boolean aborted;
+
+  /**
+   * Who has shown an address to be theirs, and has no password or none they know: they show no second factor
+   * before they choose one.
+   */
+  boolean proven;
+
+  /** The address someone has typed who is not known yet. */
+  String typed;
+
+  String prefilled;
   Map<String, Object> app = new LinkedHashMap<>();
 
   // What was decided when the password was right
@@ -53,6 +65,23 @@ public final class SignInState {
   int codeLength;
   long resendAt;
   Map<String, Long> resendBy = new LinkedHashMap<>();
+
+  // A link that was sent
+  RecoveryWay recovery;
+  String linkUser;
+  String linkAddress;
+  String linkBrowser;
+  long linkUntil;
+  boolean linkOpened;
+
+  // An invitation
+  boolean invited;
+  List<String> rolesToGive;
+  List<String> roles;
+  String inviteNonce;
+  boolean inviteReturned;
+  boolean inviteSent;
+  boolean usernameChosen;
 
   // The second factor
   boolean hadFactor;
@@ -142,6 +171,21 @@ public final class SignInState {
   /** Whether the user is signed in already, and changes how they do it. */
   public boolean signedIn() {
     return own;
+  }
+
+  /** The address that was typed of someone who signs up, is invited or has forgotten their password; or null. */
+  public String email() {
+    return linkUser != null && recovery == null ? null : typed;
+  }
+
+  /** The roles whoever invites someone has chosen for them. */
+  public List<String> roles() {
+    return roles == null ? List.of() : roles;
+  }
+
+  /** Whether the user is invited. */
+  public boolean invited() {
+    return invited;
   }
 
   /** What the app wants to remember until the user is signed in; anything that can be written as JSON. */
@@ -250,8 +294,13 @@ public final class SignInState {
         "candidates", candidates,
         "locked", fixed,
         "removeBlocked", removeBlocked ? true : null);
+    group(out, "admin", "availableRoles", rolesToGive);
+    group(out, "defaults", "email", prefilled);
     if (newPassword != null) {
       out.put("newPasswordRequired", newPassword);
+    }
+    if (linkUntil != 0 && !linkOpened) {
+      group(out, "magicLink", "account", linkAddress == null ? null : new SecondFactor("email", true, linkAddress).masked());
     }
     return out;
   }

@@ -27,6 +27,7 @@ project(":auth-spring").name = "atscript-auth-spring-boot-starter"
 include("maven-plugin")
 project(":maven-plugin").name = "atscript-maven-plugin"
 include("pilot")
+include("accounts-pilot")
 include("benchmarks")
 // (needs the repository beside this one)
 if (file("../as-test/packages/db-ops/src").exists()) {

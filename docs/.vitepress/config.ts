@@ -43,6 +43,15 @@ const sidebar = [
     ],
   },
   {
+    text: 'Users and Sign-In',
+    items: [
+      { text: 'Overview', link: '/users/' },
+      { text: 'Signing In', link: '/users/sign-in' },
+      { text: 'Recovery, Sign-Up, Invitations', link: '/users/accounts' },
+      { text: 'Before Going Live', link: '/users/production' },
+    ],
+  },
+  {
     text: 'Access Control',
     items: [
       { text: 'Roles', link: '/access/' },
@@ -86,6 +95,7 @@ export default defineConfig({
       { text: 'Guide', link: '/guide/quick-start' },
       { text: 'Tables', link: '/tables/' },
       { text: 'Workflows', link: '/workflows/' },
+      { text: 'Sign-In', link: '/users/' },
       { text: 'Access Control', link: '/access/' },
       {
         text: 'Ecosystem',

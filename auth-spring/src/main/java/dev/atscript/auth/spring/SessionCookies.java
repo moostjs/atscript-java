@@ -106,7 +106,7 @@ public final class SessionCookies {
         name, value, kept, path, true, set.cookie().secure(), set.cookie().sameSite(), set.cookie().domain());
   }
 
-  private static void add(HttpServletResponse response, WorkflowCookie cookie) {
+  static void add(HttpServletResponse response, WorkflowCookie cookie) {
     ResponseCookie.ResponseCookieBuilder out =
         ResponseCookie.from(cookie.name(), cookie.value())
             .path(cookie.path())

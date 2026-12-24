@@ -51,6 +51,26 @@ public final class User<T extends AtModel> {
     return Values.is(account.get("pendingInvitation"));
   }
 
+  /** The id of who has invited the user, or null. */
+  public String invitedBy() {
+    return Values.text(account.get("invitedBy"));
+  }
+
+  /** The mark of the link of the invitation, or null. */
+  public String inviteNonce() {
+    return Values.text(account.get("inviteNonce"));
+  }
+
+  /** Whether the account is locked; {@link Users#isLocked} says whether that still counts. */
+  public boolean locked() {
+    return Values.is(account.get("locked"));
+  }
+
+  /** When a lock ends, in milliseconds since 1970, or 0 when it stays until {@link Users#unlock}. */
+  public long lockEnds() {
+    return Values.number(account.get("lockEnds"));
+  }
+
   /** When the user signed in last, in milliseconds since 1970, or 0. */
   public long lastLogin() {
     return Values.number(account.get("lastLogin"));
@@ -138,20 +158,8 @@ public final class User<T extends AtModel> {
     return Values.is(account.get("pendingSignup"));
   }
 
-  String inviteNonce() {
-    return (String) account.get("inviteNonce");
-  }
-
-  boolean locked() {
-    return Values.is(account.get("locked"));
-  }
-
   String lockReason() {
     return Values.is(account.get("lockReason")) ? (String) account.get("lockReason") : "";
-  }
-
-  long lockEnds() {
-    return Values.number(account.get("lockEnds"));
   }
 
   boolean lockedByAttempts() {

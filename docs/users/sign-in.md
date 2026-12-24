@@ -1,0 +1,112 @@
+---
+outline: deep
+---
+
+# Signing In
+
+What happens between the password and the session is decided by methods of the app's `AtSignIn` bean. Each gets the `SignInState`: `state.userId()`, `state.firstLogin()`, and `state.app()`, a map for what the app wants to remember until the user is signed in. The [overview](/users/) has the setup.
+
+## Second factors
+
+```java
+@Override
+protected Factors factors(SignInState state) {
+  return isAdmin(state.userId()) ? Factors.required("totp") : Factors.offered("totp", "email", "sms");
+}
+```
+
+| | A user with a factor | A user without one |
+| --- | --- | --- |
+| `Factors.none()` | is not asked | is not asked |
+| `Factors.offered(…)` | shows it | is asked to set one up, and may skip that |
+| `Factors.required(…)` | shows it | has to set one up |
+
+`totp` is an authenticator app. `email` and `sms` are codes that go to `deliver`.
+
+| Method | |
+| --- | --- |
+| `trust` | `TrustDevices.ASK` or `ALWAYS`: no second factor in the same browser for `atscript.auth.devices.trusted-for` (a day) |
+| `stepUp` | a reason to show a factor again, as for a sign-in from an unusual place. A trusted browser is not enough then |
+| `fixedFactors` | factors the user can neither remove nor replace |
+| `addressOf` | the address of a factor where the user has no choice, as that of their company |
+| `needsEmail`, `needsPhone` | the user has to give an address, and show that it is theirs |
+
+## Passwords
+
+| Where | |
+| --- | --- |
+| `Users…rules(…)` | what a new password must be like. `PasswordRule.minLength(12)` and others are checked in the form as well |
+| `Users…history(5)` | the last five cannot be used again |
+| `Users…maxAge(…)` | a password has to be changed after this time |
+| `Users…lockout(…)` | when wrong passwords lock an account; after 10 for 15 minutes by default |
+| `mustChangePassword` | whether this user needs a new password now |
+| `atscript.auth.lockouts` | what is said of a locked account. `alike` (the default) says the same of names that do not exist |
+
+A user with a second factor shows it before they choose a new password. Changing a password ends the other sessions of the user, unless `endsOtherSessions` says no.
+
+## What users agree to
+
+`consents` returns what a user has not agreed to yet, and `save` keeps the answers. They are asked in the form for a new password, if there is one, and else in one of their own.
+
+```java
+@Override
+protected List<Consent> consents(SignInState state) {
+  return terms.acceptedBy(state.userId())
+      ? List.of()
+      : List.of(new Consent("terms", "I accept the [terms](/terms)", "Please accept the terms", "2"));
+}
+```
+
+The third value is the message for a user who does not agree. Null makes it optional.
+
+## Where to go, and who else is told
+
+| Method | |
+| --- | --- |
+| `goesTo` | the page after signing in; null leaves that to the page with the form |
+| `sessionLimit` | in how many places a user may be signed in, and what happens then |
+| `tellsNewDevice` | a message of kind `NEW_DEVICE` for a sign-in from a browser not seen before |
+| `session` | fields of the app in the session, or another lifetime for it |
+| `afterLogin`, `afterPasswordChanged`, `afterFactorsChanged` | called when it has happened. An exception from `afterLogin` keeps the user out |
+
+## Your own fields and forms
+
+A form of the app extends the one it replaces:
+
+```atscript
+import { LoginCredentialsForm } from '@aooth/auth-moost/atscript/models.as'
+
+export interface CompanyLogin extends LoginCredentialsForm {
+    @meta.label 'Company'
+    company?: string
+}
+```
+
+```java
+@Override
+protected Map<SignInForm, Class<?>> forms() {
+  return Map.of(SignInForm.LOGIN, CompanyLogin.class);
+}
+
+@Override
+protected void received(SignInState state, SignInForm form, Map<String, Object> values) {
+  if (form == SignInForm.LOGIN) {
+    state.app().put("company", values.get("company"));
+  }
+}
+```
+
+`firstLogin` is for more forms before a user signs in for the first time. It is a step as in any [workflow](/workflows/forms): return `step.ask(Welcome.class)` until the user has sent it, and then null.
+
+::: warning
+`values` has passwords and codes too. Keep only fields of your own in `state.app()`: it is stored.
+:::
+
+## Messages
+
+`deliver` gets a `SignInMessage`: its `kind`, the `method` (`email` or `sms`), the `recipient`, a `code` or a `link`, how long that is good, and the `language` of the request. The app writes the text. Texts of forms and errors are translated as [elsewhere](/guide/setup), by a `Translator` with the codes of aooth.
+
+## See also
+
+- [Recovery, sign-up and invitations](/users/accounts)
+- [Before going live](/users/production)

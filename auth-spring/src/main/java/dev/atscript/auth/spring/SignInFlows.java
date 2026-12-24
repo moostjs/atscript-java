@@ -31,6 +31,7 @@ import dev.atscript.workflow.Workflows;
 import dev.atscript.workflow.spring.WorkflowSupport;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
@@ -81,10 +82,11 @@ final class SignInFlows<T extends AtModel> {
   private final SignInCodes codes;
   private final Clock clock;
   private final String issuer;
+  final AccountFlows<T> accounts;
   private final Map<SignInForm, AtType<Values>> forms = new EnumMap<>(SignInForm.class);
 
   /** What a form has: a type of its own, as the bundled forms have no classes. */
-  private record Values(Map<String, Object> map) {
+  record Values(Map<String, Object> map) {
     String text(String name) {
       return map.get(name) instanceof String text ? text : "";
     }
@@ -116,6 +118,7 @@ final class SignInFlows<T extends AtModel> {
     this.clock = users.clock();
     this.codes = new SignInCodes(set.codes(), counters, clock, secret);
     this.issuer = issuer;
+    this.accounts = new AccountFlows<>(this, app, users, set, counters, codes);
   }
 
   @SuppressWarnings("unchecked")
@@ -174,6 +177,7 @@ final class SignInFlows<T extends AtModel> {
     step(out, "session-limit", this::sessionLimit);
     step(out, "may-sign-in", this::maySignIn);
     step(out, "sign-in", this::signIn);
+    accounts.addTo(out);
     step(out, "own", this::own);
     step(out, "change-password", this::passwordChange);
     step(out, "manage", this::manage);
@@ -195,7 +199,7 @@ final class SignInFlows<T extends AtModel> {
   }
 
   /** (the forms are told what is so when the workflow waits, and not when the step began) */
-  private void step(Workflows.Builder out, String name, StepHandler<SignInState> handler) {
+  void step(Workflows.Builder out, String name, StepHandler<SignInState> handler) {
     out.step(
         name(name),
         SignInState.class,
@@ -225,7 +229,7 @@ final class SignInFlows<T extends AtModel> {
   }
 
   /** The names of steps are among those of the app: ours are under {@code auth/}. */
-  private static final class Steps {
+  static final class Steps {
     private final Flow<SignInState> flow;
 
     Steps(Flow<SignInState> flow) {
@@ -264,6 +268,9 @@ final class SignInFlows<T extends AtModel> {
     Flow<SignInState> out = Flow.of(SignInState.class);
     new Steps(out)
         .step("credentials", state -> state.userId == null)
+        .when(
+            state -> state.linkUser != null && state.userId == null,
+            link -> link.step("link").step("link-sent").step("link-opened").step("link-login"))
         .endIf(state -> state.userId == null)
         .step("begin")
         // (who has a second factor shows it before they choose a password or give an address)
@@ -294,7 +301,7 @@ final class SignInFlows<T extends AtModel> {
   }
 
   /** Shows a second factor, or sets one up. */
-  private static void secondFactor(Steps steps) {
+  static void secondFactor(Steps steps) {
     steps.loop(
         state ->
             state.factors.need() != Factors.Need.NONE && (!state.verified || state.factorOwed()),
@@ -343,7 +350,7 @@ final class SignInFlows<T extends AtModel> {
                     && (TOTP.equals(state.newMethod)
                         ? state.appShown
                         : state.newMethod != null && state.newAddress != null))
-        .step("handle", state -> state.enrolled && !state.handleDone);
+        .step("handle", state -> state.enrolled && !state.handleDone && !state.invited);
   }
 
   private static Flow<SignInState> changePassword() {
@@ -388,26 +395,33 @@ final class SignInFlows<T extends AtModel> {
 
   // ── What steps need ───────────────────────────────────────────────────────
 
-  private static HttpServletRequest request() {
+  static HttpServletRequest request() {
     return ((ServletRequestAttributes) RequestContextHolder.currentRequestAttributes()).getRequest();
   }
 
-  private static String ip() {
+  static String ip() {
     String out = request().getRemoteAddr();
     return out == null ? "" : out;
   }
 
-  private static String cookie(String name) {
+  static String cookie(String name) {
     Cookie out = WebUtils.getCookie(request(), name);
     return out == null || out.getValue().isEmpty() ? null : out.getValue();
   }
 
-  private static RequestException sessionNeeded() {
+  /** Gives the browser a cookie with an answer that is not the last one. */
+  void give(String name, String value, Duration kept) {
+    HttpServletResponse response =
+        ((ServletRequestAttributes) RequestContextHolder.currentRequestAttributes()).getResponse();
+    SessionCookies.add(response, cookies.of(name, value, "/", kept));
+  }
+
+  static RequestException sessionNeeded() {
     return RequestException.forbidden("Sign in to do this", "AOOTH_SESSION_REQUIRED", Map.of());
   }
 
   /** The session of the user; not a token they have made for a program. */
-  private static Session session() {
+  static Session session() {
     Session out = AtAuthController.current();
     if (out == null || !out.kind().equals(Sessions.SESSION)) {
       throw sessionNeeded();
@@ -429,7 +443,7 @@ final class SignInFlows<T extends AtModel> {
     return now == null ? Messages.format(template, params) : now.message(code, template, params);
   }
 
-  private static RequestException refused(int status, String reason, String code) {
+  static RequestException refused(int status, String reason, String code) {
     return RequestException.refused(status, reason, MESSAGES.get(code), code, Map.of());
   }
 
@@ -437,7 +451,7 @@ final class SignInFlows<T extends AtModel> {
     return refused(410, "Gone", "SIGN_IN_AGAIN");
   }
 
-  private FormInput<Values> read(StepRun<SignInState> step, SignInForm form) {
+  FormInput<Values> read(StepRun<SignInState> step, SignInForm form) {
     FormInput<Values> out = step.read(forms.get(form));
     if (out.action() == null) {
       app.received(step.context(), form, out.values());
@@ -445,28 +459,27 @@ final class SignInFlows<T extends AtModel> {
     return out;
   }
 
-  private Pause ask(StepRun<SignInState> step, SignInForm form) {
+  Pause ask(StepRun<SignInState> step, SignInForm form) {
     return step.ask(forms.get(form));
   }
 
-  private Pause wrong(StepRun<SignInState> step, SignInForm form, String field, String message) {
+  Pause wrong(StepRun<SignInState> step, SignInForm form, String field, String message) {
     return ask(step, form).error(field, message);
   }
 
   /** (what the user wrote about their account is not in it) */
-  private void send(SignInMessage.Kind kind, String method, String to, String code) {
-    Translation now = translating.current();
-    app.deliver(
-        new SignInMessage(
-            kind,
-            method,
-            to,
-            code,
-            code == null ? null : set.codes().time(),
-            now == null ? null : now.language()));
+  void send(SignInMessage.Kind kind, String method, String to, String code) {
+    app.deliver(message(kind, method, to, code, null, code == null ? null : set.codes().time()));
   }
 
-  private static String masked(String method, String address) {
+  SignInMessage message(
+      SignInMessage.Kind kind, String method, String to, String code, String link, Duration time) {
+    Translation now = translating.current();
+    return new SignInMessage(
+        kind, method, to, code, link, time, now == null ? null : now.language());
+  }
+
+  static String masked(String method, String address) {
     return new SecondFactor(method, true, address).masked();
   }
 
@@ -475,7 +488,7 @@ final class SignInFlows<T extends AtModel> {
   private void tell(SignInState state) {
     Map<String, Object> password = new LinkedHashMap<>();
     Map<String, Object> messages = null;
-    if (state.newPassword != null || state.tellsRules) {
+    if (state.newPassword != null || state.passwordReason != null || state.tellsRules) {
       if (state.passwordTexts != null) {
         password.put("heading", text(state.passwordTexts + "_HEADING"));
         password.put("intro", text(state.passwordTexts + "_INTRO"));
@@ -517,7 +530,7 @@ final class SignInFlows<T extends AtModel> {
 
   /** Why a password was refused. */
   @SuppressWarnings("unchecked")
-  private String text(UserException e) {
+  String text(UserException e) {
     Translation now = translating.current();
     if (now == null) {
       return e.getMessage();
@@ -549,28 +562,27 @@ final class SignInFlows<T extends AtModel> {
     state.alternatives = new LinkedHashMap<>();
     state.alternatives.put("forgotPassword", offered.recoveryUrl() != null);
     state.alternatives.put("signup", offered.signupUrl() != null);
-    state.alternatives.put("magicLink", false);
-    FormInput<Values> in = read(step, SignInForm.LOGIN);
-    if (in.action() != null) {
-      if (in.action().equals("forgotPassword") && offered.recoveryUrl() != null) {
-        String typed = in.values().get("username") instanceof String text ? text : "";
-        String page = offered.recoveryUrl();
+    state.alternatives.put("magicLink", offered.link());
+    // (the password is still empty with most of them)
+    String action = step.action(forms.get(SignInForm.LOGIN));
+    if (action != null) {
+      if (action.equals("forgotPassword") && offered.recoveryUrl() != null) {
+        String typed = typed(step.input(), "username");
         step.finish(
-            Finish.done()
-                .go(
-                    Go.to(
-                        page + (page.contains("?") ? "&" : "?") + "username="
-                            + URLEncoder.encode(typed, StandardCharsets.UTF_8).replace("+", "%20"),
-                        "forgot-password")));
+            Finish.done().go(Go.to(with(offered.recoveryUrl(), "username", typed), "forgot-password")));
         return null;
       }
-      if (in.action().equals("signup") && offered.signupUrl() != null) {
+      if (action.equals("signup") && offered.signupUrl() != null) {
         step.finish(Finish.done().go(Go.to(offered.signupUrl(), "signup")));
+        return null;
+      }
+      if (action.equals("magicLink") && offered.link()) {
+        state.linkUser = "";
         return null;
       }
       return ask(step, SignInForm.LOGIN);
     }
-    Values sent = in.value();
+    Values sent = read(step, SignInForm.LOGIN).value();
     SignIn<T> found;
     try {
       found = users.check(sent.text("username"), sent.text("password"), users.lockout());
@@ -582,11 +594,37 @@ final class SignInFlows<T extends AtModel> {
                       ? "AOOTH_ACCOUNT_LOCKED"
                       : "INVALID_CREDENTIALS"));
     }
-    // (from here on a token is good once)
-    step.keepIn(workflows.get().once());
-    User<T> user = found.user();
+    found(step, found.user());
+    return null;
+  }
+
+  /** What is in a field, whatever the others have. */
+  private static String typed(Object input, String field) {
+    return input instanceof Map<?, ?> sent
+            && sent.get("formData") instanceof Map<?, ?> form
+            && form.get(field) instanceof String text
+        ? text
+        : "";
+  }
+
+  /** The address of a page with one more parameter. */
+  static String with(String page, String name, String value) {
+    int at = page.indexOf('#');
+    String before = at < 0 ? page : page.substring(0, at);
+    return before
+        + (before.contains("?") ? "&" : "?")
+        + name
+        + "="
+        + URLEncoder.encode(value, StandardCharsets.UTF_8).replace("+", "%20")
+        + (at < 0 ? "" : page.substring(at));
+  }
+
+  /** Who signs in is known. */
+  void found(StepRun<SignInState> step, User<T> user) {
+    SignInState state = step.context();
+    once(step);
     state.userId = user.id();
-    state.firstLogin = found.first();
+    state.firstLogin = user.lastLogin() == 0;
     state.passwordStamp = user.passwordChanged();
     if (app.mustChangePassword(state, user)) {
       state.passwordReason = user.initialPassword() ? "INITIAL" : "EXPIRED";
@@ -601,7 +639,11 @@ final class SignInFlows<T extends AtModel> {
         state.phoneConfirmed = true;
       }
     }
-    return null;
+  }
+
+  /** From here on a token is good once. */
+  void once(StepRun<SignInState> step) {
+    step.keepIn(workflows.get().once());
   }
 
   /**
@@ -691,12 +733,16 @@ final class SignInFlows<T extends AtModel> {
     state.tellsRules = true;
     factorFirst(state);
     state.passwordTexts = "SET_PASSWORD_" + state.passwordReason;
-    sameForm(state, users.get(state.userId));
+    sameForm(state, state.invited ? accounts.invited(state) : users.get(state.userId));
     Values in = read(step, SignInForm.NEW_PASSWORD).value();
     String next = password(step, SignInForm.NEW_PASSWORD, in);
     agree(step, SignInForm.NEW_PASSWORD, in);
     try {
-      users.setPassword(state.userId, next);
+      if (state.invited) {
+        accounts.claim(step, next);
+      } else {
+        users.setPassword(state.userId, next);
+      }
     } catch (UserException e) {
       return wrong(step, SignInForm.NEW_PASSWORD, "newPassword", text(e));
     }
@@ -761,6 +807,11 @@ final class SignInFlows<T extends AtModel> {
         .toList();
   }
 
+  /** Whether there is a second factor that can be asked for. */
+  static boolean hasFactor(User<?> user) {
+    return !factors(user, null).isEmpty();
+  }
+
   /** Those the app offers, with the address it wants. */
   private List<SecondFactor> offered(SignInState state, User<?> user, SignInState own) {
     return factors(user, own).stream()
@@ -789,6 +840,9 @@ final class SignInFlows<T extends AtModel> {
    * the second factor they have, even one that was set up a moment ago.
    */
   private void factorFirst(SignInState state) {
+    if (state.proven) {
+      return;
+    }
     User<T> user = users.find(state.userId).orElseThrow(SignInFlows::signInAgain);
     if (state.passwordStamp != null && state.passwordStamp != user.passwordChanged()) {
       throw refused(410, "Gone", "PASSWORD_CHANGED_SIGN_IN_AGAIN");
@@ -926,7 +980,7 @@ final class SignInFlows<T extends AtModel> {
     }
     state.codeAddress = address;
     state.codeMethod = state.method;
-    codes.sent(state, may ? masked(state.method, address) : null);
+    codes.sent(state, may, masked(state.method, address));
     state.resendBy.put(state.method, state.resendAt);
     return null;
   }
@@ -1093,7 +1147,7 @@ final class SignInFlows<T extends AtModel> {
     if (may) {
       send(SignInMessage.Kind.ADDRESS_CODE, method, address, code);
     }
-    codes.sent(state, may ? masked(method, address) : null);
+    codes.sent(state, may, masked(method, address));
   }
 
   private SignInCodes.Wrong checkNew(SignInState state, Values in, String address) {
@@ -1171,7 +1225,10 @@ final class SignInFlows<T extends AtModel> {
       return true;
     }
     if (mode.equals("optional") && action.equals("skip")) {
+      String method = state.newMethod;
       state.clearNewFactor();
+      // (the forms that follow are told, as they are there)
+      state.newMethod = method;
       state.enrolled = true;
       state.handleDone = true;
       state.verified = true;
@@ -1330,6 +1387,14 @@ final class SignInFlows<T extends AtModel> {
 
   private void enroll(SignInState state) {
     boolean totp = TOTP.equals(state.newMethod);
+    if (state.invited) {
+      accounts.addFactor(
+          state, new SecondFactor(state.newMethod, true, totp ? state.newSecret : state.newAddress));
+      state.enrolled = true;
+      state.verified = true;
+      state.clearCode();
+      return;
+    }
     addFactor(state.userId, state.newMethod, totp ? state.newSecret : state.newAddress, true);
     if (!state.keepsDefault) {
       makeDefault(state.userId, state.newMethod);
@@ -1495,7 +1560,7 @@ final class SignInFlows<T extends AtModel> {
     return null;
   }
 
-  private Finish started(SignInState state) {
+  Finish started(SignInState state) {
     Map<String, Object> out = new LinkedHashMap<>();
     Finish finish = Finish.with(out);
     Tokens tokens = started(state, finish);

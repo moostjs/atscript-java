@@ -1,7 +1,7 @@
 /**
  * The golden sign-ins: random users, what random apps want of them, and what the workflows of
- * `@aooth/auth-moost` answer when they sign in and change how they do. Also its forms and messages, for the
- * Java library.
+ * `@aooth/auth-moost` answer when they sign in, change how they do, have forgotten their password, sign up
+ * or are invited. Also its forms and messages, for the Java library.
  *
  *   node conformance/signin.ts [--count <n>] [--seed <text>] [--out <dir>]
  */
@@ -12,7 +12,7 @@ import { parseArgs } from 'node:util'
 import arbacPlugin from '@aooth/arbac-moost/plugin'
 import { AuthCredential, RateLimitStoreMemory } from '@aooth/auth'
 import { CredentialStoreAtscriptDb } from '@aooth/auth/atscript-db'
-import { AOOTH_HTTP_MESSAGES, AOOTH_MESSAGES, AuthController, authGuardInterceptor, AuthWorkflow, ConsentStore, WfTriggerProvider } from '@aooth/auth-moost'
+import { AOOTH_HTTP_MESSAGES, AOOTH_MESSAGES, AuthController, authGuardInterceptor, AuthWorkflow, ConsentStore, createAuthEmailOutlet, WfTriggerProvider } from '@aooth/auth-moost'
 import { generateTotpCode, PASSWORD_POLICY_MESSAGES, ppHasMinLength, ppHasNumber, UserService } from '@aooth/user'
 import { UsersStoreAtscriptDb } from '@aooth/user/atscript-db'
 import { syncSchema } from '@atscript/db/sync'
@@ -88,11 +88,23 @@ interface TPolicy {
   endsOthers: boolean
   recoveryUrl: string | null
   signupUrl: string | null
+  link: boolean
+  recovery: 'CODE' | 'LINK' | 'CHOICE'
+  byFactor: boolean
+  unlocks: boolean
+  signsInRecovered: boolean
+  signUps: boolean
+  newUser: Record<string, string>
+  roles: string[]
+  again: boolean
+  returnsLink: boolean
+  choosesName: boolean
+  signsInInvited: boolean
 }
 const settings = [
-  { lockouts: 'ALIKE', attempts: 3, time: 60_000, minLength: 4, maxAge: 86_400_000, minAge: null as number | null, issuer: 'The App' },
-  { lockouts: 'HIDDEN', attempts: 2, time: 0, minLength: 0, maxAge: 0, minAge: 600_000, issuer: 'Shop & co' },
-  { lockouts: 'TOLD', attempts: 0, time: 0, minLength: 6, maxAge: 0, minAge: null, issuer: 'App' },
+  { lockouts: 'ALIKE', attempts: 3, time: 60_000, minLength: 4, maxAge: 86_400_000, minAge: null as number | null, issuer: 'The App', sameBrowser: false },
+  { lockouts: 'HIDDEN', attempts: 2, time: 0, minLength: 0, maxAge: 0, minAge: 600_000, issuer: 'Shop & co', sameBrowser: true },
+  { lockouts: 'TOLD', attempts: 0, time: 0, minLength: 6, maxAge: 0, minAge: null, issuer: 'App', sameBrowser: false },
 ]
 const CODES = { length: 6, time: 300_000, resendAfter: 60_000, attempts: 3, wrong: 5, wrongOverall: 8, sent: 4, window: 3_600_000 }
 const SECRET = 'the secret of the devices, long enough'
@@ -101,7 +113,8 @@ let policy!: TPolicy
 /** What the app was told, in the order it came. */
 let events: unknown[] = []
 
-const KINDS: Record<string, string> = { 'mfa-pincode': 'CODE', 'enroll-pincode': 'ADDRESS_CODE', 'new-device-notice': 'NEW_DEVICE' }
+const KINDS: Record<string, string> = { 'mfa-pincode': 'CODE', 'enroll-pincode': 'ADDRESS_CODE', 'new-device-notice': 'NEW_DEVICE',
+  'recovery-pincode': 'RECOVERY_CODE', 'signup-pincode': 'SIGN_UP_CODE', 'invite-link': 'INVITATION', 'recovery.magicLink': 'RECOVERY_LINK', 'login.magicLink': 'LOGIN_LINK' }
 
 class Consents extends ConsentStore {
   override async getPendingConsents() {
@@ -150,7 +163,7 @@ class SignIn extends AuthWorkflow {
     }, users, auth, consents)
   }
   override async deliver(message: any) {
-    events.push(['message', KINDS[message.kind] ?? message.kind, message.channel, message.recipient, message.code ?? null, message.expiresInMs ?? null])
+    events.push(['message', KINDS[message.kind] ?? message.kind, message.channel, message.recipient, message.code ?? null, message.expiresInMs ?? null, message.url ?? null])
   }
   override resolveMfaPolicy() {
     return { mode: ({ NONE: 'disabled', OFFERED: 'optional', REQUIRED: 'required' } as const)[policy.need], availableTransports: policy.methods, issuer: settings[current]!.issuer }
@@ -196,9 +209,42 @@ class SignIn extends AuthWorkflow {
   }
   override resolveAlternateCredentials() {
     return {
-      forgotPassword: policy.recoveryUrl !== null, signup: policy.signupUrl !== null, magicLink: false, ssoProviders: [],
+      forgotPassword: policy.recoveryUrl !== null, signup: policy.signupUrl !== null, magicLink: policy.link, magicLinkSameBrowser: settings[current]!.sameBrowser, ssoProviders: [],
       recoveryUrl: policy.recoveryUrl ?? '', signupUrl: policy.signupUrl ?? '',
     }
+  }
+  override resolveRecoveryDeliveryMode() {
+    return ({ CODE: 'otp', LINK: 'magicLink', CHOICE: 'choice' } as const)[policy.recovery]
+  }
+  override resolveRecoveryDeliverySource() {
+    return policy.byFactor ? 'registered' as const : 'typed' as const
+  }
+  override resolveLockout(ctx: any) {
+    return { mode: !ctx.recoveryDelivery ? 'temporary' : policy.unlocks ? 'self-service' : 'admin-only' } as const
+  }
+  override resolveSignupPolicy() {
+    return { allowSignup: policy.signUps, collectUsername: false } as never
+  }
+  override prepareUser() {
+    return policy.newUser
+  }
+  override getAvailableRoles() {
+    return policy.roles
+  }
+  override duplicateInviteCheck(input: any) {
+    return input.existingUser?.account?.pendingInvitation && !input.resend && !policy.again ? 'reject' as const : super.duplicateInviteCheck(input)
+  }
+  override resolveAccept() {
+    return { loginUrl: '/login', showConfirmation: true } as never
+  }
+  override afterPasswordReset(ctx: any) {
+    events.push(['afterRecovery', ctx.subject])
+  }
+  override afterSignup(ctx: any) {
+    events.push(['afterSignUp', ctx.subject])
+  }
+  override afterInvitationAccepted(ctx: any) {
+    events.push(['afterInvitation', ctx.subject])
   }
   override afterLogin(ctx: any) {
     events.push(['afterLogin', ctx.subject])
@@ -210,11 +256,18 @@ class SignIn extends AuthWorkflow {
     events.push(['afterFactorsChanged', ctx.subject])
   }
 }
+// (a lock with an end is over by itself)
+Object.assign(SignIn.prototype, {
+  recoveryLeftAccountLocked: (ctx: any) => users.getUser(ctx.subject).then((user: any) => user.account.locked && !user.account.lockEnds),
+})
 Controller()(SignIn)
 Inherit()(SignIn)
 const options = settings.map(set => (new SignIn(set) as any).opts)
 const signIn = new SignIn()
-Object.defineProperty(signIn, 'opts', { get: () => options[current] })
+Object.defineProperty(signIn, 'opts', { get: () => ({
+  ...options[current], autoLoginOnInvite: policy.signsInInvited, autoLoginOnRecover: policy.signsInRecovered, inviteDelivery: policy.returnsLink ? 'return-link' : 'deliver',
+  inviteUsername: policy.choosesName ? 'choose' : 'email', inviteLinkUrl: (token: string) => `https://app.example/INVITATION?wfs=${token}`,
+}) })
 
 const app = new Moost({ diagnostics: { paramTypes: 'off' } } as never)
 const http = new MoostHttp()
@@ -222,6 +275,14 @@ app.adapter(http)
 const wf = new MoostWf()
 app.adapter(wf)
 class Trigger extends WfTriggerProvider {
+  constructor(...all: ConstructorParameters<typeof WfTriggerProvider>) {
+    super(...all)
+    this.outlets.push(createAuthEmailOutlet({
+      buildMagicLinkUrl: (kind: string, token: string) => `https://app.example/${KINDS[kind]}?wfs=${token}`,
+      magicLinkTtlMs: () => 0,
+      emailSender: { send: async (mail: any) => void events.push(['message', KINDS[mail.kind], 'email', mail.recipient, null, mail.expiresAt - now, mail.url]) },
+    } as never))
+  }
   override wfStateSecret() {
     return '0123456789abcdef'.repeat(4)
   }
@@ -258,13 +319,18 @@ const met = (value: string, kind: string) => {
 }
 const SECRETS = ['GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ', 'JBSWY3DPEHPK3PXP']
 const REST = /^(\$scrypt\$.*|[0-9a-f]{64}\.[0-9a-f]{64})$/
+const ID = /^(?!00000000)[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
 function named(value: unknown, key = ''): unknown {
   if (typeof value === 'string') {
     if (value === '') return value
     if (key === 'wfs') return met(value, 'state')
     if (key === 'secret') return met(value, 'secret')
     if (key === 'uri') return value.replace(/secret=([A-Z2-7]+)/, (_, secret) => `secret=${met(secret, 'secret')}`)
+    if (key === 'inviteNonce') return met(value, 'nonce')
+    if (/^https:.*\?wfs=/.test(value)) return value.replace(/wfs=(.+)$/, (_, token) => `wfs=${met(token, 'state')}`)
     if (names.has(value)) return names.get(value)
+    // (an address in capitals is another user's, for this database)
+    if (ID.test(value)) return met(value, 'user')
     return REST.test(value) ? '#' : value
   }
   if (Array.isArray(value)) return value.map(one => named(one))
@@ -281,8 +347,8 @@ const formNames = new Map([...forms].filter(([name]) => name !== 'WithInlineCons
 const payloads = new Map<string, number>()
 const PASSWORDS = ['pass1', 'pass22', 'word 333', 'abc', 'abcdefgh', 'longer99']
 
-/** One user, with one browser. */
-interface TPerson { id: string; name: string; password: string; jar: Map<string, string>; email: string; phone: string }
+/** A user; the second one of a case is not there at first. */
+interface TPerson { id: string; name: string; password: string; email: string; phone: string }
 
 const policyOf = (person: TPerson): TPolicy => {
   const methods = pick([['sms', 'email', 'totp'], ['totp'], ['email'], ['sms', 'totp'], ['email', 'totp'], ['email', 'sms']]) as TPolicy['methods']
@@ -298,6 +364,9 @@ const policyOf = (person: TPerson): TPolicy => {
     limit: chance(0.2) ? { most: pick([1, 2]), refuses: chance(0.3) } : null, tellsNew: chance(0.4), goesTo: chance(0.15) ? '/home' : null,
     disclosure: chance(0.2) ? 'We send you codes' : null, asksFirst: chance(0.6), endsOthers: chance(0.6),
     recoveryUrl: chance(0.7) ? '/recover' : null, signupUrl: chance(0.5) ? '/signup' : null,
+    link: chance(0.5), recovery: pick(['CODE', 'CODE', 'LINK', 'CHOICE']), byFactor: chance(0.25), unlocks: chance(0.4), signsInRecovered: chance(0.5), signUps: chance(0.9),
+    newUser: chance(0.3) ? { phone: person.phone.replace('+31', '+32') } : {}, roles: pick([[], ['editor'], ['admin', 'editor']]), again: chance(0.7), returnsLink: chance(0.25),
+    choosesName: chance(0.35), signsInInvited: chance(0.7),
   }
 }
 
@@ -326,7 +395,7 @@ const real = (value: unknown): unknown => {
 }
 const totp = (secret: string) => (chance(0.8) ? `@totp${met(secret, 'secret').slice(1)}:${pick([0, 0, 0, 30_000, -30_000, 90_000])}` : pick(['000000', '1234']))
 
-async function input(form: string, context: any, person: TPerson): Promise<Record<string, unknown>> {
+async function input(form: string, context: any, person: TPerson, other: TPerson, recovers: boolean): Promise<Record<string, unknown>> {
   const told = context.public ?? {}
   const act = (action: string, formData?: unknown) => ({ action, ...(formData !== undefined && { formData }) })
   const send = (formData: Record<string, unknown>) => {
@@ -341,9 +410,31 @@ async function input(form: string, context: any, person: TPerson): Promise<Recor
   const address = (method: string) => (method === 'email' ? pick([person.email, ` new.${person.email} `, 'not one', `${person.name}@other.example`]) : pick(['+31 6 1234 5678', '+49 (30) 123-456', '123', 'x']))
   const leave = ['cancel', 'skip', 'useDifferentMethod']
   switch (form) {
+    case 'MagicLinkRequestForm':
+      return send({ identifier: pick([person.name, person.email, ` ${person.email.toUpperCase()} `, other.email, 'nobody']) })
+    case 'MagicLinkConfirmForm':
+      return { formData: {} }
+    case 'EmailIdentifierForm':
+      if (chance(0.04)) return act('backToLogin')
+      return send({ email: chance(0.8) ? pick([person.email, person.email.toUpperCase()]) : pick(['nobody@example.com', person.name, other.email]) })
+    case 'RecoveryModeSelectForm':
+      return send({ mode: pick(['magicLink', 'magicLink', 'otp', 'otp', 'other']) })
+    case 'SignupForm':
+      if (chance(0.04)) return act('backToLogin')
+      return send({ email: chance(0.8) ? other.email : pick([person.email, 'not one', other.email.toUpperCase()]) })
+    case 'InviteForm': {
+      const formData = {
+        email: chance(0.85) ? other.email : pick([person.email, 'not one', other.email.toUpperCase()]),
+        roles: chance(0.9) && policy.roles.length > 0 ? pick([[], policy.roles, [policy.roles[0]]]) : pick([[], [], ['other']]),
+      }
+      return chance(0.2) ? act('resend', formData) : send(formData)
+    }
+    case 'InviteChooseUsernameForm':
+      return send({ username: chance(0.7) ? `chosen.${person.name}` : pick([person.name, 'a b', 'x@y.example', other.email, '  ', `\uFF21na.${person.name} `]) })
     case 'LoginCredentialsForm': {
+      if (told.altActions?.magicLink && chance(0.25)) return act('magicLink')
       const username = chance(0.04) ? pick(['nobody', 'Nobody ', 'someone']) : pick([person.name, person.name, person.email, ` ${person.name.toUpperCase()} `])
-      if (told.altActions?.forgotPassword && chance(0.03)) return act('forgotPassword', { username: `${username} & co` })
+      if (told.altActions?.forgotPassword && chance(0.03)) return act('forgotPassword', { username: `${username} & co`, ...(chance(0.7) && { password: '' }) })
       if (told.altActions?.signup && chance(0.03)) return act('signup')
       return send({ username, password: chance(0.88) ? person.password : pick(PASSWORDS) })
     }
@@ -356,8 +447,9 @@ async function input(form: string, context: any, person: TPerson): Promise<Recor
     case 'AskPhoneForm':
       return send({ phone: address('sms'), ...consents })
     case 'PincodeForm':
+      // (where there is no other method the code is good no more there, and none may be sent yet)
       if (chance(0.12)) return act('resend')
-      if (chance(0.08)) return act(pick(['useDifferentMethod', 'useDifferentTransport']))
+      if (chance(0.08)) return act(pick([...(recovers ? [] : ['useDifferentMethod']), 'useDifferentTransport']))
       return send({ code: code(), rememberDevice: chance(0.6) })
     case 'MfaCodeForm':
       if (chance(0.08)) return act('useDifferentMethod')
@@ -397,6 +489,30 @@ async function input(form: string, context: any, person: TPerson): Promise<Recor
   }
 }
 
+/** The second user of a case has an id of its own once there. */
+async function meet(other: TPerson) {
+  const row = ((other.id && (await userTable.findOne({ filter: { id: other.id } } as never))) || (await userTable.findOne({ filter: { username: { $in: [other.name, other.name.toUpperCase()] } } } as never))) as any
+  other.id = row?.id ?? ''
+  if (row) met(row.id, 'user')
+}
+
+async function signedInAs(jar: Map<string, string>): Promise<string | undefined> {
+  return ((await auth.validate(jar.get('aooth_session') ?? 'none')) as any)?.userId
+}
+
+/** Whether a link still goes to an address of the user: if not, it is of no use in Java. Nor does it live as long as time here. */
+async function good(link: { kind: string; to: string; at: number }, person: TPerson, other: TPerson) {
+  if (link.kind === 'INVITATION') return true
+  if (now - link.at > 800_000) return false
+  for (const { id } of [person, other]) {
+    const row = id && ((await userTable.findOne({ filter: { id } } as never)) as any)
+    if (!row) continue
+    const inbox = row.account.verifiedEmail ?? row.mfa.methods.find((one: any) => one.name === 'email' && one.confirmed)?.value
+    if (link.kind === 'LOGIN_LINK' || policy.byFactor ? inbox === link.to : [row.username, row.email].includes(link.to)) return true
+  }
+  return false
+}
+
 const ATTRIBUTES = ['max-age', 'path', 'samesite', 'secure', 'httponly', 'domain']
 /** A cookie, its value by name and its attributes in one order. */
 const cookie = (line: string) => {
@@ -423,7 +539,9 @@ for (let i = 0; i < Number(args.count); i++) {
   for (const secret of SECRETS) met(secret, 'secret')
   now += 200_000_000
   const id = `00000000-0000-4000-8000-${String(i + 1).padStart(12, '0')}`
-  const person: TPerson = { id, name: `user${i}`, password: 'pass1', jar: new Map(), email: `user${i}@example.com`, phone: '+31612345678' }
+  const person: TPerson = { id, name: `user${i}`, password: 'pass1', email: `user${i}@example.com`, phone: '+31612345678' }
+  const other: TPerson = { id: '', name: `new${i}@example.com`, password: 'pass1', email: `new${i}@example.com`, phone: '+31687654321' }
+  const jars = [new Map<string, string>(), new Map<string, string>()]
   policy = policyOf(person)
   const factors: any[] = []
   if (chance(0.35)) factors.push({ name: 'totp', confirmed: chance(0.9), value: pick(SECRETS) })
@@ -442,79 +560,131 @@ for (let i = 0; i < Number(args.count); i++) {
   cases.push({ set: at, policy, user: await userTable.findOne({ filter: { id } } as never) })
   const language = chance(0.25) ? 'de' : null
   let agent = pick(AGENTS)
-  let state: { token: string; form: string; context: any; where: string } | undefined
-  let used: { token: string; where: string } | undefined
+  let state: { token: string; form: string | null; context: any; where: string; browser: number; who: TPerson; owner?: string } | undefined
+  let used: { token: string; where: string; browser: number } | undefined
+  const links: { token: string; kind: string; to: string; at: number }[] = []
+  // (what most of the workflows are)
+  const focus = pick(['login', 'login', 'login', 'recovery', 'recovery', 'signup', 'invite', 'invite', 'invite'])
+  if (focus === 'invite') {
+    await users.activateAccount(id)
+    jars[0]!.set('aooth_session', ((await auth.issue(id, {} as never)) as any).accessToken)
+    steps.push([now, i, 'activate', 0], [now, i, 'signIn', 0])
+  }
   let flows = 0
   let failed = 0
+  let flow = ''
   let seen = ''
   for (let k = 0; k < 45 && flows < 6; k++) {
     now += Math.floor(next() * 8000)
     if (chance(0.08)) now += 61_000
     if (chance(0.01)) now += 301_000
+    // (there, a workflow of a user goes on for whoever is signed in by now)
+    if (state?.owner && (await signedInAs(jars[state.browser]!)) !== state.owner) state = undefined
     // (there, a user who changes their factors has those they had at first; in Java those of now)
     if (chance(0.03) && state?.where !== 'add-mfa') {
-      const op = pick(['lock', 'unlock', 'deactivate', 'activate', 'setPassword', 'removeFactor', 'addFactor', 'endSessions'])
+      const who = other.id && chance(0.5) ? 1 : 0
+      const target = who === 1 ? other : person
+      const op = pick(['lock', 'unlock', 'deactivate', 'activate', 'setPassword', 'removeFactor', 'addFactor', 'endSessions', 'revokeInvitation'])
       // (there, who was refused at the limit stays so, even when the other sessions have ended)
       if (op === 'endSessions' && policy.limit?.refuses) continue
       const given: unknown[] = op === 'setPassword' ? ['pass77'] : op === 'removeFactor' ? [pick(['totp', 'email', 'sms'])] : op === 'addFactor' ? ['totp', SECRETS[1]] : []
-      if (op === 'lock') await users.lockAccount(id, 'because', 0)
-      if (op === 'unlock') await users.unlockAccount(id)
-      if (op === 'deactivate') await users.deactivateAccount(id)
-      if (op === 'activate') await users.activateAccount(id)
-      if (op === 'removeFactor') await users.removeMfaMethod(id, given[0] as string)
-      if (op === 'addFactor') await users.addMfaMethod(id, { name: 'totp', confirmed: true, value: SECRETS[1]! })
-      if (op === 'endSessions') await auth.revokeAllForUser(id)
+      if (op === 'lock') await users.lockAccount(target.id, 'because', 0)
+      if (op === 'unlock') await users.unlockAccount(target.id)
+      if (op === 'deactivate') await users.deactivateAccount(target.id)
+      if (op === 'activate') await users.activateAccount(target.id)
+      if (op === 'removeFactor') await users.removeMfaMethod(target.id, given[0] as string)
+      if (op === 'addFactor') await users.addMfaMethod(target.id, { name: 'totp', confirmed: true, value: SECRETS[1]! })
+      if (op === 'endSessions') await auth.revokeAllForUser(target.id)
+      if (op === 'revokeInvitation') await users.revokeInvitation(target.id)
       if (op === 'setPassword') {
-        await users.setPassword(id, 'pass77').then(() => (person.password = 'pass77'), () => undefined)
+        await users.setPassword(target.id, 'pass77').then(() => (target.password = 'pass77'), () => undefined)
       }
-      steps.push([now, i, op, ...given])
+      steps.push([now, i, op, who, ...given])
+      await meet(other)
+    }
+    // (without a session anyone can invite there, where nothing else forbids it)
+    if (focus === 'invite' && !(await signedInAs(jars[0]!))) {
+      // (a session whose access token is over does not count there)
+      if (policy.limit) break
+      jars[0]!.set('aooth_session', ((await auth.issue(id, {} as never)) as any).accessToken)
+      steps.push([now, i, 'signIn', 0])
     }
     let where = 'trigger'
+    let browser = state?.browser ?? (chance(0.9) ? 0 : 1)
+    let who = state?.who ?? person
     const body: Record<string, unknown> = {}
-    if (state && chance(0.97)) {
+    const link = !state && links.length > 0 && chance(0.7) ? (chance(0.8) ? links.at(-1)! : pick(links)) : undefined
+    if (link && (await good(link, person, other))) {
+      who = link.kind === 'INVITATION' ? other : link.to === person.email || link.to.includes(person.name) ? person : other
+      browser = chance(link.kind === 'INVITATION' ? 0.1 : 0.8) ? 0 : 1
+      body.wfs = met(link.token, 'state')
+      if (chance(0.03)) body.input = { formData: {} }
+    } else if (state && chance(0.97)) {
       where = state.where
       body.wfs = names.get(state.token)
-      if (chance(0.98)) body.input = await input(state.form, state.context, person)
+      if (state.form && chance(0.98)) {
+        if (state.form === 'LoginCredentialsForm') who = other.id && chance(0.4) ? other : person
+        body.input = await input(state.form, state.context, who, who === person ? other : person, /recovery|signup/.test(flow))
+      }
     } else if (used && chance(0.3)) {
-      where = used.where
+      ;({ where, browser } = used)
       body.wfs = names.get(used.token)
       body.input = { formData: {} }
     } else {
-      const signedIn = person.jar.has('aooth_session')
-      where = signedIn ? pick(['trigger', 'change-password', 'add-mfa', 'add-mfa']) : chance(0.02) ? 'add-mfa' : 'trigger'
-      body.wfid = { trigger: 'auth/login/flow', 'change-password': 'auth/change-password/flow', 'add-mfa': 'auth/add-mfa/flow' }[where]
+      const signedIn = jars[browser]!.has('aooth_session')
+      const wanted = signedIn
+        ? focus === 'invite' && browser === 0 && chance(0.75) ? 'invite' : pick(['login', 'change-password', 'add-mfa', 'add-mfa'])
+        : chance(0.02) ? 'add-mfa' : chance(0.6) && focus !== 'invite' ? focus : 'login'
+      where = wanted === 'change-password' || wanted === 'add-mfa' ? wanted : 'trigger'
+      if (wanted === 'recovery' && chance(0.2)) where += `?username=${pick(['', encodeURIComponent(`${person.name} & co`)])}`
+      body.wfid = flow = wanted === 'invite' ? 'auth/invite/start' : `auth/${wanted}/flow`
       if (chance(0.05)) agent = pick(AGENTS)
-      if (chance(0.05)) {
-        person.jar.clear()
-        steps.push([now, i, 'forget'])
+      if (chance(0.05) && focus !== 'invite') {
+        jars[browser]!.clear()
+        steps.push([now, i, 'forget', browser])
       }
       flows++
+      who = person
     }
     events = []
+    const jar = jars[browser]!
     const response = (await http.request(`/auth/${where}`, {
       method: 'POST',
       body: JSON.stringify(real(body)),
       headers: {
         'content-type': 'application/json', ...(language && { 'accept-language': language }), ...(agent && { 'user-agent': agent }),
-        ...(person.jar.size > 0 && { cookie: [...person.jar].map(([name, value]) => `${name}=${encodeURIComponent(value)}`).join('; ') }),
+        ...(jar.size > 0 && { cookie: [...jar].map(([name, value]) => `${name}=${encodeURIComponent(value)}`).join('; ') }),
       },
     }))!
+    // (for a user who was removed in the middle; in Java that is a 404)
+    if (response.status === 500) break
     const answer = JSON.parse((await response.text()) || 'null')
-    for (const one of events as any[]) if (one[0] === 'message' && one[4]) one[4] = `@code${codes.push(one[4]) - 1}`
+    await meet(other)
+    for (const one of events as any[]) {
+      if (one[0] !== 'message') continue
+      if (one[4]) one[4] = `@code${codes.push(one[4]) - 1}`
+      if (one[6]) links.push({ token: one[6].split('wfs=')[1], kind: one[1], to: one[3], at: now })
+    }
+    if (answer?.data?.inviteLink) links.push({ token: answer.data.inviteLink.split('wfs=')[1], kind: 'INVITATION', to: other.email, at: now })
+    const told = named(events)
     const set2 = response.headers.getSetCookie().map(cookie)
     const cookies = set2.map(([name, value, rest]) => [name, met(value, name), rest])
-    for (const [name, value] of set2) person.jar.set(name, value)
-    const password = body.input as any
+    for (const [name, value] of set2) jar.set(name, value)
+    const sent = body.input as any
     // (who is locked out gives up in the end)
     failed = state?.form === 'LoginCredentialsForm' ? failed + 1 : 0
     if (failed > 5) break
-    if (state) used = { token: state.token, where: state.where }
+    if (state) used = { token: state.token, where: state.where, browser: state.browser }
     const before = state
     state = undefined
     if (answer?.inputRequired) {
       const { payload, context } = answer.inputRequired
-      const form = formNames.get(Object.keys(payload.type.props).join())!
-      state = { token: answer.wfs, form, context, where }
+      const known = formNames.get(Object.keys(payload.type.props).join())!
+      // (these have the same field)
+      const form = known === 'SignupForm' || known === 'EmailIdentifierForm' ? (flow.includes('signup') ? 'SignupForm' : 'EmailIdentifierForm') : known
+      state = { token: answer.wfs, form, context, where: where.split('?')[0]!, browser, who, ...(where !== 'trigger' && !where.includes('?') && { owner: await signedInAs(jar) }) }
+      // (there, who is invited is told what roles the other user could have given them)
+      if (form !== 'InviteForm') delete context.public?.admin
       // (messages of the server; its forms have no use for them, but for those they name)
       const named = JSON.stringify(payload.type)
       for (const code of Object.keys(payload.$i18n ?? {})) {
@@ -526,15 +696,24 @@ for (let i = 0; i < Number(args.count); i++) {
       answer.inputRequired.payload = payloads.get(type)
     }
     // (a form that is asked for again has not changed the password)
-    const passwords = before && password?.formData?.newPassword && ['SetPasswordForm', 'ChangePasswordForm'].includes(before.form)
-    if (passwords && response.status < 400 && state?.form !== before!.form) {
-      const stored = (await users.getUser(id)) as any
-      if (stored.password.lastChanged === now) person.password = password.formData.newPassword
+    if (before && sent?.formData?.newPassword && ['SetPasswordForm', 'ChangePasswordForm'].includes(before.form!) && response.status < 400 && (state as any)?.form !== before.form) {
+      for (const one of [person, other]) {
+        const stored = one.id && ((await userTable.findOne({ filter: { id: one.id } } as never)) as any)
+        if (stored && stored.password.lastChanged === now) one.password = sent.formData.newPassword
+      }
     }
-    const row = named(await userTable.findOne({ filter: { id } } as never))
-    const sessions = (await auth.listSessions(id)).length
-    steps.push([now, i, 'request', where, language, agent, body, response.status, named(answer), cookies, named(events), sessions, ...(JSON.stringify(row) === seen ? [] : [row])])
-    seen = JSON.stringify(row)
+    const answered = named(answer)
+    const rows = []
+    for (const one of [person, other]) {
+      const row = one.id ? (named(await userTable.findOne({ filter: { id: one.id } } as never)) as any) : null
+      // (a new user takes two writes there)
+      if (row) delete row.version
+      rows.push(row)
+    }
+    const sessions = [(await auth.listSessions(id)).length, other.id ? (await auth.listSessions(other.id)).length : 0]
+    const now2 = JSON.stringify(rows)
+    steps.push([now, i, 'request', where, language, agent, body, response.status, answered, cookies, told, sessions, browser, ...(now2 === seen ? [] : [rows])])
+    seen = now2
   }
 }
 json('cases.json', { settings, codes: CODES, secret: SECRET, secrets: SECRETS, dictionary: DICTIONARY, cases })

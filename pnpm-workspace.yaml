@@ -1,6 +1,7 @@
 packages:
   - packages/*
   - pilot
+  - accounts-pilot
   - docs
 onlyBuiltDependencies:
   - better-sqlite3

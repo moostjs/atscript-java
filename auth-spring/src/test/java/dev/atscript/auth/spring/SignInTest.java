@@ -38,6 +38,9 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -69,7 +72,10 @@ import org.springframework.web.context.WebApplicationContext;
       "atscript.auth.devices.same-address=true",
       "atscript.auth.codes.sent-to-user=3",
       "atscript.auth.codes.resend-after=1ms",
-      "atscript.auth.cookie.domain=example.com"
+      "atscript.auth.cookie.domain=example.com",
+      "atscript.auth.links.login=https://app.example/login",
+      "atscript.auth.links.recovery=https://app.example/recover?from=mail#form",
+      "atscript.auth.links.invitation=https://app.example/invitation"
     })
 @DirtiesContext
 class SignInTest {
@@ -161,11 +167,49 @@ class SignInTest {
     String stepUp;
     boolean welcomes;
     RuntimeException refuses;
+    RecoveryWay recovery = RecoveryWay.CODE;
+    boolean inBackground;
+    boolean invites;
+    RuntimeException sendsNothing;
+    final BlockingQueue<Thread> senders = new LinkedBlockingQueue<>();
     final List<SignInMessage> sent = new ArrayList<>();
 
     @Override
     protected void deliver(SignInMessage message) {
+      senders.add(Thread.currentThread());
+      if (sendsNothing != null) {
+        throw sendsNothing;
+      }
       sent.add(message);
+    }
+
+    @Override
+    protected void later(Runnable sending) {
+      if (inBackground) {
+        super.later(sending);
+      } else {
+        sending.run();
+      }
+    }
+
+    @Override
+    protected Alternatives alternatives(SignInState state) {
+      return new Alternatives(null, null, true);
+    }
+
+    @Override
+    protected RecoveryWay recovery(SignInState state) {
+      return recovery;
+    }
+
+    @Override
+    protected boolean mayInvite(SignInState state, Session by) {
+      return invites;
+    }
+
+    @Override
+    protected List<String> rolesToGive(SignInState state, Session by) {
+      return List.of("editor");
     }
 
     @Override
@@ -235,7 +279,13 @@ class SignInTest {
     app.stepUp = null;
     app.welcomes = false;
     app.refuses = null;
+    app.recovery = RecoveryWay.CODE;
+    app.inBackground = false;
+    app.invites = false;
+    app.sendsNothing = null;
+    app.senders.clear();
     app.sent.clear();
+    users.findByHandle("bea@example.com").map(User::id).ifPresent(users::remove);
     users.findByHandle("ann").map(User::id).ifPresent(users::remove);
     ann = users.create("ann", "right", Map.of("email", "ann@example.com")).id();
     users.activate(ann);
@@ -438,6 +488,164 @@ class SignInTest {
             ask("trigger", Map.of("wfs", asked.get("wfs"), "input", Map.of("formData", form)), 429))
         .containsEntry("code", "AOOTH_CODE_LIMIT_REACHED");
     assertThat(app.sent).hasSize(3);
+  }
+
+  // ── Links, and new users ──────────────────────────────────────────────────
+
+  private static final Map<String, Object> SENT = Map.of("sent", true, "outlet", "email");
+  private static final Map<String, Object> PASSWORDS =
+      Map.of("newPassword", "longer99", "confirmPassword", "longer99", "consents", List.of());
+
+  private Map<String, Object> askForLink(String name) throws Exception {
+    Map<String, Object> asked = begin("trigger", "auth/login/flow");
+    asked = ask("trigger", Map.of("wfs", asked.get("wfs"), "input", Map.of("action", "magicLink")), 201);
+    assertThat(form(asked)).isEqualTo("MagicLinkRequestForm");
+    return send("trigger", asked, Map.of("identifier", name));
+  }
+
+  /** The state of a link that was sent, as its page has it. */
+  private Map<String, Object> link() {
+    String link = app.sent.get(app.sent.size() - 1).link();
+    return Map.of("wfs", link.substring(link.indexOf("wfs=") + 4).split("#")[0]);
+  }
+
+  private Map<String, Object> open(Map<String, Object> link) throws Exception {
+    return ask("trigger", link, 201);
+  }
+
+  private static String message(Map<String, Object> answer) {
+    return (String) map(answer.get("message")).get("text");
+  }
+
+  @Test
+  void aLinkSignsInWithTheButtonAndOnce() throws Exception {
+    users.setVerifiedEmail(ann, "ann@example.com");
+    assertThat(askForLink("ann")).isEqualTo(SENT);
+    assertThat(app.sent.get(0).kind()).isEqualTo(SignInMessage.Kind.LOGIN_LINK);
+    assertThat(app.sent.get(0).toString()).doesNotContain("wfs");
+    // (a mail program that looks at the page does not use it up)
+    assertThat(form(open(link()))).isEqualTo("MagicLinkConfirmForm");
+    assertThat(form(open(link()))).isEqualTo("MagicLinkConfirmForm");
+    assertThat(map(send("trigger", link(), Map.of()).get("data"))).containsEntry("userId", ann);
+    ask("trigger", link(), 410);
+  }
+
+  @Test
+  void aLinkIsForTheAddressTheUserHas() throws Exception {
+    users.setVerifiedEmail(ann, "ann@example.com");
+    askForLink("ann");
+    users.setVerifiedEmail(ann, "ann@new.example");
+    open(link());
+    assertThat(message(send("trigger", link(), Map.of())))
+        .isEqualTo("This link is invalid or has expired. Please request a new one.");
+    assertThat(sessions.of(ann)).isEmpty();
+  }
+
+  @Test
+  void nobodyLearnsWhoHasAnAccount() throws Exception {
+    assertThat(askForLink("nobody")).isEqualTo(SENT);
+    assertThat(askForLink("ann")).as("without an address that is known").isEqualTo(SENT);
+    assertThat(app.senders).isEmpty();
+    users.setVerifiedEmail(ann, "ann@example.com");
+    app.inBackground = true;
+    app.sendsNothing = new IllegalStateException("no server for mail");
+    Thread.sleep(5);
+    assertThat(askForLink("ann")).as("with an error").isEqualTo(SENT);
+    assertThat(app.senders.poll(10, TimeUnit.SECONDS)).isNotNull().isNotSameAs(Thread.currentThread());
+  }
+
+  @Test
+  void aForgottenPasswordIsResetByLink() throws Exception {
+    app.recovery = RecoveryWay.LINK;
+    login();
+    jar.clear();
+    assertThat(send("trigger", begin("trigger", "auth/recovery/flow"), Map.of("email", "ann@example.com")))
+        .isEqualTo(SENT);
+    assertThat(app.sent.get(0).recipient()).isEqualTo("ann@example.com");
+    assertThat(app.sent.get(0).link()).startsWith("https://app.example/recover?from=mail&wfs=").endsWith("#form");
+    open(link());
+    Map<String, Object> asked = send("trigger", link(), Map.of());
+    assertThat(form(asked)).isEqualTo("SetPasswordForm");
+    ask("trigger", link(), 410);
+    assertThat(sessions.of(ann)).hasSize(1);
+    assertThat(message(send("trigger", asked, PASSWORDS))).startsWith("Password updated");
+    assertThat(sessions.of(ann)).isEmpty();
+    assertThat(users.login("ann", "longer99").user().verifiedEmail()).isEqualTo("ann@example.com");
+  }
+
+  /** (in @aooth/auth-moost the code is good no more then) */
+  @Test
+  void aCodeStaysGoodWhereThereIsNoOtherMethod() throws Exception {
+    Map<String, Object> asked =
+        send("trigger", begin("trigger", "auth/recovery/flow"), Map.of("email", "ann@example.com"));
+    asked =
+        ask("trigger", Map.of("wfs", asked.get("wfs"), "input", Map.of("action", "useDifferentMethod")), 201);
+    assertThat(form(send("trigger", asked, Map.of("code", app.sent.get(0).code(), "rememberDevice", false))))
+        .isEqualTo("SetPasswordForm");
+    assertThat(app.sent).hasSize(1);
+  }
+
+  @Test
+  void onlyThoseWhoMayInviteOthers() throws Exception {
+    app.invites = true;
+    Map<String, Object> start = Map.of("wfid", "auth/invite/start");
+    assertThat(ask("trigger", start, 403)).containsEntry("code", "AOOTH_SESSION_REQUIRED");
+    jar.put("aooth_session", sessions.start(ann, new Sessions.Grant().kind("pat")).access());
+    ask("trigger", start, 403);
+    jar.put("aooth_session", sessions.start(ann).access());
+    Map<String, Object> asked = begin("trigger", "auth/invite/start");
+    Map<String, Object> form = Map.of("email", "bea@example.com", "roles", List.of("editor"));
+    app.invites = false;
+    ask("trigger", start, 403);
+    ask("trigger", Map.of("wfs", asked.get("wfs"), "input", Map.of("formData", form)), 403);
+    assertThat(users.findByHandle("bea@example.com")).isEmpty();
+  }
+
+  @Test
+  void someoneInvitedSignsIn() throws Exception {
+    app.invites = true;
+    jar.put("aooth_session", sessions.start(ann).access());
+    Map<String, Object> form = Map.of("email", "bea@example.com", "roles", List.of("editor"));
+    assertThat(send("trigger", begin("trigger", "auth/invite/start"), form))
+        .isEqualTo(Map.of("sent", true, "outlet", "invite"));
+    User<AppUser> bea = users.findByHandle("bea@example.com").orElseThrow();
+    assertThat(bea.invitedBy()).isEqualTo(ann);
+    assertThat(bea.row().toMap()).containsEntry("roles", List.of("editor"));
+    assertThatThrownBy(() -> users.checkCanSignIn(bea.id())).hasMessage("Account is not active");
+    jar.clear();
+    Map<String, Object> link = link();
+    Map<String, Object> asked = open(link);
+    assertThat(told(asked)).doesNotContainKey("admin");
+    assertThat(afterwards(bea.id(), 404)).containsEntry("code", "INVITE_NOT_FOUND");
+    assertThat(map(send("trigger", asked, PASSWORDS).get("data"))).containsEntry("userId", bea.id());
+    assertThat(users.login("bea@example.com", "longer99").user().verifiedEmail())
+        .isEqualTo("bea@example.com");
+    ask("trigger", link, 410);
+    Map<String, Object> told = afterwards(bea.id(), 200);
+    assertThat(message(told)).isEqualTo("This invite was already accepted.");
+    assertThat(map(map(map(told.get("next")).get("primary")).get("action"))).containsEntry("target", "/login");
+    afterwards("nobody", 404);
+    afterwards(null, 400);
+  }
+
+  private Map<String, Object> afterwards(String uid, int status) throws Exception {
+    MockHttpServletRequestBuilder request = MockMvcRequestBuilders.get("/api/auth/invite/post-redemption");
+    MockHttpServletResponse response =
+        web.perform(uid == null ? request : request.param("uid", uid)).andReturn().getResponse();
+    assertThat(response.getStatus()).isEqualTo(status);
+    return map(AtJson.parse(response.getContentAsString(StandardCharsets.UTF_8)));
+  }
+
+  /** (when the app does not say otherwise) */
+  @Test
+  void nobodySignsUp() throws Exception {
+    assertThat(message(begin("trigger", "auth/signup/flow"))).isNotEmpty();
+  }
+
+  @Test
+  void aPageMayHaveParametersAndAnAnchor() {
+    assertThat(SignInFlows.with("/r", "username", "a b&c")).isEqualTo("/r?username=a%20b%26c");
+    assertThat(SignInFlows.with("/r?a=1#top", "username", "bob")).isEqualTo("/r?a=1&username=bob#top");
   }
 
   // ── An app that is not complete ───────────────────────────────────────────

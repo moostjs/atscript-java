@@ -17,6 +17,7 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * @param passwordMinAge how long a password has to stay before the user may change it, or null
  * @param codes the codes sent by email and text message
  * @param devices the browsers users sign in from
+ * @param links the links sent by email
  */
 @ConfigurationProperties("atscript.auth")
 public record AuthProperties(
@@ -28,7 +29,8 @@ public record AuthProperties(
     @DefaultValue("alike") Lockouts lockouts,
     Duration passwordMinAge,
     @DefaultValue Codes codes,
-    @DefaultValue Devices devices) {
+    @DefaultValue Devices devices,
+    @DefaultValue Links links) {
   /** What someone who tries passwords is told of a locked account. */
   public enum Lockouts {
     /** That it is locked, and the same of accounts that do not exist: so nobody learns which do. */
@@ -88,6 +90,25 @@ public record AuthProperties(
       @DefaultValue("aooth_trusted_device_seen") String seenName,
       @DefaultValue("180d") Duration seenFor,
       @DefaultValue("5") int seenMost) {}
+
+  /**
+   * The links. Each goes to a page of the app with the form of the workflow, that gets {@code ?wfs=}, and is
+   * written in full, as {@code https://shop.example/invitation}.
+   *
+   * @param login the page for a link to sign in with
+   * @param recovery the page for a password that was forgotten
+   * @param invitation the page for someone who is invited
+   * @param time how long links are good, but invitations
+   * @param invitationTime how long an invitation is good
+   * @param sameBrowser whether a link to sign in works only in the browser that has asked for it
+   */
+  public record Links(
+      String login,
+      String recovery,
+      String invitation,
+      @DefaultValue("15m") Duration time,
+      @DefaultValue("7d") Duration invitationTime,
+      @DefaultValue("false") boolean sameBrowser) {}
 
   /**
    * The cookies.

@@ -22,7 +22,14 @@ public enum SignInForm {
   FACTORS("ManageMfaForm"),
   REMOVE_FACTOR("RemoveMfaConfirmForm"),
   PASSWORD_AGAIN("PasswordReauthForm"),
-  SEND_CODE("StepUpConfirmForm");
+  SEND_CODE("StepUpConfirmForm"),
+  RECOVERY("EmailIdentifierForm"),
+  RECOVERY_WAY("RecoveryModeSelectForm"),
+  LINK("MagicLinkRequestForm"),
+  LINK_OPENED("MagicLinkConfirmForm"),
+  SIGN_UP("SignupForm"),
+  INVITATION("InviteForm"),
+  USERNAME("InviteChooseUsernameForm");
 
   private static final class Bundled {
     static final AtGraph GRAPH = AtGraph.load(SignInForm.class, "forms.json");

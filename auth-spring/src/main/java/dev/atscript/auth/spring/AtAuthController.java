@@ -50,12 +50,15 @@ import org.springframework.web.bind.annotation.RequestParam;
  * <tr><td>{@code GET sessions}</td><td>where the user is signed in</td></tr>
  * <tr><td>{@code DELETE sessions/{id}}</td><td>ends one of these sessions</td></tr>
  * <tr><td>{@code DELETE sessions?others=true}</td><td>ends all but the current one</td></tr>
- * <tr><td>{@code POST trigger}</td><td>signs in, with the workflow {@code auth/login/flow}</td></tr>
+ * <tr><td>{@code POST trigger}</td><td>the workflows of who is not signed in: {@code auth/login/flow},
+ *     {@code auth/recovery/flow}, {@code auth/signup/flow} and {@code auth/invite/start}</td></tr>
  * <tr><td>{@code POST change-password}</td><td>{@code auth/change-password/flow}</td></tr>
  * <tr><td>{@code POST add-mfa}</td><td>{@code auth/add-mfa/flow}: second factors</td></tr>
+ * <tr><td>{@code GET invite/post-redemption?uid=}</td><td>what to tell someone whose invitation was
+ *     used</td></tr>
  * </table>
  *
- * <p>The last three need a bean that extends {@link AtSignIn}.
+ * <p>The last four need a bean that extends {@link AtSignIn}.
  */
 public abstract class AtAuthController implements SmartInitializingSingleton {
   private Sessions sessions;
@@ -87,7 +90,8 @@ public abstract class AtAuthController implements SmartInitializingSingleton {
   public final void afterSingletonsInstantiated() {
     if (signIn.getIfAvailable() != null) {
       workflows.once();
-      login = endpoint(AtSignIn.LOGIN);
+      login =
+          endpoint(AtSignIn.LOGIN, AtSignIn.RECOVERY, AtSignIn.SIGN_UP, AtSignIn.INVITATION);
       passwords = endpoint(AtSignIn.CHANGE_PASSWORD);
       factors = endpoint(AtSignIn.FACTORS);
     }
@@ -97,7 +101,9 @@ public abstract class AtAuthController implements SmartInitializingSingleton {
     return workflows.endpoint(
         // (what forms are told is made anew each time, in the language of the request)
         trigger ->
-            trigger.beforeKeep((state, pause) -> ((Map<?, ?>) state.context()).remove("public")),
+            trigger
+                .outlet(signIn.getObject().accounts().links())
+                .beforeKeep((state, pause) -> ((Map<?, ?>) state.context()).remove("public")),
         flows);
   }
 
@@ -125,6 +131,16 @@ public abstract class AtAuthController implements SmartInitializingSingleton {
   @PostMapping(path = "add-mfa", consumes = MediaType.APPLICATION_JSON_VALUE)
   ResponseEntity<byte[]> addMfa(HttpServletRequest request, @RequestBody byte[] body) {
     return run(factors, request, body);
+  }
+
+  @AuthPaths.Open
+  @GetMapping("invite/post-redemption")
+  ResponseEntity<byte[]> invited(@RequestParam(name = "uid", required = false) String uid) {
+    AtSignIn<?> known = signIn.getIfAvailable();
+    if (known == null) {
+      throw RequestException.notFound();
+    }
+    return json(known.accounts().afterwards(uid));
   }
 
   static Session current() {

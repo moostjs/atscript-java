@@ -169,9 +169,9 @@ final class SignInCodes {
   }
 
   /** Notes for the form that a code was sent, or that it has to wait. */
-  void sent(SignInState state, String masked) {
-    state.notSent = masked == null;
-    state.sentTo = masked;
+  void sent(SignInState state, boolean may, String masked) {
+    state.notSent = !may;
+    state.sentTo = may ? masked : null;
     state.codeLength = set.length();
     state.resendAt = clock.millis() + set.resendAfter().toMillis();
   }
