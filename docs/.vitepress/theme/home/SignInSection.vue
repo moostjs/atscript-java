@@ -90,4 +90,10 @@ import FactorsCode from './snippets/factors.md'
     min-height: 450px;
   }
 }
+/* Below the code: the tilted forms stay clear of it. */
+@media (min-width: 640px) and (max-width: 1079px) {
+  .fan {
+    margin-block: 24px -44px;
+  }
+}
 </style>

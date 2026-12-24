@@ -185,7 +185,18 @@ input {
     font-size: 13.5px;
   }
   .ui-table :is(th, td) {
-    padding: 0 7px;
+    padding: 0 6px;
+  }
+  .tick {
+    width: 0;
+  }
+  .open {
+    padding: 0 0.7em;
+  }
+}
+@media (max-width: 374px) {
+  .ui-table :is(th, td) {
+    padding: 0 3px;
   }
 }
 </style>

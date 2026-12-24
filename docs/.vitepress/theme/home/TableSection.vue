@@ -3,8 +3,8 @@ import CodePane from './CodePane.vue'
 import SectionHead from './SectionHead.vue'
 import Controller from './snippets/controller.md'
 
-/** The parts of the drawing with a number. */
-const PARTS = ['Saved views', 'Search', 'Filters by type', 'Methods as actions', 'Sorting']
+/** The parts of the drawing with a number, in the order of reading. */
+const PARTS = ['Search', 'Filters by type', 'Saved views', 'Sorting', 'Methods as actions']
 /** As in the demo application. */
 const TEAS = [
   ['Darjeeling First Flush', 'BL-007', 'India', '13.40', 48],
@@ -30,11 +30,11 @@ const TEAS = [
       <div class="show">
         <div class="ui ui-frame" aria-hidden="true">
           <div class="toolbar">
-            <span class="ui-input search" data-no="2"><span class="ui-muted">Search</span></span>
-            <span class="ui-filter" data-no="3">
+            <span class="ui-input search" data-no="1"><span class="ui-muted">Search</span></span>
+            <span class="ui-filter" data-no="2">
               <b>In stock</b><span><i class="ui-tag">&lt;50 <i class="ui-icon close"></i></i></span>
             </span>
-            <span class="ui-btn quiet views" data-no="1">Running low&nbsp;<i class="ui-icon down"></i></span>
+            <span class="ui-btn quiet views" data-no="3">Running low&nbsp;<i class="ui-icon down"></i></span>
             <span class="ui-btn">+ New</span>
           </div>
           <table class="ui-table">
@@ -44,7 +44,7 @@ const TEAS = [
                 <th>Name<i class="ui-icon down"></i></th>
                 <th class="narrow">Code<i class="ui-icon down"></i></th>
                 <th class="narrow">Origin<i class="ui-icon down"></i></th>
-                <th class="num sorted"><span data-no="5">Price ↓</span></th>
+                <th class="num sorted"><span data-no="4">Price ↓</span></th>
                 <th class="num">In stock</th>
               </tr>
             </thead>
@@ -52,7 +52,7 @@ const TEAS = [
               <tr v-for="([name, code, origin, price, stock], i) in TEAS" :key="code" :class="{ on: i === 0 }">
                 <td class="tick">
                   <i class="ui-icon menu"></i>
-                  <div v-if="i === 0" class="ui-menu" data-no="4"><b>Restock</b><span>Open</span></div>
+                  <div v-if="i === 0" class="ui-menu" data-no="5"><b>Restock</b><span>Open</span></div>
                 </td>
                 <td>{{ name }}</td>
                 <td class="narrow">{{ code }}</td>
@@ -165,6 +165,9 @@ li::before {
   }
   li {
     font-size: 13px;
+  }
+  li:last-child {
+    grid-column: 1 / -1;
   }
 }
 </style>

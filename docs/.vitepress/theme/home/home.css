@@ -83,14 +83,14 @@
     gap: 56px;
   }
 }
-/* The heading starts on the left, where the slant is 40px down. */
+/* On the left the slant begins 40px down and ends 40px up. */
 .home .slant {
   isolation: isolate;
-  padding-top: 78px;
+  padding-block: 78px;
 }
 @media (min-width: 640px) {
   .home .slant {
-    padding-top: 92px;
+    padding-block: 92px 88px;
   }
 }
 .home .slant::before {
@@ -168,7 +168,7 @@ html:not(.dark) .home .shiki:not(.night *) [style*="#22863A"] {
 .home .shiki [style*="#6A737D"] {
   color: var(--vp-c-text-2);
 }
-@media (max-width: 1159px) {
+@media (max-width: 1279px) {
   .home pre code {
     white-space: pre-wrap;
     overflow-wrap: anywhere;

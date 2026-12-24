@@ -189,6 +189,9 @@
   text-align: left;
   font-weight: 400;
 }
+.ui-table tr:last-child td {
+  border-bottom: 0;
+}
 .ui-table th {
   background: var(--ui-head);
   color: color-mix(in srgb, var(--ui-fg) 80%, var(--ui-bg));
@@ -246,9 +249,20 @@
   font-size: 0.89em;
   font-style: normal;
 }
+@media (max-width: 479px) {
+  .ui-table {
+    font-size: 12px;
+  }
+  .ui-table :is(th, td) {
+    padding: 0 0.6em;
+  }
+}
 @media (max-width: 359px) {
   .ui-table {
     font-size: 11px;
+  }
+  .ui-table :is(th, td) {
+    padding: 0 0.4em;
   }
 }
 
