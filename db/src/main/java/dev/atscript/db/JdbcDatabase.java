@@ -140,6 +140,11 @@ public final class JdbcDatabase implements Database {
     }
   }
 
+  @Override
+  public boolean inTransaction() {
+    return transactions == null ? open.get() != null : transactions.active();
+  }
+
   private RuntimeException refused(Sql sql, SQLException e) {
     // (null: there was no connection)
     return dialect == null ? new DatabaseException(sql, e) : dialect.refused(sql, e);

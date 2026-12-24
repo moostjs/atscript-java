@@ -17,6 +17,12 @@ importers:
       '@aooth/arbac-moost':
         specifier: 0.2.74
         version: 0.2.74(@atscript/core@0.2.52)(@atscript/db@0.1.242)(@atscript/moost-db@0.1.242(@atscript/core@0.2.52)(@atscript/db@0.1.242)(@atscript/typescript@0.2.52)(@moostjs/event-http@0.7.26(@prostojs/infact@0.6.2)(@prostojs/logger@0.4.4)(@prostojs/router@0.3.8)(@wooksjs/event-core@0.8.16)(moost@0.7.26)(wooks@0.8.16))(@uniqu/core@0.6.1)(@wooksjs/event-core@0.8.16)(@wooksjs/http-body@0.8.16(@wooksjs/event-core@0.8.16)(@wooksjs/event-http@0.8.16(@prostojs/logger@0.4.4)(@prostojs/router@0.3.8)(@wooksjs/event-core@0.8.16)(wooks@0.8.16)))(moost@0.7.26))(@atscript/typescript@0.2.52)(@moostjs/event-http@0.7.26(@prostojs/infact@0.6.2)(@prostojs/logger@0.4.4)(@prostojs/router@0.3.8)(@wooksjs/event-core@0.8.16)(moost@0.7.26)(wooks@0.8.16))(@uniqu/core@0.6.1)(@wooksjs/event-core@0.8.16)(moost@0.7.26)
+      '@aooth/auth':
+        specifier: 0.2.74
+        version: 0.2.74(@atscript/db@0.1.242)
+      '@aooth/user':
+        specifier: 0.2.74
+        version: 0.2.74(@atscript/db@0.1.242)
       '@atscript/core':
         specifier: 0.2.52
         version: 0.2.52
@@ -227,6 +233,14 @@ packages:
   '@aooth/arbac@0.2.74':
     resolution: {integrity: sha512-YVjhhs/ZDcLLX1FPqDYOT/yoz5f6n5Pk13CBfKXvZ6tZfMkSh+wR7J22rOtu94jwckseYZS23Ld0huoK0TPqKg==}
     hasBin: true
+
+  '@aooth/auth@0.2.74':
+    resolution: {integrity: sha512-Hi86JYyrdGGUYmY7QydcFUoyyrfLUUynNUF+NwcdTVlgoqkwlbLzb0srjru5WRmGtdA391elVoX1eC8KEw9b3A==}
+    peerDependencies:
+      '@atscript/db': ^0.1.242
+    peerDependenciesMeta:
+      '@atscript/db':
+        optional: true
 
   '@aooth/user@0.2.74':
     resolution: {integrity: sha512-MdxhEowFj+As2EtzY2Bxf2w1V3WuoZJEMJsjpniIv6h3OYYpZz2OCdBUw5+R6KMsiQCfkj2zBRmv+u/PvhFGPw==}
@@ -1757,6 +1771,9 @@ packages:
     resolution: {integrity: sha512-AC/7JofJvZGrrneWNaEnJeOLUx+JlGt7tNa0wZiRPT4MY1wmfKjt2+6O2p2uz2+skll8OZZmJMNqeke7kKbNgQ==}
     hasBin: true
 
+  jose@6.3.1:
+    resolution: {integrity: sha512-mk93iX+xGxYGLrE4ClUZQ7ejfBIr6BO8ZZJ0/sFHlMAA1lJJRkVTN1eOOf+OWHvX6d0yEAixxyPOE7P6oZhOEg==}
+
   lightningcss-android-arm64@1.33.0:
     resolution: {integrity: sha512-gEpRTalKdosp4Bb8qWtc2iOgE5SeIHlpS1up9bFq2wAyYhl1UdTObYiHe98zEM9SQvSoqQZ1IQD0JNpg3Ml5pg==}
     engines: {node: '>= 12.0.0'}
@@ -2544,6 +2561,13 @@ snapshots:
   '@aooth/arbac@0.2.74':
     dependencies:
       '@aooth/arbac-core': 0.2.74
+
+  '@aooth/auth@0.2.74(@atscript/db@0.1.242)':
+    dependencies:
+      '@aooth/user': 0.2.74(@atscript/db@0.1.242)
+      jose: 6.3.1
+    optionalDependencies:
+      '@atscript/db': 0.1.242(@atscript/core@0.2.52)(@atscript/typescript@0.2.52)(@uniqu/core@0.6.1)
 
   '@aooth/user@0.2.74(@atscript/db@0.1.242)':
     optionalDependencies:
@@ -3860,6 +3884,8 @@ snapshots:
   is-property@1.0.2: {}
 
   jiti@2.7.0: {}
+
+  jose@6.3.1: {}
 
   lightningcss-android-arm64@1.33.0:
     optional: true

@@ -149,6 +149,11 @@ public final class MongoDatabase implements Database {
     }
   }
 
+  @Override
+  public boolean inTransaction() {
+    return open.get() != null;
+  }
+
   /** Whether the server has transactions: one that stands alone has none. */
   private boolean transactions() {
     Boolean known = transactions;

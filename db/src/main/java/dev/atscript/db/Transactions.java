@@ -7,4 +7,9 @@ import java.util.function.Supplier;
 public interface Transactions {
   /** The result of {@code work}; what it throws takes everything back. */
   <T> T run(Supplier<T> work);
+
+  /** Whether the caller is in a transaction already. */
+  default boolean active() {
+    return false;
+  }
 }

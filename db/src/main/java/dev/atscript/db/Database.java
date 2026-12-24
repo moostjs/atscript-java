@@ -39,6 +39,11 @@ public interface Database {
    */
   <T> T transaction(Supplier<T> work);
 
+  /** Whether the caller is in a transaction, so that what it writes may still be taken back. */
+  default boolean inTransaction() {
+    return false;
+  }
+
   /** What seals the values of {@code @db.encrypted} fields, or null: then no table may have any. */
   default FieldCipher cipher() {
     return null;

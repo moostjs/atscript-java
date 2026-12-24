@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "corpus": "node conformance/export.ts && node conformance/normalize.ts && node conformance/query.ts && node conformance/db.ts && node conformance/search.ts && node conformance/lists.ts && node conformance/i18n.ts && node conformance/writes.ts && node conformance/actions.ts && node conformance/sqlite.ts && node conformance/arbac.ts && node conformance/arbac-tables.ts && node conformance/arbac-users.ts && node conformance/presets.ts && node conformance/workflows.ts",
+    "corpus": "node conformance/export.ts && node conformance/normalize.ts && node conformance/query.ts && node conformance/db.ts && node conformance/search.ts && node conformance/lists.ts && node conformance/i18n.ts && node conformance/writes.ts && node conformance/actions.ts && node conformance/sqlite.ts && node conformance/arbac.ts && node conformance/arbac-tables.ts && node conformance/arbac-users.ts && node conformance/presets.ts && node conformance/workflows.ts && node conformance/accounts.ts",
     "typecheck": "tsc -p tsconfig.json",
     "test:release": "node --test scripts/central.test.mjs"
   },
@@ -11,6 +11,8 @@
     "@aooth/arbac": "0.2.74",
     "@aooth/arbac-core": "0.2.74",
     "@aooth/arbac-moost": "0.2.74",
+    "@aooth/auth": "0.2.74",
+    "@aooth/user": "0.2.74",
     "@atscript/core": "0.2.52",
     "@atscript/db": "0.1.242",
     "@atscript/db-mongo": "0.1.242",

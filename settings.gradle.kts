@@ -14,6 +14,8 @@ include("arbac")
 project(":arbac").name = "atscript-arbac"
 include("workflow")
 project(":workflow").name = "atscript-workflow"
+include("auth")
+project(":auth").name = "atscript-auth"
 include("spring")
 project(":spring").name = "atscript-spring-boot-starter"
 include("arbac-spring")

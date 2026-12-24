@@ -30,6 +30,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.core.annotation.Order;
 import org.springframework.jdbc.datasource.TransactionAwareDataSourceProxy;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 
@@ -89,6 +90,11 @@ public class AtscriptAutoConfiguration {
             @Override
             public <T> T run(Supplier<T> work) {
               return template.execute(status -> work.get());
+            }
+
+            @Override
+            public boolean active() {
+              return TransactionSynchronizationManager.isActualTransactionActive();
             }
           },
           cipher.getIfAvailable());
