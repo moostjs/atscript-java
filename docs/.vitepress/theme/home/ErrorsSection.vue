@@ -30,13 +30,13 @@ import Rule from './snippets/rule.md'
           <div class="box mono">
             <span class="status">400</span>
             <span>"path": <em>"code"</em>,</span>
-            <span>"message": <em>"Like GR-001"</em></span>
+            <span>"message": <em>"Write it like GR-001"</em></span>
           </div>
         </li>
         <li>
           <p>The form</p>
           <div class="ui ui-frame" aria-hidden="true">
-            <MockField label="Code" required value="green" error="Like GR-001" />
+            <MockField label="Code" required value="green" error="Write it like GR-001" />
           </div>
         </li>
       </ol>

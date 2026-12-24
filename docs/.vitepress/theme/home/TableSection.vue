@@ -4,12 +4,13 @@ import SectionHead from './SectionHead.vue'
 import Controller from './snippets/controller.md'
 
 /** The parts of the drawing with a number. */
-const PARTS = ['Saved views', 'Search', 'Filters by type', 'Methods as buttons', 'Sorting']
+const PARTS = ['Saved views', 'Search', 'Filters by type', 'Methods as actions', 'Sorting']
+/** As in the demo application. */
 const TEAS = [
-  ['BL-007', 'Darjeeling First Flush', 'India', '18.90', 45],
-  ['WH-003', 'White Peony', 'China', '16.20', 80],
-  ['OO-014', 'Jade Oolong', 'Taiwan', '14.50', 120],
-  ['GR-001', 'Sencha', 'Japan', '9.80', 170],
+  ['Darjeeling First Flush', 'BL-007', 'India', '13.40', 48],
+  ['Pai Mu Tan', 'WH-016', 'China', '9.40', 42],
+  ['Sencha', 'GR-001', 'Japan', '6.50', 34],
+  ['Gunpowder', 'GR-004', 'China', '4.20', 24],
 ] as const
 </script>
 
@@ -29,27 +30,32 @@ const TEAS = [
       <div class="show">
         <div class="ui ui-frame" aria-hidden="true">
           <div class="toolbar">
-            <span class="ui-btn quiet" data-no="1">Running low&nbsp;<i class="ui-icon down"></i></span>
-            <span class="ui-input search" data-no="2"><span class="ui-muted">Search…</span></span>
+            <span class="ui-input search" data-no="2"><span class="ui-muted">Search</span></span>
             <span class="ui-filter" data-no="3">
-              <b>In stock</b><span><i class="ui-tag">&lt; 200 <i class="ui-icon close"></i></i></span>
+              <b>In stock</b><span><i class="ui-tag">&lt;50 <i class="ui-icon close"></i></i></span>
             </span>
-            <span class="ui-btn" data-no="4">Restock</span>
+            <span class="ui-btn quiet views" data-no="1">Running low&nbsp;<i class="ui-icon down"></i></span>
+            <span class="ui-btn">+ New</span>
           </div>
           <table class="ui-table">
             <thead>
               <tr>
-                <th class="narrow">Code<i class="ui-icon down"></i></th>
+                <th class="tick"></th>
                 <th>Name<i class="ui-icon down"></i></th>
+                <th class="narrow">Code<i class="ui-icon down"></i></th>
                 <th class="narrow">Origin<i class="ui-icon down"></i></th>
-                <th class="num sorted"><span data-no="5">Price&nbsp;<i class="ui-icon down"></i></span></th>
+                <th class="num sorted"><span data-no="5">Price ↓</span></th>
                 <th class="num">In stock</th>
               </tr>
             </thead>
             <tbody>
-              <tr v-for="[code, name, origin, price, stock] in TEAS" :key="code" :class="{ on: code === 'BL-007' }">
-                <td class="narrow">{{ code }}</td>
+              <tr v-for="([name, code, origin, price, stock], i) in TEAS" :key="code" :class="{ on: i === 0 }">
+                <td class="tick">
+                  <i class="ui-icon menu"></i>
+                  <div v-if="i === 0" class="ui-menu" data-no="4"><b>Restock</b><span>Open</span></div>
+                </td>
                 <td>{{ name }}</td>
+                <td class="narrow">{{ code }}</td>
                 <td class="narrow">{{ origin }}</td>
                 <td class="num">€{{ price }}</td>
                 <td class="num">{{ stock }}</td>
@@ -75,8 +81,20 @@ const TEAS = [
 .search {
   width: 200px;
 }
-.toolbar > .ui-btn:last-child {
+.views {
   margin-left: auto;
+}
+.tick {
+  position: relative;
+  width: 3.6em;
+}
+.tick .ui-menu {
+  position: absolute;
+  z-index: 1;
+  top: calc(100% - 6px);
+  left: 14px;
+  min-width: 9.5em;
+  padding: 4px 0;
 }
 .sorted {
   color: var(--ui-link) !important;
@@ -138,7 +156,7 @@ li::before {
   .narrow {
     display: none;
   }
-  .toolbar > .ui-btn:last-child {
+  .views {
     margin-left: 0;
   }
   ol {

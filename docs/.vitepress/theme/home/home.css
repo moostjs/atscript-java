@@ -99,7 +99,14 @@
   inset: 0;
   z-index: -1;
   background: var(--vp-c-bg-soft);
-  clip-path: polygon(0 40px, 100% 0, 100% 100%, 0 calc(100% - 40px));
+  clip-path: polygon(0 var(--left, 40px), 100% var(--right, 0px), 100% 100%, 0 calc(100% - var(--end, 40px)));
+}
+/* Two bands share one edge: the second begins where the first ends (a pixel earlier, against a seam). */
+.home .slant + .slant {
+  --left: 0px;
+  --right: 40px;
+
+  margin-top: -41px;
 }
 
 /* Dark in both modes, with the code and the logos in it. */

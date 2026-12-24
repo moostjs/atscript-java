@@ -20,18 +20,18 @@ import FactorsCode from './snippets/factors.md'
       <div class="fan" aria-hidden="true">
         <div class="ui ui-frame">
           <b class="ui-title">Forgot your password?</b>
-          <MockField label="Email" value="sam@teahouse.example" />
-          <span class="ui-btn">Send a link</span>
+          <MockField label="Email" value="wim@teahouse.example" />
+          <span class="ui-btn">Send me a link</span>
         </div>
         <div class="ui ui-frame">
           <b class="ui-title">Sign in</b>
-          <MockField label="User name" value="ann" />
+          <MockField label="Username" value="ann" />
           <MockField label="Password" value="••••••••••" />
           <span class="ui-btn">Sign in</span>
         </div>
         <div class="ui ui-frame">
-          <b class="ui-title">Enter your code</b>
-          <MockField label="6-digit code" value="482913" focus />
+          <b class="ui-title">Enter the verification code</b>
+          <MockField label="Verification code" value="482913" focus />
           <span class="ui-btn">Verify</span>
         </div>
       </div>

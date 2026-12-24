@@ -22,7 +22,7 @@ import FlowCode from './snippets/flow.md'
           <p>customer</p>
           <div class="ui ui-frame">
             <b class="ui-title">Who is it for?</b>
-            <MockField label="Customer" required value="Café Zonne" icon="down" />
+            <MockField label="Customer" required value="The Copper Kettle" icon="close" />
             <span class="ui-btn">Next</span>
           </div>
         </div>
@@ -30,22 +30,31 @@ import FlowCode from './snippets/flow.md'
           <p>products</p>
           <div class="ui ui-frame">
             <b class="ui-title">What do they want?</b>
+            <MockField label="Product" required value="Dong Ding" icon="close" />
             <MockField label="Quantity" required number value="40" />
             <span class="ui-btn">Next</span>
+          </div>
+        </div>
+        <div class="step">
+          <p>confirm</p>
+          <div class="ui ui-frame">
+            <b class="ui-title">Is that right?</b>
+            <span>40 × Dong Ding: € 624.00</span>
+            <span class="ui-link">Change the products</span>
+            <span class="ui-btn">Place the order</span>
           </div>
         </div>
         <div class="step wait">
           <p>ask <span>up to 3 days</span></p>
           <div class="mail">
-            <b>Approve a large order?</b>
-            <span>Café Zonne: € 580.00</span>
-            <u>Open the order</u>
+            <b>Please approve an order for The Copper Kettle</b>
+            <u>Open the link</u>
           </div>
         </div>
         <div class="step">
           <p>place</p>
           <div class="ui ui-frame">
-            <span class="message">Order 62 for Café Zonne is placed.</span>
+            <span class="message">Order 61 for The Copper Kettle is placed.</span>
           </div>
         </div>
       </div>
@@ -78,7 +87,7 @@ import FlowCode from './snippets/flow.md'
   display: flex;
   flex-direction: column;
   gap: 14px;
-  padding: 18px;
+  padding: 16px;
 }
 .step .ui-btn {
   align-self: end;
@@ -91,7 +100,10 @@ import FlowCode from './snippets/flow.md'
   line-height: 1.45;
 }
 .mail b {
-  font-size: 17px;
+  font-size: 15.5px;
+}
+.steps .ui-title {
+  font-size: 1.25em;
 }
 .message {
   padding: 0.7em 0.9em;
@@ -105,16 +117,16 @@ import FlowCode from './snippets/flow.md'
   background: #24331f;
   color: #cfe5c9;
 }
-@media (min-width: 560px) and (max-width: 959px) {
+@media (min-width: 560px) and (max-width: 1079px) {
   .steps {
     grid-template-columns: 1fr 1fr;
   }
 }
-@media (min-width: 960px) {
+@media (min-width: 1080px) {
   .steps {
-    --gap: clamp(18px, 2.4vw, 32px);
+    --gap: clamp(12px, 1.6vw, 20px);
 
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     gap: var(--gap);
     align-items: start;
   }

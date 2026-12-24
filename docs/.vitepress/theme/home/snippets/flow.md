@@ -3,7 +3,8 @@
 Flow<Draft> flow() {
   return Flow.of(Draft.class)
       .step("customer")
-      .step("products")
+      .loop(draft -> !draft.confirmed,
+          again -> again.step("products").step("confirm"))
       .when(draft -> draft.needsApproval,
           large -> large.step("ask").step("approve"))
       .step("place");

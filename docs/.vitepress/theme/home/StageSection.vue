@@ -8,19 +8,19 @@ import ProductModel from './snippets/product.md'
 const PARTS = [
   { name: 'Product', record: 'public record Product(', table: 'CREATE TABLE products (', request: 'GET /api/products/query' },
   { name: 'id', record: '  long id,', table: '  id     bigint GENERATED …,', request: 'GET /api/products/one/7' },
-  { name: 'name', record: '  String name,', table: '  name   text NOT NULL,', request: '    ?name~=/oolong/i' },
-  { name: 'code', record: '  String code,', table: '  code   text NOT NULL,', request: '    ?code=GR-001' },
+  { name: 'name', record: '  String name,', table: '  name   text NOT NULL,', request: '    ?name~=/darjeeling/i' },
+  { name: 'code', record: '  String code,', table: '  code   text NOT NULL,', request: '    ?code=BL-007' },
   { name: 'price', record: '  BigDecimal price,', table: '  price  numeric(10,2) NOT NULL,', request: '    ?price>=10&$sort=-price' },
-  { name: 'stock', record: '  long stock)', table: '  stock  integer NOT NULL )', request: '    ?stock<5' },
+  { name: 'stock', record: '  long stock)', table: '  stock  integer NOT NULL )', request: '    ?stock<50' },
 ] as const
 
 /** What the endpoint answers. */
 const ANSWER = [
-  ['id', '[{ "id": 14,'],
-  ['name', '   "name": "Jade Oolong",'],
-  ['code', '   "code": "OO-014",'],
-  ['price', '   "price": "14.50",'],
-  ['stock', '   "stock": 120 }]'],
+  ['id', '[{ "id": 7,'],
+  ['name', '   "name": "Darjeeling First Flush",'],
+  ['code', '   "code": "BL-007",'],
+  ['price', '   "price": "13.40",'],
+  ['stock', '   "stock": 48 }]'],
 ] as const
 
 /** It describes the radio button of the part. */
@@ -96,10 +96,10 @@ function move(event: PointerEvent): void {
             <p class="name"><b>Form</b> in the browser</p>
             <div class="ui ui-frame form">
               <b class="ui-title" data-part="Product">Product</b>
-              <MockField data-part="name" label="Name" required value="Jade Oolong" />
-              <MockField data-part="code" label="Code" required value="OO-014" />
-              <MockField data-part="price" label="Price" required number prefix="€" value="14.50" />
-              <MockField data-part="stock" label="In stock" required number value="120" />
+              <MockField data-part="name" label="Name" required value="Darjeeling First Flush" />
+              <MockField data-part="code" label="Code" required value="BL-007" />
+              <MockField data-part="price" label="Price" required number prefix="€" value="13.40" />
+              <MockField data-part="stock" label="In stock" required number value="48" />
             </div>
           </div>
         </div>

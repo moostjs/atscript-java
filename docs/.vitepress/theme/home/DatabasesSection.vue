@@ -14,7 +14,7 @@ const DATABASES = ['PostgreSQL', 'MySQL', 'SQLite', 'MongoDB']
         about="databases"
       />
       <div class="flow show">
-        <p class="end mono">/orders/query?<b>total&gt;=500</b></p>
+        <p class="end mono">/api/products/query?<b>stock&lt;50</b></p>
         <ul>
           <li v-for="name in DATABASES" :key="name">
             <svg viewBox="0 0 96 84" aria-hidden="true">
@@ -25,7 +25,7 @@ const DATABASES = ['PostgreSQL', 'MySQL', 'SQLite', 'MongoDB']
             {{ name }}
           </li>
         </ul>
-        <p class="end mono answer">[{ <b>"id": 62</b>, "total": "580.00" }]</p>
+        <p class="end mono answer">[{ <b>"id": 7</b>, "stock": 48, … }]</p>
       </div>
     </div>
   </section>

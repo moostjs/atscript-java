@@ -7,10 +7,13 @@ const PEOPLE = [
   ['sales', 'Sam', 'sales'],
   ['warehouse', 'Wim', 'warehouse'],
 ] as const
+/** As in the demo application. */
 const TEAS = [
-  ['Jade Oolong', '14.50', '7.98', 120],
-  ['Sencha', '9.80', '5.39', 170],
-  ['White Peony', '16.20', '8.91', 80],
+  ['Darjeeling First Flush', '13.40', '7.37', 48],
+  ['Pai Mu Tan', '9.40', '5.17', 42],
+  ['Sencha', '6.50', '3.58', 34],
+  ['Gunpowder', '4.20', '2.31', 24],
+  ['Chamomile', '3.60', '1.98', 47],
 ] as const
 </script>
 
@@ -35,12 +38,12 @@ const TEAS = [
         <div class="ui ui-frame" aria-hidden="true">
           <div class="bar">
             <b class="ui-title">Products</b>
-            <span class="ui-btn quiet add">Add product</span>
-            <span class="ui-btn restock">Restock</span>
+            <span class="ui-btn add">+ New</span>
           </div>
           <table class="ui-table">
             <thead>
               <tr>
+                <th class="tick"></th>
                 <th>Name</th>
                 <th class="num price">Price</th>
                 <th class="num cost">We pay</th>
@@ -48,7 +51,14 @@ const TEAS = [
               </tr>
             </thead>
             <tbody>
-              <tr v-for="[name, price, cost, stock] in TEAS" :key="name">
+              <tr v-for="([name, price, cost, stock], i) in TEAS" :key="name">
+                <td class="tick">
+                  <span class="ui-btn quiet open">Open</span>
+                  <i class="ui-icon menu"></i>
+                  <div v-if="i === 0" class="ui-menu">
+                    <b>Restock</b><span>Open</span><span class="add">Delete</span><span class="add">Stop selling</span>
+                  </div>
+                </td>
                 <td>{{ name }}</td>
                 <td class="num price">€{{ price }}</td>
                 <td class="num cost">€{{ cost }}</td>
@@ -147,10 +157,24 @@ input {
 .bar .ui-title {
   margin-right: auto;
 }
-.bar .add {
+.tick {
+  position: relative;
+  width: 5.6em;
+}
+.tick .ui-menu {
+  position: absolute;
+  z-index: 1;
+  top: calc(100% - 6px);
+  left: 14px;
+  min-width: 9.5em;
+  padding: 4px 0;
+}
+.open {
+  height: 2.1em;
   border: 1px solid var(--ui-line);
 }
-.roles:has([value='sales']:checked) :is(.cost, .restock, .add),
+.roles:not(:has([value='sales']:checked)) .open,
+.roles:has([value='sales']:checked) :is(.cost, .add, .menu, .ui-menu),
 .roles:has([value='warehouse']:checked) :is(.cost, .price, .add) {
   display: none;
 }

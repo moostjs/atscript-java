@@ -16,8 +16,9 @@
 }
 /* Down to the footer. */
 .home .night::before {
+  --end: 0px;
+
   background: #471aec;
-  clip-path: polygon(0 40px, 100% 0, 100% 100%, 0 100%);
 }
 .inner {
   display: flex;
