@@ -1,5 +1,7 @@
 package dev.atscript.auth;
 
+import dev.atscript.db.RequestException;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 /** Why something cannot be done with a user. */
@@ -58,5 +60,45 @@ public final class UserException extends RuntimeException {
    */
   public Map<String, Object> details() {
     return details == null ? Map.of() : details;
+  }
+
+  /**
+   * What a client is told, for an endpoint where an administrator or the user themselves changes an
+   * account. The {@code field} is that of the form.
+   *
+   * <p>Not for signing in or recovering an account: whether there is none, or it is locked, would tell
+   * anyone who has one.
+   */
+  public RequestException answer() {
+    int status =
+        switch (type) {
+          case NOT_FOUND -> 404;
+          case ALREADY_EXISTS, BUSY -> 409;
+          case INACTIVE, LOCKED -> 403;
+          case POLICY_VIOLATION -> 422;
+          default -> 400;
+        };
+    String reason =
+        switch (status) {
+          case 404 -> "Not Found";
+          case 409 -> "Conflict";
+          case 403 -> "Forbidden";
+          case 422 -> "Unprocessable Entity";
+          default -> "Bad Request";
+        };
+    Map<String, Object> more = new LinkedHashMap<>();
+    if (type == Type.POLICY_VIOLATION) {
+      more.put("params", Map.of("policies", details().get("policies")));
+    }
+    String field =
+        switch (type) {
+          case INVALID_CREDENTIALS -> "currentPassword";
+          case POLICY_VIOLATION, PASSWORD_IN_HISTORY -> "newPassword";
+          default -> null;
+        };
+    if (field != null) {
+      more.put("field", field);
+    }
+    return RequestException.refused(status, reason, getMessage(), code(), more);
   }
 }
