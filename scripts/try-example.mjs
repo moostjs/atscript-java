@@ -48,7 +48,7 @@ function copy(name) {
   cpSync(path.join(root, 'example'), app, { recursive: true })
   edit(path.join(app, 'package.json'), text => text.replace(/("@atscript\/java": )"[^"]+"/, `$1"file:../${generator}"`))
   for (const file of ['build.gradle.kts', 'pom.xml']) {
-    edit(path.join(app, file), text => text.replaceAll(/(dev\.atscript"\) version "|starter:|<atscript\.version>)0\.1\.0/g, `$1${version}`))
+    edit(path.join(app, file), text => text.replaceAll(/(dev\.atscript"\) version "|starter:|<atscript\.version>)\d+\.\d+\.\d+/g, `$1${version}`))
   }
   return app
 }

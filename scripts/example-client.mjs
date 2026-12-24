@@ -21,7 +21,7 @@ export async function look(app, server) {
     const page = await browser.newPage({ viewport: { width: 1200, height: 700 } })
     const problems = []
     page.on('pageerror', error => problems.push(error.message))
-    page.on('console', message => message.type() === 'error' && problems.push(message.text()))
+    page.on('console', message => message.type() === 'error' && !message.location().url.endsWith('/favicon.ico') && problems.push(`${message.text()} ${message.location().url}`))
     await page.goto('http://localhost:5192/')
     await page.locator('tbody tr').first().getByText('Tea').first().waitFor()
     await page.locator('.as-preset-picker-trigger').waitFor()
