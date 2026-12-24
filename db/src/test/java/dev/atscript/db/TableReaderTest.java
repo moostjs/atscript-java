@@ -477,9 +477,8 @@ class TableReaderTest {
    * needs it: not for a term of no words, and not before it has found something else to refuse.
    */
   private static boolean differsOnPurpose(String expected, String got) {
-    return got.contains("\"path\":\"$vector\"") && (expected.matches("(?s)200 (\\[\\]|0)|400.*")
-                || expected.contains("requires the sqlite-vec extension")
-                || expected.contains("requires MySQL 9.0+"))
+    // (without vectors in the database, the other server does not tell a client what is wrong)
+    return got.contains("\"path\":\"$vector\"") && expected.matches("(?s)200 (\\[\\]|0)|[45]00.*")
         // (a time past the calendar of MySQL, in words of its own)
         || got.contains("Invalid date or time") && expected.contains("Invalid date or time")
         || got.contains("\"path\":\"$index\"") && !expected.contains("\"path\":\"$index\"");
@@ -489,8 +488,8 @@ class TableReaderTest {
   private static boolean betterOnMongo(String request, String expected, String got) {
     boolean related = request.contains("$with=");
     boolean found = expected.startsWith("200 ");
-    return expected.contains("$vectorSearch aggregation stages requires additional configuration")
-            && got.startsWith("501 ")
+    // (a server without Atlas Search)
+    return expected.startsWith("500 ") && got.startsWith("501 ")
         // (of an object that may be null an empty one is left there when all in it is excluded)
         || request.contains("-amount.value,-amount.unit") && expected.contains("\"amount\":{}")
         // (which of the rows that are equal in an order come first is not said)

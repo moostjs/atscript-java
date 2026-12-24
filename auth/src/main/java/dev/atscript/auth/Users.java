@@ -300,6 +300,9 @@ public final class Users<T extends AtModel> {
    * Stores someone who signs up with an address they have shown to be theirs: they have no password yet, and
    * {@link #activate} lets them sign in. Who did not come to the end the last time goes on with the same user.
    *
+   * <p>The address goes to the field with {@code @aooth.user.email}, if there is one and the app does not
+   * give it itself; null there leaves it empty.
+   *
    * @param fields those of the app
    * @throws UserException {@code ALREADY_EXISTS}
    */
@@ -308,9 +311,8 @@ public final class Users<T extends AtModel> {
   }
 
   /**
-   * The same for someone who has chosen a name to sign in with. The address goes to the field with
-   * {@code @aooth.user.email}, if there is one and the app does not fill it. Who goes on with the same user
-   * has the name they have chosen now.
+   * The same for someone who has chosen a name to sign in with. Who goes on with the same user has the name
+   * they have chosen now.
    *
    * @param username the address itself for someone who wants no other name
    * @param fields those of the app; only asked for when there will be a user
@@ -325,12 +327,7 @@ public final class Users<T extends AtModel> {
     if (isTaken(name, before)) {
       throw new UserException(Type.USERNAME_TAKEN);
     }
-    Map<String, Object> row = new LinkedHashMap<>(fields.get());
-    if (name != null
-        && emailField != null
-        && (before == null || before.values().get(emailField) == null)) {
-      row.putIfAbsent(emailField, email);
-    }
+    Map<String, Object> row = withAddress(fields.get(), email);
     try {
       if (before == null) {
         return create(name == null ? email : name, null, row, Map.of("pendingSignup", true));
@@ -350,6 +347,14 @@ public final class Users<T extends AtModel> {
   /** Whether {@link #signUp} takes someone with this address: nobody has it, or who has did not finish. */
   public boolean maySignUp(String email) {
     return maySignUp(findByHandle(email).orElse(null), email);
+  }
+
+  private Map<String, Object> withAddress(Map<String, Object> fields, String email) {
+    Map<String, Object> out = new LinkedHashMap<>(fields);
+    if (emailField != null && !out.containsKey(emailField) && email.contains("@")) {
+      out.put(emailField, email);
+    }
+    return out;
   }
 
   private boolean maySignUp(User<T> before, String email) {
@@ -853,7 +858,7 @@ public final class Users<T extends AtModel> {
 
   /**
    * Stores someone who is invited: they have no password yet, and {@link #acceptInvitation} and {@link
-   * #activate} let them sign in.
+   * #activate} let them sign in. Their address is stored as in {@link #signUp(String, Map)}.
    *
    * @param nonce the mark of the link they get
    * @param by who invites them, or null
@@ -866,7 +871,7 @@ public final class Users<T extends AtModel> {
     return create(
         email,
         null,
-        fields,
+        withAddress(fields, email),
         Values.of(
             "pendingInvitation", true, "inviteNonce", nonce, "invitedBy", by, "inviteContext", about));
   }

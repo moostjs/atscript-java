@@ -19,6 +19,7 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
@@ -189,6 +190,19 @@ class AccountsTest {
       assertTrue(users.chooseUsername(id, "nonce", "new-" + invited.length()));
       assertEquals(invited.contains("@") ? invited : null, users.get(id).values().get("email"));
     }
+  }
+
+  /** Also of one who signs in with it, unless the app says otherwise. */
+  @Test
+  void theAddressIsStoredFromTheStart() {
+    Users<Row> users = users(Recorded.database("empty.db"), new Lockout(3, MINUTE));
+    Map<String, Object> none = new HashMap<>();
+    none.put("email", null);
+    assertEquals("a@x.org", users.signUp("a@x.org", Map.of()).values().get("email"));
+    assertNull(users.signUp("b@x.org", none).values().get("email"));
+    assertEquals("c@x.org", users.invite("c@x.org", "n", null, null, Map.of()).values().get("email"));
+    assertNull(users.invite("d@x.org", "n", null, null, none).values().get("email"));
+    assertNull(users.invite("dora", "n", null, null, Map.of()).values().get("email"));
   }
 
   /** What a sign-up finds when someone else is faster by a moment. */

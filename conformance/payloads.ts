@@ -43,6 +43,13 @@ const ANYTHING: unknown[] = [
   null, true, false, 'abc', '', 0, 1.5, [], {}, [1, 'a', null], { a: 1 }, [[]], { 2: 'b', 1: 'a', z: 0 },
 ]
 
+/** The same value, the keys of its objects the other way round. */
+function turned(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(turned)
+  if (typeof value !== 'object' || value === null) return value
+  return Object.fromEntries(Object.entries(value).reverse().map(([key, item]) => [key, turned(item)]))
+}
+
 export function payloads(type: TAtscriptAnnotatedType, seed: string, count: number): unknown[] {
   const next = random(seed)
   const pick = <T>(list: readonly T[]): T => list[Math.floor(next() * list.length)]
@@ -134,7 +141,8 @@ export function payloads(type: TAtscriptAnnotatedType, seed: string, count: numb
         const size = depth > 5 ? 0 : pick([0, 1, 1, 2, 2, 3, 4])
         const items = Array.from({ length: size }, () => value(def.of, depth + 1, noise) ?? null)
         if (items.length > 0 && chance(0.15)) {
-          items.push(structuredClone(pick(items)))
+          // (the order of keys makes no other item)
+          items.push(turned(pick(items)) ?? null)
         }
         return items
       }

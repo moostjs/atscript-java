@@ -1,12 +1,10 @@
 package dev.atscript.db;
 
-import dev.atscript.AtJson;
 import dev.atscript.internal.JsValues;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.TreeMap;
 
 /** Plain JSON values, handled as the TypeScript side handles them. */
 final class Values {
@@ -62,19 +60,7 @@ final class Values {
 
   /** The same text for equal values, whatever the order of their keys. */
   static String canonical(Object value) {
-    return AtJson.write(sorted(value));
-  }
-
-  private static Object sorted(Object value) {
-    if (value instanceof List<?> list) {
-      return list.stream().map(Values::sorted).toList();
-    }
-    if (value instanceof Map<?, ?> map) {
-      Map<String, Object> out = new TreeMap<>();
-      map.forEach((key, item) -> out.put((String) key, sorted(item)));
-      return out;
-    }
-    return value;
+    return JsValues.canonical(value);
   }
 
   /** The value at a dotted path through objects; null when there is none. */

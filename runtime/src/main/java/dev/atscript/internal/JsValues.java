@@ -1,5 +1,6 @@
 package dev.atscript.internal;
 
+import dev.atscript.AtJson;
 import dev.atscript.Undefined;
 import java.math.BigDecimal;
 import java.math.MathContext;
@@ -8,6 +9,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 
 /** JavaScript's text of values and its key order, for the Atscript modules. Not a public API. */
 public final class JsValues {
@@ -132,5 +134,22 @@ public final class JsValues {
       n = n * 10 + (c - '0');
     }
     return n < 4294967295L ? n : -1;
+  }
+
+  /** The JSON of a value, the same for equal values whatever the order of their keys. */
+  public static String canonical(Object value) {
+    return AtJson.write(sorted(value));
+  }
+
+  private static Object sorted(Object value) {
+    if (value instanceof List<?> list) {
+      return list.stream().map(JsValues::sorted).toList();
+    }
+    if (value instanceof Map<?, ?> map) {
+      Map<String, Object> out = new TreeMap<>();
+      map.forEach((key, item) -> out.put((String) key, sorted(item)));
+      return out;
+    }
+    return value;
   }
 }

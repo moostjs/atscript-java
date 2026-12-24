@@ -1,5 +1,6 @@
 package dev.atscript;
 
+import dev.atscript.internal.JsValues;
 import java.util.List;
 import java.util.Map;
 
@@ -118,10 +119,10 @@ public final class Validator {
         .toArray(String[]::new);
   }
 
-  /** What makes an array item equal to another; null for one without a key. */
+  /** What makes an array item equal to another, but for the order of keys; null for one without a key. */
   static String itemKey(Object item, String[] keys) {
     if (keys.length == 0) {
-      return AtJson.write(item);
+      return JsValues.canonical(item);
     }
     if (!(item instanceof Map<?, ?> map)) {
       return null;
@@ -131,7 +132,7 @@ public final class Validator {
       if (!map.containsKey(key)) {
         return null;
       }
-      AtJson.write(map.get(key), out);
+      out.append(JsValues.canonical(map.get(key)));
       out.append("\u25BC\u21A9");
     }
     return out.toString();

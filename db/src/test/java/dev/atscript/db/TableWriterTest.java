@@ -413,17 +413,14 @@ class TableWriterTest {
               false,
               false));
 
-  /** Counting up a key is a mistake, not a fault. */
   private static boolean differsOnPurpose(AtTable table, String expected, String got) {
     // (MongoDB: half of a character is stored as none, and the id told is the one stored)
     if (got.contains("\"insertedId\":\"\uFFFD\"")) {
       return true;
     }
-    return expected.startsWith(
-            "500 {\"error\":\"Internal Server Error\",\"message\":\"Unsupported filter operator")
-        // MySQL: a time past its calendar, in words of its own, and a value no column holds in a row that
-        // is there already (inside a transaction, as here, the other one looks for the row first)
-        || expected.contains("Invalid date or time") && got.contains("Invalid date or time")
+    // MySQL: a time past its calendar, in words of its own, and a value no column holds in a row that
+    // is there already (inside a transaction, as here, the other one looks for the row first)
+    return expected.contains("Invalid date or time") && got.contains("Invalid date or time")
         // (and of a row with such a time and a number out of range, one says the one, one the other)
         || expected.contains(RequestException.OUT_OF_RANGE) && got.contains("Invalid date or time")
         || expected.contains("\"matchedCount\":0")
@@ -457,15 +454,13 @@ class TableWriterTest {
       };
     } catch (RequestException e) {
       return e.status() + " " + canonical(e.body());
-    } catch (DatabaseException e) {
-      String message = e.getCause().getMessage().replace("Data truncation: ", "");
+    } catch (DatabaseException | com.mongodb.MongoException e) {
+      // (what is wrong is for the log, not for a client)
       return "500 "
           + canonical(
-              Map.of("error", "Internal Server Error", "message", message, "statusCode", 500));
-    } catch (com.mongodb.MongoException e) {
-      return "500 "
-          + canonical(
-              Map.of("error", "Internal Server Error", "message", e.getMessage(), "statusCode", 500));
+              Map.of(
+                  "error", "Internal Server Error", "message", "Internal Server Error",
+                  "statusCode", 500));
     } catch (ValidationException e) {
       Map<String, Object> out = new LinkedHashMap<>();
       out.put("message", e.getMessage());
