@@ -138,7 +138,7 @@ Commit `package.json`, `package-lock.json` and `atscript.config.mjs`. Put `node_
 
 | Package | For |
 | --- | --- |
-| `@atscript/java` | generates the Java classes |
+| `@atscript/java` | generates the Java classes. It has the version of the Java libraries: name it exactly, without `^`, and raise both together |
 | `@atscript/core`, `@atscript/typescript` | read `.as` files, and hold the program `asc` |
 | `@atscript/db` | the `@db.*` annotations, and what `asc db sync` does |
 | `@atscript/db-postgres`, `-mysql`, `-sqlite`, `-mongo` | the same for your database; one of them, with its driver |
@@ -155,6 +155,7 @@ Without access to these two, use a mirror (see below), as you may do for Maven C
 - **The download of Node hangs or is refused**: a company proxy, most often. Both plugins can use a mirror (`distBaseUrl` for Gradle, `nodeDownloadRoot` for Maven), and npm one with `registry=…` in a file `.npmrc`.
 - **"Node could not be started"**, though it works in a terminal: the IDE or the Gradle daemon was started before Node was installed. Restart it, or give the full path with `node` in the [settings of the plugin](/guide/setup#gradle).
 - **"The package @atscript/java is not installed"**: `npm install` has not run in this folder.
+- **The generated classes do not compile**, as with "cannot find symbol: class AtEnum": `@atscript/java` is newer than the Java libraries. Give both the same version.
 - **A message that names `better_sqlite3.node`** or "compiled against a different Node.js version": the packages were installed with another Node than the one that runs now. Delete `node_modules` and build again.
 - **`Product` is unknown in the IDE**: build once, then let the IDE load the Gradle or Maven project again.
 

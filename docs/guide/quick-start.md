@@ -252,13 +252,15 @@ Two small files. `package.json` lists the Atscript tools and their versions, as 
     "@atscript/core": "^0.2.54",
     "@atscript/db": "^0.1.246",
     "@atscript/db-sqlite": "^0.1.246",
-    "@atscript/java": "^0.1.1",
+    "@atscript/java": "0.1.1",
     "@atscript/typescript": "^0.2.54",
     "@atscript/ui": "^0.1.243",
     "better-sqlite3": "^12.11.1"
   }
 }
 ```
+
+`@atscript/java` has the same version as the Java libraries. Raise both together.
 
 The other one tells them where the models are, and which database they are for:
 
