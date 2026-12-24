@@ -180,6 +180,17 @@ class AccountsTest {
         IllegalStateException.class, () -> plain.start("u", new Sessions.Grant().kind("pat").noRefresh()));
   }
 
+  /** Some are invited by a name, as they have no address. */
+  @Test
+  void aNameIsNotTakenForAnAddress() {
+    Users<Row> users = users(Recorded.database("empty.db"), new Lockout(3, MINUTE));
+    for (String invited : List.of("carol", "dan@example.com")) {
+      String id = users.invite(invited, "nonce", null, null, Map.of()).id();
+      assertTrue(users.chooseUsername(id, "nonce", "new-" + invited.length()));
+      assertEquals(invited.contains("@") ? invited : null, users.get(id).values().get("email"));
+    }
+  }
+
   /** What a sign-up finds when someone else is faster by a moment. */
   @Test
   void aSignUpTellsWhoseTheNameIs() {
