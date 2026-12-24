@@ -6,6 +6,8 @@ outline: deep
 
 A small shop: a table of products in SQLite, served by Spring Boot and shown in the browser, with one action and saved presets. The finished application is [`example/`](https://github.com/moostjs/atscript-java/tree/main/example) in the repository.
 
+Would you rather see something finished first? [Run the demo](/guide/demo).
+
 ## Before you start
 
 You need two things, and you most likely have them:

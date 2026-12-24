@@ -10,6 +10,9 @@ hero:
       text: Quick Start
       link: /guide/quick-start
     - theme: alt
+      text: See the demo
+      link: /guide/demo
+    - theme: alt
       text: What it is
       link: /guide/
 

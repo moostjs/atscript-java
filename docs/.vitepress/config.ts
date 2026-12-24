@@ -12,6 +12,7 @@ const sidebar = [
     text: 'Getting Started',
     items: [
       { text: 'Overview', link: '/guide/' },
+      { text: 'The Demo Application', link: '/guide/demo' },
       { text: 'Quick Start', link: '/guide/quick-start' },
       { text: 'Node and npm for Java Developers', link: '/guide/node' },
       { text: 'Setup', link: '/guide/setup' },
@@ -93,7 +94,8 @@ export default defineConfig({
     logo: '/logo.svg',
     siteTitle: TITLE,
     nav: [
-      { text: 'Guide', link: '/guide/quick-start' },
+      { text: 'Guide', link: '/guide/' },
+      { text: 'Demo', link: '/guide/demo' },
       { text: 'Tables', link: '/tables/' },
       { text: 'Workflows', link: '/workflows/' },
       { text: 'Sign-In', link: '/users/' },

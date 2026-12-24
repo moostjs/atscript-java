@@ -43,6 +43,10 @@ That controller reads, filters, sorts, searches, inserts, changes and removes pr
 
 It needs Java 17, Spring Boot 4 and, for the build, Node 22, which the build can fetch by itself. Tables can be in PostgreSQL, MySQL, SQLite or MongoDB; `asc db sync` creates and changes them.
 
+## Demo
+
+[Teahouse](https://github.com/moostjs/atscript-java-demo) is a whole application to run and to read: tables, forms, roles, sign-in and an order that waits for approval. `./gradlew bootRun` starts it, and a JDK is all it needs.
+
 ## Start
 
 [`example/`](example) is a small complete application, with SQLite and a Vue table:

@@ -43,6 +43,8 @@ class ProductController extends AtTableController<Product> {
 
 A client can now ask for `/api/products/query?name~=/^as/i&$sort=name`, post a new product, and get a readable answer when its name is too short.
 
+To see all of it at work, [run the demo](/guide/demo): one command, and a JDK is all it needs.
+
 ## How it works
 
 1. You write models in `.as` files, in `src/main/atscript`.
@@ -75,6 +77,7 @@ The tools for the build are in npm, the package registry of Node: `@atscript/jav
 
 ## What each part covers
 
+- [The Demo Application](/guide/demo): a whole application to run and to read.
 - [Quick Start](/guide/quick-start): from an empty folder to a table in the browser.
 - [Node and npm for Java Developers](/guide/node): what the build uses them for, and what to commit.
 - [Setup](/guide/setup): the config, Gradle, Maven, models from npm packages.
