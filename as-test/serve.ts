@@ -14,7 +14,7 @@
  */
 import { spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { createWriteStream, mkdtempSync, rmSync, writeSync } from 'node:fs'
+import { createWriteStream, mkdtempSync, readFileSync, rmSync, writeSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 
@@ -123,7 +123,8 @@ const without =
   driver instanceof Mongo
     ? 'org.springframework.boot.jdbc.autoconfigure.DataSourceAutoConfiguration'
     : 'org.springframework.boot.mongodb.autoconfigure.MongoAutoConfiguration'
-const jar = path.join(import.meta.dirname, `build/libs/as-test-0.1.0-SNAPSHOT-${DB_ADAPTER}.jar`)
+const [, version] = /^atscriptJavaVersion=(.*)$/m.exec(readFileSync(path.join(import.meta.dirname, '../gradle.properties'), 'utf8'))!
+const jar = path.join(import.meta.dirname, `build/libs/as-test-${version}-${DB_ADAPTER}.jar`)
 const server = spawn(JAVA_HOME ? path.join(JAVA_HOME, 'bin/java') : 'java', ['-XX:TieredStopAtLevel=1', '-jar', jar], {
   env: { ...process.env, SERVER_PORT: PORT, ...env, SPRING_AUTOCONFIGURE_EXCLUDE: without },
   stdio: ['ignore', 'pipe', 'inherit'],
