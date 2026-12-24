@@ -1,7 +1,7 @@
 <template>
   <section class="slant night">
     <div class="inner">
-      <h2>From empty folder to table.</h2>
+      <h2>Start with your first table.</h2>
       <div>
         <a href="/guide/quick-start">Quick start</a>
         <a href="/guide/demo">Run the demo</a>

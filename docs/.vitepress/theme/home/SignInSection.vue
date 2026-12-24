@@ -11,7 +11,7 @@ import FactorsCode from './snippets/factors.md'
       <div>
         <SectionHead
           title="Sign-in is included."
-          line="Second factors, recovery and invitations, with all their forms."
+          line="Passwords, second factors, password reset and invitations are ready, with their forms. You override methods to set your own rules."
           more="/users/"
           about="users and sign-in"
         />

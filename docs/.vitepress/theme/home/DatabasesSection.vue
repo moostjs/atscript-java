@@ -18,8 +18,8 @@ const DATABASES = [
   <section>
     <div class="inner">
       <SectionHead
-        title="Four databases, one answer."
-        line="The same models and requests. No migration scripts to write."
+        title="The same answer from four databases."
+        line="Use the same models and requests on each. A command creates and changes the tables, so you write no migration scripts."
         more="/tables/databases"
         about="databases"
       />

@@ -26,8 +26,8 @@ const ANSWER = [
 /** It describes the radio button of the part. */
 const MAKES = {
   Product: 'A record, a table and an endpoint',
-  id: 'Counted by the database, hidden in the form',
-  name: 'Two letters at least, everywhere',
+  id: 'Numbered by the database, hidden in the form',
+  name: 'At least two letters, in browser and server',
   code: 'One pattern, checked in browser and server',
   price: 'Exact in Java, in SQL and on screen',
   stock: 'Never below zero',
@@ -58,7 +58,7 @@ function move(event: PointerEvent): void {
 <template>
   <section class="slant">
     <div class="inner">
-      <SectionHead title="One model, four results." line="Pick a field and see where it goes." more="/guide/" about="how it works" />
+      <SectionHead title="One model, four results." line="You get a Java record, a database table, REST endpoints and a form in the browser. Pick a field to follow it." more="/guide/" about="how it works" />
 
       <div ref="stage" class="stage show" @pointermove="move" @pointerleave="mouse = undefined" @click="pick">
         <fieldset class="model">

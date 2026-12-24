@@ -22,8 +22,8 @@ const SALES = [
   <section>
     <div class="inner">
       <SectionHead
-        title="Try the whole app."
-        line="A tea trader’s back&nbsp;office, with just a JDK."
+        title="Run a whole app yourself."
+        line="The demo is the back office of a small tea trader, with tables, roles and a workflow. A JDK is all you need."
         more="/guide/demo"
         about="the demo application"
       />

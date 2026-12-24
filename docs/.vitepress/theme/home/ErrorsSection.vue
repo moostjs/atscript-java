@@ -8,8 +8,8 @@ import Rule from './snippets/rule.md'
   <section class="slant">
     <div class="inner">
       <SectionHead
-        title="Errors find their field."
-        line="Records check themselves. The answer names the field."
+        title="Each error shows at its field."
+        line="The generated record checks each request. The answer names the field and the reason, and the form shows it there."
         more="/models/"
         about="records and validation"
       />

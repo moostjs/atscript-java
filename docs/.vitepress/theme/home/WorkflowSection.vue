@@ -10,8 +10,8 @@ import FlowCode from './snippets/flow.md'
     <div class="inner">
       <div class="split">
         <SectionHead
-          title="Workflows that can wait."
-          line="Each step is a Java method. An email link picks up where it stopped."
+          title="Workflows that wait for an answer."
+          line="An order or an approval in several steps, each a Java method. It can wait for days and go on from a link in an email."
           more="/workflows/"
           about="workflows"
         />
@@ -45,7 +45,7 @@ import FlowCode from './snippets/flow.md'
           </div>
         </div>
         <div class="step wait">
-          <p>ask <span>up to 3 days</span></p>
+          <p>ask <span>waits up to 3 days</span></p>
           <div class="mail">
             <b>Please approve an order for The Copper Kettle</b>
             <u>Open the link</u>

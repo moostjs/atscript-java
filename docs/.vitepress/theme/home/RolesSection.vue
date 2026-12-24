@@ -21,8 +21,8 @@ const TEAS = [
   <section class="slant night">
     <div class="inner roles">
       <SectionHead
-        title="Each role, its own view."
-        line="What a role may not see never leaves the server."
+        title="Choose what each role can see."
+        line="You declare the roles in Java. What a role may not see never leaves the server. Pick a person to compare."
         more="/access/"
         about="roles"
       />

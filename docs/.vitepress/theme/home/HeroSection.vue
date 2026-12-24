@@ -10,8 +10,8 @@ import VPButton from "vitepress/dist/client/theme-default/components/VPButton.vu
         <p class="name">Atscript for Java</p>
         <h1>One model. The whole app.</h1>
         <p class="line">
-          <span>Records, endpoints, tables and forms from one <code>.as</code> file.</span>
-          <span>{{ ' ' }}For Spring Boot.</span>
+          <span>Describe your data once, in an <code>.as</code> file.</span>
+          <span>{{ ' ' }}Your Spring Boot app gets records, REST endpoints, database tables and forms from it.</span>
         </p>
         <div class="actions">
           <VPButton href="/guide/quick-start" text="Quick start" />

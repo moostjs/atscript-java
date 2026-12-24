@@ -4,7 +4,7 @@ import SectionHead from './SectionHead.vue'
 import Controller from './snippets/controller.md'
 
 /** The parts of the drawing with a number, in the order of reading. */
-const PARTS = ['Search', 'Filters by type', 'Saved views', 'Sorting', 'Methods as actions']
+const PARTS = ['Search', 'Filters by field type', 'Saved views', 'Sorting', 'Your own actions']
 /** As in the demo application. */
 const TEAS = [
   ['Darjeeling First Flush', 'BL-007', 'India', '13.40', 48],
@@ -19,8 +19,8 @@ const TEAS = [
     <div class="inner">
       <div class="split">
         <SectionHead
-          title="One class, a whole table."
-          line="Reading, writing, search, sorting and totals come with it."
+          title="One class serves a whole table."
+          line="Extend one controller, and the browser can read, write, search and sort the rows. Your own Java methods become actions in the table."
           more="/tables/"
           about="tables"
         />

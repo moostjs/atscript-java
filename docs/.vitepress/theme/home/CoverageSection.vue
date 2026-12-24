@@ -1,9 +1,9 @@
 <script setup lang="ts">
 const PARTS = [
   ['Models', '/models/', ['Generated records and enums', 'JSON Schema and OpenAPI', 'Translated labels and errors', 'Exact decimals', 'Unions as sealed interfaces']],
-  ['Tables', '/tables/', ['Related rows, nested writes', 'Views, groups and totals', 'Text, geo and vector search', 'Version checks', 'Saved presets']],
-  ['Workflows', '/workflows/', ['Loops and conditions', 'Actions inside forms', 'Links in emails', 'States in a token or a table', 'Errors at a field']],
-  ['Users', '/users/', ['Passwords and lockout', 'App, email and text codes', 'Trusted devices', 'Sessions to look at and end', 'Roles by row and field']],
+  ['Tables', '/tables/', ['Related rows, read and saved together', 'Views, groups and totals', 'Text, geo and vector search', 'Version checks on save', 'Table views that users save']],
+  ['Workflows', '/workflows/', ['Loops and conditions', 'Actions inside forms', 'Links in emails that continue a workflow', 'State kept in a token or a table', 'Your own errors at a field']],
+  ['Users', '/users/', ['Passwords and lockout', 'Codes by app, email or text message', 'Trusted devices', 'Sessions that can be listed and ended', 'Roles down to rows and fields']],
 ] as const
 </script>
 

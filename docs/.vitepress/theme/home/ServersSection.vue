@@ -6,8 +6,8 @@ import SectionHead from './SectionHead.vue'
   <section class="slant">
     <div class="inner split">
       <SectionHead
-        title="Java or TypeScript? Both."
-        line="Both servers answer alike. Share models, database and browser code."
+        title="Java and TypeScript, side by side."
+        line="A Spring Boot app and a TypeScript server on Moost answer alike. They can share models, a database and the browser code."
         more="/guide/#what-each-part-covers"
         about="what there is"
       />
