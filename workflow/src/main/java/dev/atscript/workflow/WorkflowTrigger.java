@@ -33,8 +33,13 @@ public final class WorkflowTrigger {
   /** What an answer is about. {@code outlet} is null for a workflow that is over. */
   public record About(String flow, String outlet, Object context) {}
 
-  /** The trigger puts it in the meta of a state whose token was made by {@link #mint}. */
+  /** When a link is over: noted for tokens that went to someone else, by {@link #mint} or an outlet. */
   private static final String MINTED = "__wfMintedExpiry";
+
+  /** The step it waits at, and what it is kept with: a state is no other step's, nor another strategy's. */
+  private static final String STEP = "__wfStep";
+
+  private static final String KEPT_IN = "__wfKeptIn";
 
   private static final String RESTORES = "restores";
   private static final String OUTLET = "outlet";
@@ -312,13 +317,13 @@ public final class WorkflowTrigger {
       if (listed || beforeResume != null) {
         // (before it is used up: one that is refused here is still good where it belongs)
         StateStrategy.Kept seen = strategy.look(raw);
-        flow(seen);
+        flow(seen, name);
         if (beforeResume != null) {
           beforeResume.accept(seen.state(), name);
         }
       }
       StateStrategy.Kept taken = strategy.take(raw);
-      Workflows.Definition<?> flow = flow(taken);
+      Workflows.Definition<?> flow = flow(taken, name);
       used = raw;
       usedStrategy = name;
       usedMeta = taken.state().meta();
@@ -336,14 +341,27 @@ public final class WorkflowTrigger {
     }
 
     /** The workflow of a state, which this trigger may go on with. */
-    private Workflows.Definition<?> flow(StateStrategy.Kept kept) {
+    private Workflows.Definition<?> flow(StateStrategy.Kept kept, String strategy) {
       Workflows.Definition<?> flow = kept == null ? null : workflows.flow(kept.state().flow());
       if (flow == null) {
         throw new Dead(expired());
       }
+      Map<String, Object> noted = kept.state().meta();
+      if (!noted.getOrDefault(KEPT_IN, strategy).equals(strategy)
+          || noted.get(STEP) instanceof String step && !step.equals(flow.stepAt(kept.state().indexes()))) {
+        // (the app has changed since, and has another step in this place)
+        throw new Dead(expired());
+      }
       RequestException refusal = forbidden(flow.id(), null, resumeOnly, startOnly);
       if (refusal != null) {
+        if (maybeStart) {
+          throw new Dead(refusal);
+        }
         throw refusal;
+      }
+      if (maybeStart && id instanceof String name && workflows.flow(name) != flow) {
+        // (a cookie of another workflow does not keep this one from being started)
+        throw new Dead(expired());
       }
       return flow;
     }
@@ -409,10 +427,11 @@ public final class WorkflowTrigger {
         return answers.apply(value, new About(run.flow(), null, context));
       }
       Pause pause = outcome.pause().of(run, context, told);
-      return wait(run.flow(), outcome.indexes(), context, pause);
+      return wait(run, outcome.indexes(), context, pause);
     }
 
-    private Object wait(String flow, List<Integer> indexes, Object context, Pause pause) {
+    private Object wait(StepRun<?> run, List<Integer> indexes, Object context, Pause pause) {
+      String flow = run.flow();
       Outlet outlet = outlets.get(pause.outlet());
       if (outlet == null) {
         throw RequestException.refused(
@@ -426,7 +445,7 @@ public final class WorkflowTrigger {
       // (the token stays the same as long as the same client has it: a page can be loaded again)
       boolean same =
           pause.strategy().equals(usedStrategy) && !outlet.elsewhere() && !pause.renewed();
-      Map<String, Object> meta = meta(usedMeta, pause.outlet());
+      Map<String, Object> meta = meta(usedMeta, pause.outlet(), run);
       long over = pause.expiresAt();
       if (same) {
         if (restores != null && usedMeta.get(RESTORES) instanceof Number count) {
@@ -436,6 +455,13 @@ public final class WorkflowTrigger {
           // (a form that is asked for again does not make a link last longer)
           meta.put(MINTED, limit);
           over = over == 0 ? limit.longValue() : Math.min(over, limit.longValue());
+        }
+      } else if (outlet.elsewhere()) {
+        over = strategy.over(over);
+        if (over > 0) {
+          meta.put(MINTED, over);
+        } else {
+          over = -1;
         }
       }
       StoredState state = new StoredState(flow, context, indexes, meta);
@@ -485,19 +511,20 @@ public final class WorkflowTrigger {
   }
 
   /** What the app noted about a state, and where it waits now. */
-  private static Map<String, Object> meta(Map<String, Object> noted, String outlet) {
+  private static Map<String, Object> meta(
+      Map<String, Object> noted, String outlet, StepRun<?> run) {
     Map<String, Object> out = new LinkedHashMap<>(noted);
     out.keySet().removeIf(key -> key.equals(RESTORES) || key.startsWith("__wf"));
     out.put(OUTLET, outlet);
+    out.put(STEP, run.step);
+    out.put(KEPT_IN, run.strategy);
     return out;
   }
 
   private <C> C first(Workflows.Definition<C> flow, Object given) {
-    Class<C> type = flow.flow().context;
-    // (a map may be one that cannot be changed)
-    return type.isInstance(given) && !(given instanceof Map)
-        ? type.cast(given)
-        : workflows.mapper.read(given == null ? Map.of() : workflows.mapper.write(given), type);
+    // (a copy: what the app gives may be shared, and steps change it)
+    return workflows.mapper.read(
+        given == null ? Map.of() : workflows.mapper.write(given), flow.flow().context);
   }
 
   private static <C> Engine.Outcome go(StepRun<C> run, List<Integer> indexes) {
@@ -521,26 +548,63 @@ public final class WorkflowTrigger {
    * @param token for the link that goes on with it; null for one that is over already
    * @param expiresAt when it is over, in milliseconds; 0 for never
    */
-  public record Minted(String token, long expiresAt) {}
+  public record Minted(String token, long expiresAt) {
+    /** (without the token: who reads a log could use it) */
+    @Override
+    public String toString() {
+      return "Minted[expiresAt=" + expiresAt + "]";
+    }
+  }
 
   /**
    * Starts a workflow that someone else goes on with, as an invitation, and gives the token for the
    * link. Nothing is sent, and the access lists are not asked.
    *
+   * <p>The link works once: the workflow starts in the strategy {@link Builder#startIn} says, or, when
+   * tokens of that one are not used up, in the one of the trigger whose tokens are.
+   *
    * @param context what it knows at first: an object of its class, or a map
    * @param time how long the link is good, or null for what the step says, or else the default
+   * @throws IllegalStateException when there is no such strategy, or several
    */
   public Minted mint(String id, Object context, Duration time) {
+    Workflows.Definition<?> flow = known(id);
+    String start = strategyOf.apply(flow.id());
+    if (!strategy(start).once()) {
+      List<String> once =
+          strategies.entrySet().stream()
+              .filter(one -> one.getValue().once())
+              .map(Map.Entry::getKey)
+              .toList();
+      if (once.size() != 1) {
+        throw new IllegalStateException(
+            "A link to \"" + flow.id() + "\" would work again and again: its state is in the token."
+                + (once.isEmpty()
+                    ? " Give the trigger a HeldStates"
+                    : " Name one of " + once + " for it"));
+      }
+      start = once.get(0);
+    }
+    return minted(flow, context, time, start);
+  }
+
+  /** @param strategy the name of the one the workflow starts in, whatever it is */
+  public Minted mint(String id, Object context, Duration time, String strategy) {
+    return minted(known(id), context, time, strategy);
+  }
+
+  private Workflows.Definition<?> known(String id) {
     Workflows.Definition<?> flow = workflows.flow(id);
     if (flow == null) {
       throw new IllegalArgumentException("There is no workflow \"" + id + "\"");
     }
-    return minted(flow, context, time);
+    return flow;
   }
 
-  private <C> Minted minted(Workflows.Definition<C> flow, Object given, Duration time) {
+  private <C> Minted minted(
+      Workflows.Definition<C> flow, Object given, Duration time, String start) {
     StepRun<C> run = new StepRun<>(workflows, flow, first(flow, given), null);
-    run.strategy = strategyOf.apply(flow.id());
+    run.strategy = start;
     Engine.Outcome outcome = go(run, List.of());
     if (outcome.pause() == null) {
       return new Minted(null, 0);
@@ -551,7 +615,7 @@ public final class WorkflowTrigger {
     long own = pause.expiresAt(run);
     long asked = limit == 0 ? own : own == 0 ? limit : Math.min(limit, own);
     long over = strategy.over(asked);
-    Map<String, Object> meta = meta(Map.of(), pause.outlet());
+    Map<String, Object> meta = meta(Map.of(), pause.outlet(), run);
     if (over > 0) {
       meta.put(MINTED, over);
     }
@@ -672,7 +736,10 @@ public final class WorkflowTrigger {
       return this;
     }
 
-    /** Has the browser keep the token in a cookie, instead of the client. */
+    /**
+     * Has the browser keep the token in a cookie, instead of the client. A cookie has about 4 KB at most:
+     * use {@link HeldStates} with it.
+     */
     public Builder tokenCookie(boolean secure) {
       cookies = true;
       secureCookies = secure;
@@ -723,7 +790,10 @@ public final class WorkflowTrigger {
       return this;
     }
 
-    /** Runs every request inside something, as a transaction. */
+    /**
+     * Runs every request inside something, as a measurement. Not a transaction: when a step fails, a used
+     * token would be good again, and what was counted would be forgotten.
+     */
     public Builder around(UnaryOperator<Supplier<Object>> around) {
       this.around = around;
       return this;

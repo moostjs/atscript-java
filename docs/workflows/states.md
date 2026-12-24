@@ -45,7 +45,7 @@ The name of the bean, here `table`, is what steps know it by. The duration is ho
 
 - Workflows begin with sealed states where `atscript.workflow.secret` is set. `run.keepIn("table")` in a step goes over to the table from then on.
 - Without the secret and with only one such bean, all workflows use that one.
-- The table has a hash of each token. Reading the table gives nobody a link that works.
+- The table has a hash of each token: reading the table gives nobody a link that works. The contexts are in it as plain text, so keep no passwords or codes there, only their hashes.
 - A Java and a TypeScript server can share the table, if the latter has `hashHandles` on.
 
 Workflows nobody went on with stay in the table. Remove them now and then:
@@ -95,7 +95,17 @@ Outlet email(JavaMailSender sender) {
 }
 ```
 
+The link is good for the seven days, also after it was opened. `expiresIn` on a step with a form is another matter: the time begins again with each answer that has errors. When a code is over belongs in the context, as a time the step checks.
+
 The client that asked gets `{ sent: true }` and no token: it goes only into the email. On the page of the link, `<AsWfForm>` with `token-transport="query"` reads it from the address and goes on.
+
+::: warning Links that let someone in
+- Go over to a stored state before you send one, as `keepIn("table")` does here.
+- Call `run.renewToken()` in the step that has the link opened. The browser gets another token, and a copy of the link is worth nothing any more.
+- Take the token out of the address once it is used: `<AsWfForm persist-token="session" @link-used="…">`. Send `Referrer-Policy: no-referrer` with the page.
+- For a forgotten password, answer an unknown address as you do a known one, and as fast: send the email outside of the request.
+- Limit how many emails a client can ask for. Starting a workflow costs nothing.
+:::
 
 `Outlet` is an interface, for other ways to tell someone, such as a text message.
 
@@ -108,7 +118,7 @@ WorkflowTrigger.Minted link = workflowsController.mint("users/invite", invite, D
 send("https://shop.example/invitation?wfs=" + link.token());
 ```
 
-A form that is asked for again does not make this link last longer.
+The link works once. Where workflows begin with sealed states, it is kept in the table all the same. With no such table, or with several, `mint` says so; a fourth argument names the strategy. A form that is asked for again does not make the link last longer.
 
 ## Settings of a controller
 
@@ -129,9 +139,14 @@ protected void configure(WorkflowTrigger.Builder trigger) {
 | `block(ids)` | never these |
 | `startIn(id -> name)` | which strategy a workflow begins with |
 | `restoreAfter(which, times)` | a used token is good again after such a failure. The step is done once more, so it must bear that |
-| `tokenCookie(secure)` | the browser keeps the token in an HttpOnly cookie; `<AsWfForm token-transport="cookie">` |
+| `tokenCookie(secure)` | the browser keeps the token in an HttpOnly cookie; `<AsWfForm token-transport="cookie">`. Browsers drop cookies over 4 KB: use stored states with it |
 | `context((id, body) -> …)` | what a workflow knows at first |
-| `beforeResume`, `beforeKeep`, `around` | checks before a token is used or a state is kept, and something around each request, as a transaction |
+| `beforeResume`, `beforeKeep` | checks before a token is used or a state is kept |
+| `around` | something around each request, as a measurement. Not a transaction: a step that fails would make its token good again and forget what was counted |
+
+## When the app changes
+
+A workflow waits at a place in the list of steps. If a new version of the app has another step in that place, the workflow is over, and its client is told so with a 410. Add steps at the end, or in a workflow with a new id, to let the old ones go on.
 
 ## Answers to refused requests
 

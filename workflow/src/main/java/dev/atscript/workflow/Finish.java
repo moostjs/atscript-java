@@ -41,7 +41,7 @@ public final class Finish {
     return new Finish(null, null);
   }
 
-  /** @param data anything that can be written as JSON */
+  /** @param data anything that can be written as JSON. All of it goes to the client */
   public static Finish with(Object data) {
     return new Finish(null, data);
   }
@@ -143,7 +143,7 @@ public final class Finish {
       out.put("reason", aborted);
     }
     if (data != null) {
-      out.put("data", mapper.write(data));
+      out.put("data", mapper.tell(data));
     }
     if (message != null) {
       out.put("message", translated(message, "text", texts));

@@ -12,12 +12,13 @@ import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.module.SimpleModule;
 import tools.jackson.databind.ser.std.StdSerializer;
 
-/** Keeps the fields of contexts: what is null is left out, so that it can be told from what is known. */
+/** Keeps all fields of contexts; of what clients are told, only what the app shows in its other answers. */
 final class JacksonContexts implements ContextMapper {
   /** The largest whole number JavaScript has exactly. */
   private static final long SAFE = (1L << 53) - 1;
 
   private final JsonMapper mapper;
+  private final JsonMapper answers;
 
   JacksonContexts(JsonMapper app) {
     SimpleModule exact = new SimpleModule("atscript-workflow");
@@ -25,10 +26,12 @@ final class JacksonContexts implements ContextMapper {
     exact.addSerializer(BigInteger.class, new Exact<>(BigInteger.class));
     exact.addSerializer(Long.class, new Exact<>(Long.class));
     exact.addSerializer(long.class, new Exact<>(long.class));
+    answers = app.rebuild().addModule(exact).build();
     mapper =
         app.rebuild()
             .addModule(exact)
-            .changeDefaultPropertyInclusion(all -> all.withValueInclusion(JsonInclude.Include.NON_NULL))
+            // (a field that was set to null does not get its first value back)
+            .changeDefaultPropertyInclusion(all -> all.withValueInclusion(JsonInclude.Include.ALWAYS))
             .changeDefaultVisibility(
                 all ->
                     all.withFieldVisibility(Visibility.ANY)
@@ -59,6 +62,11 @@ final class JacksonContexts implements ContextMapper {
   @Override
   public Object write(Object value) {
     return mapper.convertValue(value, Object.class);
+  }
+
+  @Override
+  public Object tell(Object value) {
+    return answers.convertValue(value, Object.class);
   }
 
   @Override

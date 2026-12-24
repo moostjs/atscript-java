@@ -16,7 +16,11 @@ import java.lang.annotation.Target;
  * </ul>
  *
  * It returns nothing, or a {@link dev.atscript.workflow.Pause} to wait. With {@code @Transactional}, what a
- * step has written is stored when it returns, a pause as well, and taken back when it throws.
+ * step has written is stored when it returns, a pause as well, and taken back when it throws; for checked
+ * exceptions only with {@code rollbackFor}.
+ *
+ * <p>What the client sent is looked at before the method is called, and so before a {@code
+ * @PreAuthorize} on it.
  */
 @Documented
 @Target(ElementType.METHOD)

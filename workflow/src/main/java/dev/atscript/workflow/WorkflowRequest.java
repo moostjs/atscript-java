@@ -12,6 +12,12 @@ import java.util.function.UnaryOperator;
  */
 public record WorkflowRequest(
     Map<String, Object> body, UnaryOperator<String> query, UnaryOperator<String> cookie) {
+  /** (without what is in it: there may be tokens and passwords) */
+  @Override
+  public String toString() {
+    return "WorkflowRequest";
+  }
+
   public static WorkflowRequest of(Map<String, Object> body) {
     return new WorkflowRequest(body, name -> null, name -> null);
   }

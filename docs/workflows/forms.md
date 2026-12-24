@@ -22,7 +22,26 @@ void guest(Stay stay, @StepInput GuestForm form, StepRun<Stay> run) {
 
 - `error(path, text)` puts the text at a field: `"address.city"` for one inside another. `error(text)` is about the form as a whole. Both can be called several times.
 - What the user has filled in stays in the form.
-- `throw` rolls a transaction of the step back, `return` lets it be stored. A step that returns it has the return type `Pause`.
+- `throw` takes back what a `@Transactional` step has written, `return` lets it be stored. A step that returns it has the return type `Pause`.
+
+::: warning Wrong passwords and codes
+Return the pause where you count attempts. Thrown, it takes the count back as well:
+
+```java
+@AtStep("password")
+@Transactional
+public Pause password(Login login, @StepInput PasswordForm form, StepRun<Login> run) {
+  if (!accounts.check(login.user, form.password())) {
+    accounts.countFailure(login.user);
+    return run.ask(PasswordForm.class).error("password", "Wrong password");
+  }
+  login.passed = true;
+  return null;
+}
+```
+
+Count per account, in a table. A count in the context begins at 0 with each new workflow.
+:::
 
 ## What the client may know
 
@@ -34,7 +53,7 @@ The context stays on the server. A form names the values its client gets:
 export interface NightsForm { … }
 ```
 
-Only `name` is sent, and only if the context has it. A field that is null counts as one it does not have. Never name one that is a secret, such as a code the user is to enter.
+Only `name` is sent, and only if the context has it. A field that is null is left out. Never name one that is a secret, such as a code the user is to enter.
 
 `@StepInput` asks for the form before the method begins. To set something for the form first, ask yourself:
 

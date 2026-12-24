@@ -21,11 +21,14 @@ import javax.crypto.spec.SecretKeySpec;
  * <p>A token can be used again until it is over, by anyone who has a copy. So this is for steps that
  * may well be done twice, as asking for something; before one that changes something, have {@link
  * HeldStates} keep it.
+ *
+ * <p>Two of these in one app have a secret each.
  */
 public final class SealedStates implements StateStrategy {
   private static final String CIPHER = "AES/GCM/NoPadding";
   private static final int IV = 12;
   private static final int TAG = 16;
+  private static final int BLOCK = 256;
   private static final Base64.Encoder ENCODER = Base64.getUrlEncoder().withoutPadding();
 
   private final SecureRandom random = new SecureRandom();
@@ -63,7 +66,10 @@ public final class SealedStates implements StateStrategy {
     Map<String, Object> value = new LinkedHashMap<>();
     value.put("s", state.toMap());
     value.put("e", over(expiresAt));
-    byte[] text = AtJson.write(value).getBytes(StandardCharsets.UTF_8);
+    byte[] json = AtJson.write(value).getBytes(StandardCharsets.UTF_8);
+    // (the length of a token does not tell what is in it: JSON may end with spaces)
+    byte[] text = Arrays.copyOf(json, (json.length / BLOCK + 1) * BLOCK);
+    Arrays.fill(text, json.length, text.length, (byte) ' ');
     byte[] iv = new byte[IV];
     random.nextBytes(iv);
     try {
@@ -78,6 +84,11 @@ public final class SealedStates implements StateStrategy {
     } catch (GeneralSecurityException e) {
       throw new IllegalStateException(e);
     }
+  }
+
+  @Override
+  public boolean once() {
+    return false;
   }
 
   @Override

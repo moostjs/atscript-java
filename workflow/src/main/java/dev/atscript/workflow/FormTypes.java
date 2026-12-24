@@ -4,6 +4,7 @@ import dev.atscript.AtDef;
 import dev.atscript.AtNode;
 import dev.atscript.AtSerializer;
 import dev.atscript.SerializeOptions;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
@@ -41,21 +42,39 @@ final class FormTypes {
         type -> {
           Map<String, Object> out = AtSerializer.serialize(type, OPTIONS);
           out.remove("ref");
-          return out;
+          return frozen(out);
         });
   }
 
-  /** What the client of a form may know of the context: the values the form names. */
-  Map<String, Object> told(AtNode form, Object context) {
+  /**
+   * What the client of a form may know of the context: the values the form names.
+   *
+   * @param nulls whether a value that is null is one: a field of a class always is there
+   */
+  Map<String, Object> told(AtNode form, Object context, boolean nulls) {
     Map<String, Object> out = new LinkedHashMap<>();
     if (form.meta(PASS) instanceof List<?> names && context instanceof Map<?, ?> known) {
       for (Object name : names) {
-        if (known.containsKey(name)) {
+        if (known.containsKey(name) && (nulls || known.get(name) != null)) {
           out.put((String) name, known.get(name));
         }
       }
     }
     return out;
+  }
+
+  /** (all clients get the same one: nobody is to change it) */
+  @SuppressWarnings("unchecked")
+  static <T> T frozen(T value) {
+    if (value instanceof Map<?, ?> map) {
+      Map<Object, Object> out = new LinkedHashMap<>();
+      map.forEach((name, item) -> out.put(name, frozen(item)));
+      return (T) Collections.unmodifiableMap(out);
+    }
+    if (value instanceof List<?> list) {
+      return (T) Collections.unmodifiableList(new ArrayList<>(list.stream().map(FormTypes::frozen).toList()));
+    }
+    return value;
   }
 
   Actions actions(AtNode form) {

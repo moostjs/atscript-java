@@ -15,6 +15,10 @@ public interface StateStore {
   /** The state, or null; one that is over may be given. */
   StateStrategy.Kept get(String key);
 
-  /** Takes the state out. Of several that ask at once only one gets it, the others null. */
+  /**
+   * Takes the state out. Of several that ask at once only one gets it, the others null. What is given is
+   * what was there when it was taken out: a store that reads first and removes then has to make sure that
+   * nothing else was put there in between.
+   */
   StateStrategy.Kept remove(String key);
 }

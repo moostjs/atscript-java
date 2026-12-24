@@ -32,6 +32,11 @@ public interface ContextMapper {
   /** Maps, lists, texts, numbers, booleans and null. */
   Object write(Object value);
 
+  /** What a client is told: the same kinds of values, but only what the app shows of an object. */
+  default Object tell(Object value) {
+    return write(value);
+  }
+
   /** A new object from what {@link #write} gave; an empty map for a workflow that starts. */
   <T> T read(Object value, Class<T> type);
 }

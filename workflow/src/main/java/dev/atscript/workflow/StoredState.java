@@ -16,6 +16,12 @@ import java.util.Map;
  */
 public record StoredState(
     String flow, Object context, List<Integer> indexes, Map<String, Object> meta) {
+  /** (without what the workflow knows) */
+  @Override
+  public String toString() {
+    return "StoredState[flow=" + flow + ", indexes=" + indexes + "]";
+  }
+
   /** As the TypeScript library keeps it. */
   Map<String, Object> toMap() {
     Map<String, Object> out = new LinkedHashMap<>();

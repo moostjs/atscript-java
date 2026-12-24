@@ -100,7 +100,11 @@ public final class TableStates implements StateStore {
     }
     Map<String, Object> patch = new LinkedHashMap<>(row);
     patch.remove("handle");
-    if (rows.first(Map.of("handle", key)).isPresent()) {
+    AtModel before = rows.first(Map.of("handle", key)).orElse(null);
+    if (before != null) {
+      // (never the time it had: remove tells by it whether the row is still the one it read)
+      long last = ((Number) before.toMap().get("updatedAt")).longValue();
+      patch.put("updatedAt", Math.max(now, last + 1));
       rows.updateMany(Map.of("handle", key), patch);
       return;
     }
@@ -126,8 +130,17 @@ public final class TableStates implements StateStore {
 
   @Override
   public StateStrategy.Kept remove(String key) {
-    StateStrategy.Kept out = get(key);
-    return out != null && rows.removeMany(Map.of("handle", key)) == 1 ? out : null;
+    AtModel row = rows.first(Map.of("handle", key)).orElse(null);
+    if (row == null) {
+      return null;
+    }
+    // (that row, and not one that took its place since: the workflow may wait again under the same key)
+    Map<String, Object> values = row.toMap();
+    Map<String, Object> same = new LinkedHashMap<>();
+    same.put("handle", key);
+    same.put("updatedAt", values.get("updatedAt"));
+    rows.table().primaryKey().forEach(name -> same.put(name, values.get(name)));
+    return rows.removeMany(same) == 1 ? kept(row) : null;
   }
 
   private static StateStrategy.Kept kept(AtModel row) {

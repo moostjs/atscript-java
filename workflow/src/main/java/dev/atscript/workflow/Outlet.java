@@ -14,7 +14,8 @@ public interface Outlet {
 
   /**
    * Whether the token goes to someone else than who asks, as in an email. Then it is not in the answer,
-   * and the token of the request, if it had one, is worth nothing any more.
+   * and the client that asked cannot go on: its token, if it had one, is used up, unless its state was
+   * sealed.
    */
   boolean elsewhere();
 
@@ -26,7 +27,13 @@ public interface Outlet {
   Object tell(Pause pause, String token);
 
   /** What is sent for a workflow that waits. */
-  record Mail(String target, String template, Map<String, Object> context, String token) {}
+  record Mail(String target, String template, Map<String, Object> context, String token) {
+    /** (without the token: who reads a log could use it) */
+    @Override
+    public String toString() {
+      return "Mail[template=" + template + "]";
+    }
+  }
 
   /**
    * Sends emails: the app makes the text, with a link to its page that has the token in it, as {@code

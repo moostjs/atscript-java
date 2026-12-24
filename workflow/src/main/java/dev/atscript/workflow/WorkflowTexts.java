@@ -45,7 +45,7 @@ public final class WorkflowTexts {
 
   /** @param type the form as it is written */
   Object form(AtNode form, Map<String, Object> type) {
-    return translation == null ? type : forms.computeIfAbsent(form, one -> translation.form(type));
+    return translation == null ? type : forms.computeIfAbsent(form, one -> FormTypes.frozen(translation.form(type)));
   }
 
   String text(String text) {

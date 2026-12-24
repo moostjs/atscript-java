@@ -68,7 +68,8 @@ public abstract class AtWorkflowController implements SmartInitializingSingleton
     trigger = builder.build();
   }
 
-  @PostMapping
+  /** (JSON only: a form of another site can send anything else) */
+  @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
   ResponseEntity<byte[]> run(
       HttpServletRequest request, @RequestBody(required = false) byte[] body) {
     WorkflowAnswer answer =

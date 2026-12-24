@@ -51,6 +51,11 @@ public final class HeldStates implements StateStrategy {
   }
 
   @Override
+  public boolean once() {
+    return true;
+  }
+
+  @Override
   public long over(long expiresAt) {
     return expiry.over(expiresAt);
   }

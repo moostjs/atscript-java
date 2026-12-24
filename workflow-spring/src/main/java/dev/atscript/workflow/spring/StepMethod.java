@@ -37,6 +37,9 @@ final class StepMethod implements StepHandler<Object> {
       // (one a proxy does not know, as for transactions)
       throw wrong("cannot be private");
     }
+    if (Modifier.isFinal(method.getModifiers()) && AopUtils.isAopProxy(bean)) {
+      throw wrong("cannot be final: what is around it, as a transaction or a check, would be left out");
+    }
     if (method.getReturnType() != void.class && method.getReturnType() != Pause.class) {
       throw wrong("returns something else than nothing or a Pause");
     }

@@ -230,8 +230,9 @@ public final class StepRun<C> {
   }
 
   /**
-   * Has the client get a new token with the next pause: the one it used is worth nothing from then on.
-   * For a link that was sent and is now used up.
+   * Has the client get a new token with the next pause, and the one it used is not used again. For a link
+   * that was sent: once it was opened, a copy of it is worth nothing. (A sealed token stays good until it
+   * is over.)
    */
   public void renewToken() {
     renewed = true;

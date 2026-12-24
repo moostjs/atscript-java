@@ -20,6 +20,9 @@ public interface StateStrategy {
    */
   String keep(StoredState state, long expiresAt, String token);
 
+  /** Whether a token is used up when its state is {@link #take taken}. */
+  boolean once();
+
   /** When a state that is kept now is over, for the same {@code expiresAt}; 0 for never. */
   long over(long expiresAt);
 

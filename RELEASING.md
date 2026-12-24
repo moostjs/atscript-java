@@ -11,18 +11,17 @@ For maintainers. A version on Maven Central can never be changed or removed.
   ```
 
   With `-T ""` macOS asks you each time something wants to read it.
-- **Signing key.** A GPG key whose public part is on a key server: `gpg --keyserver keys.openpgp.org --send-keys <id>`.
+- **Signing key.** A GPG key whose public part, with its name and address, is on a key server. `gpg --keyserver keys.openpgp.org --send-keys <id>` sends it, and [keys.openpgp.org/manage](https://keys.openpgp.org/manage) confirms the address.
 
 ## Each time
 
 1. Set `atscriptJavaVersion` in `gradle.properties` to the version, without `-SNAPSHOT`, and the same version in `packages/java/package.json` and where `example/` and `docs/` name it.
 2. `./gradlew build`, with `POSTGRES_URI`, `MYSQL_URI` and `MONGODB_URI` set, and `node scripts/try-example.mjs <empty directory>`.
-3. Sign and collect the modules in `build/central`. The key and its passphrase are only in the environment of this one command:
+3. Unlock the key: gpg asks for the passphrase and remembers it for ten minutes. Then sign the modules and collect them in `build/central`:
 
    ```sh
-   read -rs "SIGNING_PASSWORD?Passphrase: " && export SIGNING_PASSWORD
-   SIGNING_KEY="$(gpg --armor --export-secret-keys <id>)" ./gradlew --no-daemon publish
-   unset SIGNING_PASSWORD
+   echo | GPG_TTY=$(tty) gpg --local-user <id> --sign --output /dev/null --yes
+   SIGNING_KEY_ID=<id> ./gradlew publish
    ```
 
 4. Look at what would be uploaded. This checks files, signatures, checksums and POMs, makes the bundle, and sends nothing:

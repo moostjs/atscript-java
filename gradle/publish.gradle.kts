@@ -1,4 +1,5 @@
-// How a module is published: into build/central, from where scripts/central.mjs uploads it. Signed where there is a key: SIGNING_KEY (the armored text) and SIGNING_PASSWORD.
+// How a module is published: into build/central, from where scripts/central.mjs uploads it. Signed where there
+// is a key: SIGNING_KEY_ID (one of gpg), or SIGNING_KEY (the armored text) and SIGNING_PASSWORD.
 apply(plugin = "signing")
 
 configure<JavaPluginExtension> { withJavadocJar() }
@@ -48,9 +49,16 @@ configure<PublishingExtension> {
 }
 
 configure<SigningExtension> {
+  val id = providers.environmentVariable("SIGNING_KEY_ID").orNull
   val key = providers.environmentVariable("SIGNING_KEY").orNull
-  if (key != null) {
+  if (id != null) {
+    // (gpg signs: the key stays with it, and its passphrase too)
+    extra["signing.gnupg.keyName"] = id
+    useGpgCmd()
+  } else if (key != null) {
     useInMemoryPgpKeys(key, providers.environmentVariable("SIGNING_PASSWORD").orNull ?: "")
+  }
+  if (id != null || key != null) {
     sign(extensions.getByType<PublishingExtension>().publications)
   }
 }

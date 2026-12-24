@@ -59,6 +59,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.context.WebApplicationContext;
 import org.springframework.web.server.ResponseStatusException;
+import tools.jackson.databind.json.JsonMapper;
 
 /** Workflows as an app has them: an invitation that is sent by email, and a draft with actions. */
 @SpringBootTest(
@@ -376,7 +377,7 @@ class WorkflowControllerTest {
                 {"name":"Annie"}],"message":{"level":"success","text":"Welcome"},
                 "next":{"trigger":"immediate","action":{"type":"redirect","target":"/home"}}}"""));
     assertThat(done.getHeader("Set-Cookie"))
-        .contains("session=s1", "Max-Age=3600", "HttpOnly", "SameSite=Strict");
+        .contains("session=s1", "Max-Age=3600", "HttpOnly", "Secure", "SameSite=Strict");
     assertThat(done.getHeader("Cache-Control")).isEqualTo("no-store");
     assertThat(ask(410, Map.of("wfs", mail.token())).get("code")).isEqualTo("WF_EXPIRED");
   }
@@ -446,9 +447,51 @@ class WorkflowControllerTest {
   }
 
   @Test
+  void aFormOfAnotherSiteIsNoRequest() throws Exception {
+    String body = AtJson.write(Map.of("wfid", "users/invite"));
+    for (String type : List.of("text/plain", "application/x-www-form-urlencoded")) {
+      int status =
+          mvc.perform(MockMvcRequestBuilders.post("/api/wf").contentType(type).content(body))
+              .andReturn()
+              .getResponse()
+              .getStatus();
+      assertThat(status).isEqualTo(415);
+    }
+  }
+
+  static class User {
+    private String email = "ann@example.com";
+    private String passwordHash = "$2a$10$HASH";
+    private String challenge = "first";
+    private String empty;
+
+    public String getEmail() {
+      return email;
+    }
+
+    public long getAccount() {
+      return Long.MAX_VALUE;
+    }
+  }
+
+  @Test
+  void aClientIsToldWhatTheAppShowsAndAContextKeepsEverything() {
+    JacksonContexts contexts = new JacksonContexts(new JsonMapper());
+    User user = new User();
+    user.challenge = null;
+    assertThat(contexts.tell(user))
+        .isEqualTo(Map.of("email", "ann@example.com", "account", "9223372036854775807"));
+    User again = contexts.read(contexts.write(user), User.class);
+    assertThat(again.passwordHash).isEqualTo(user.passwordHash);
+    assertThat(again.challenge).isNull();
+    assertThat(again.empty).isNull();
+  }
+
+  @Test
   void theAppStartsOneForSomeoneElse() throws Exception {
     WorkflowTrigger.Minted link = forms.mint("users/invite", new Invite(), Duration.ofMinutes(5));
     assertThat(link.expiresAt() - System.currentTimeMillis()).isBetween(200_000L, 300_000L);
+    assertThat(link.token()).startsWith("held.");
     assertThat(ask(201, Map.of("wfs", link.token())).get("inputRequired")).isNotNull();
   }
 

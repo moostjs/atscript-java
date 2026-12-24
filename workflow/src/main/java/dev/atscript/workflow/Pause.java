@@ -11,8 +11,11 @@ import java.util.Map;
  * Has a workflow wait for its next request. A step returns or throws it:
  *
  * <pre>{@code
- * throw step.ask(LoginForm.class).error("password", "Wrong name or password");
+ * return step.ask(LoginForm.class).error("password", "Wrong name or password");
  * }</pre>
+ *
+ * <p>Thrown, it takes back what a {@code @Transactional} step has written, as a count of attempts;
+ * returned, that is stored.
  */
 public final class Pause extends RuntimeException {
   private static final long serialVersionUID = 1;
@@ -171,7 +174,7 @@ public final class Pause extends RuntimeException {
     if (form == null) {
       out = new Pause(outlet, null, payload, target, template, context);
     } else {
-      Map<String, Object> told = types.told(form, known);
+      Map<String, Object> told = types.told(form, known, run.context() instanceof Map);
       Map<String, String> wrong = errors(texts);
       if (wrong != null) {
         told.put("errors", wrong);

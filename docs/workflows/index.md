@@ -88,9 +88,11 @@ class Stays {
   }
 
   @AtStep("nights")
-  void nights(Stay stay, @StepInput NightsForm form) {
+  void nights(Stay stay, @StepInput NightsForm form, StepRun<Stay> run) {
     stay.nights = form.nights();
     stay.longStay = form.nights() > 14;
+    // from here on a request works once: see "States and links"
+    run.keepIn("table");
   }
 
   // …
@@ -107,6 +109,7 @@ class Stays {
 - The class is a Spring bean. The id of the workflow is `stays/new`: what `@AtWorkflows` says, then what `@AtFlow` says.
 - `Stay` is the **context**: what the workflow knows. Between requests it is kept as JSON, so it needs fields that can be written as JSON. A generated record or a `Map<String, Object>` will do as well.
 - A step with `@StepInput` is done only when the form came without errors. Until then the client is asked for it.
+- `keepIn("table")` keeps the workflow in a table instead of the browser's token. Do so before anything that must not happen twice: a token can be sent again. The table and its bean are described in [states and links](/workflows/states#store-states-in-a-table).
 - A method that returns has the next step follow at once. Only a missing form or a [pause](/workflows/states#waiting-for-an-email) stops the workflow.
 
 ## The endpoint
@@ -124,7 +127,9 @@ class WorkflowsController extends AtWorkflowController {
 Only the workflows it names can be used there. An app may have several such controllers, as one for guests and one for users who are signed in.
 
 ::: warning Who may do it
-The security of the app decides who reaches the endpoint. A workflow may go on in another session, or after a user was signed out, so a step that needs a right checks it itself. `@PreAuthorize` works on steps.
+The security of the app decides who reaches the endpoint. A workflow may go on in another session, or after a user was signed out, so a step that needs a right checks it itself.
+
+`@PreAuthorize` works on steps, but a `@StepInput` is looked at before it: someone without the right still gets the form, and is refused when they send it. If the form itself is not for everyone, check the right in a step before it.
 :::
 
 ## In the browser
@@ -166,13 +171,13 @@ A loop that runs 10,000 rounds without a pause is stopped as one that never ends
 
 | Call | Effect |
 | --- | --- |
-| `Finish.done()`, `Finish.with(data)` | the workflow is over; `data` comes with the `finished` event |
+| `Finish.done()`, `Finish.with(data)` | the workflow is over; `data` comes with the `finished` event. The client gets all of it, written as your other answers are |
 | `Finish.aborted("too-late")` | it did not come to its end; the reason is for programs |
 | `.message(level, text)` | what the user reads |
 | `.go(Go.to("/home"))` | goes there at once; also `Go.reload()` and `Go.dismiss()` |
 | `.goAfter(duration, go, "Go now")` | goes there after a countdown, with a button to go now |
 | `.choose(first, others…)` | the user chooses among buttons |
-| `.cookie(WorkflowCookie.of("session", token, duration))` | a cookie for the browser, HttpOnly |
+| `.cookie(WorkflowCookie.of("session", token, duration))` | a cookie for the browser: HttpOnly, for HTTPS only, not sent by other sites |
 
 Steps after the one that calls it are still done.
 

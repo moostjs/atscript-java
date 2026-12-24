@@ -26,6 +26,22 @@ public final class Workflows {
       return named(prefix, name);
     }
 
+    /** The step at a place, or null where there is none; also for a place that is not a step's. */
+    String stepAt(List<Integer> indexes) {
+      List<Flow.Item<C>> items = flow.items;
+      String out = null;
+      for (int index : indexes) {
+        int at = index < 0 ? ~index : index;
+        if (items == null || at >= items.size()) {
+          return null;
+        }
+        Flow.Item<C> item = items.get(at);
+        items = item.steps();
+        out = item.step() == null ? null : step(item.step());
+      }
+      return out;
+    }
+
     @SuppressWarnings("unchecked")
     StepHandler<C> handler(String name) {
       return (StepHandler<C>) steps.get(step(name)).handler();

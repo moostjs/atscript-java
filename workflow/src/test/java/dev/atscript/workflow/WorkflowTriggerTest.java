@@ -216,7 +216,10 @@ class WorkflowTriggerTest {
       } catch (IllegalStateException e) {
         // (a loop that does not end; its text is for who wrote it)
         assertTrue(e.getMessage().startsWith("The loop at "), e.getMessage());
-        assertTrue(((String) map(request.get(6)).get("message")).startsWith("The loop at "));
+        // («…» around a text in German)
+        if (!String.valueOf(map(request.get(6)).get("message")).matches("«?The loop at (?s:.*)")) {
+          differences.add(AtJson.write(request) + "\n  got      " + e.getMessage());
+        }
         continue;
       }
       if (answer instanceof Map<?, ?> map && map.get("wfs") instanceof String token) {
@@ -270,7 +273,8 @@ class WorkflowTriggerTest {
     StringBuilder out = new StringBuilder();
     for (Object one : recorded) {
       Map<String, Object> row = map(one);
-      map(map(row.get("state")).get("meta")).remove("__wfExpiry");
+      // (what each side notes for itself)
+      map(map(row.get("state")).get("meta")).keySet().removeIf(name -> name.startsWith("__wf"));
       row.put("schemaId", Workflows.plain((String) row.get("schemaId")));
       row.values().removeIf(value -> value == null);
       out.append(AtJson.write(plain(row))).append('\n');
