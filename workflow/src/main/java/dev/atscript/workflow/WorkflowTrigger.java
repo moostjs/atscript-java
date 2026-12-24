@@ -189,10 +189,10 @@ public final class WorkflowTrigger {
     /** Whether the token is the one of the cookie. */
     private final boolean fromCookie;
 
-    /**
-     * Whether a dead token does not matter: it is only what the browser still had, and the request names
-     * a workflow to start.
-     */
+    /** Whether nobody but the browser sent a token: it does with every request, also those of others. */
+    private final boolean cookieOnly;
+
+    /** Whether such a request names a workflow too: the token counts only if it is of that one. */
     private final boolean maybeStart;
 
     private List<WorkflowCookie> finished = List.of();
@@ -214,30 +214,24 @@ public final class WorkflowTrigger {
 
     Asked(WorkflowRequest request) {
       body = request.body() == null ? Map.of() : request.body();
-      Object found = null;
-      TokenPlace where = null;
+      Map<TokenPlace, Object> found = new LinkedHashMap<>();
       for (TokenPlace place : places) {
-        found =
+        Object there =
             switch (place) {
               case BODY -> body.get(tokenName);
               case QUERY -> request.query().apply(tokenName);
               case COOKIE -> request.cookie().apply(tokenName);
             };
-        if (!empty(found)) {
-          where = place;
-          break;
+        if (!empty(there)) {
+          found.put(place, there);
         }
       }
-      token = where == null ? null : found;
+      token = found.isEmpty() ? null : found.values().iterator().next();
       Object named = body.get(idName);
       id = named == null ? request.query().apply(idName) : named;
       fromCookie = cookies && token != null && token.equals(request.cookie().apply(tokenName));
-      maybeStart =
-          where == TokenPlace.COOKIE
-              && id != null
-              && !id.equals("")
-              && empty(body.get(tokenName))
-              && empty(request.query().apply(tokenName));
+      cookieOnly = found.keySet().equals(Set.of(TokenPlace.COOKIE));
+      maybeStart = cookieOnly && id != null && !id.equals("");
     }
 
     Object answer() {
@@ -255,7 +249,7 @@ public final class WorkflowTrigger {
         try {
           return wrapped(resume());
         } catch (Dead dead) {
-          if (!maybeStart) {
+          if (!maybeStart && !dead.elsewhere) {
             throw dead.refusal;
           }
         }
@@ -307,7 +301,7 @@ public final class WorkflowTrigger {
       C context = first(flow, contexts.apply(flow.id(), body));
       StepRun<C> run = new StepRun<>(workflows, flow, context, body.get("input"));
       run.strategy = strategyOf.apply(flow.id());
-      usedMeta = name.length() > LONGEST_ID ? Map.of() : Map.of(REQUESTED, name);
+      usedMeta = requested(name);
       return settle(run, go(run, List.of()));
     }
 
@@ -360,8 +354,8 @@ public final class WorkflowTrigger {
       }
       RequestException refusal = forbidden(flow.id(), null, resumeOnly, startOnly);
       if (refusal != null) {
-        if (maybeStart) {
-          throw new Dead(refusal);
+        if (cookieOnly) {
+          throw new Dead(refusal, true);
         }
         throw refusal;
       }
@@ -516,9 +510,17 @@ public final class WorkflowTrigger {
     private static final long serialVersionUID = 1;
     private final RequestException refusal;
 
+    /** Whether it is good, but somewhere else: here it is as if there were none. */
+    private final boolean elsewhere;
+
     Dead(RequestException refusal) {
+      this(refusal, false);
+    }
+
+    Dead(RequestException refusal, boolean elsewhere) {
       super(null, null, false, false);
       this.refusal = refusal;
+      this.elsewhere = elsewhere;
     }
   }
 
@@ -529,6 +531,10 @@ public final class WorkflowTrigger {
           "Nothing keeps states under the name \"" + name + "\"; there are " + strategies.keySet());
     }
     return out;
+  }
+
+  private static Map<String, Object> requested(String id) {
+    return id.length() > LONGEST_ID ? Map.of() : Map.of(REQUESTED, id);
   }
 
   /** What the app noted about a state, and where it waits now. */
@@ -607,12 +613,12 @@ public final class WorkflowTrigger {
       }
       start = once.get(0);
     }
-    return minted(flow, context, time, start);
+    return minted(flow, id, context, time, start);
   }
 
   /** @param strategy the name of the one the workflow starts in, whatever it is */
   public Minted mint(String id, Object context, Duration time, String strategy) {
-    return minted(known(id), context, time, strategy);
+    return minted(known(id), id, context, time, strategy);
   }
 
   private Workflows.Definition<?> known(String id) {
@@ -624,7 +630,7 @@ public final class WorkflowTrigger {
   }
 
   private <C> Minted minted(
-      Workflows.Definition<C> flow, Object given, Duration time, String start) {
+      Workflows.Definition<C> flow, String id, Object given, Duration time, String start) {
     StepRun<C> run = new StepRun<>(workflows, flow, first(flow, given), null);
     run.strategy = start;
     Engine.Outcome outcome = go(run, List.of());
@@ -637,7 +643,7 @@ public final class WorkflowTrigger {
     long own = pause.expiresAt(run);
     long asked = limit == 0 ? own : own == 0 ? limit : Math.min(limit, own);
     long over = strategy.over(asked);
-    Map<String, Object> meta = meta(Map.of(), pause.outlet(), run);
+    Map<String, Object> meta = meta(requested(id), pause.outlet(), run);
     if (over > 0) {
       meta.put(MINTED, over);
     }

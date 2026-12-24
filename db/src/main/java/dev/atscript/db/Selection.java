@@ -48,9 +48,11 @@ final class Selection {
     Set<AtColumn> out = new LinkedHashSet<>();
     boolean names = false;
     if (select == null) {
-      out.addAll(open);
+      open.stream().filter(this::told).forEach(out::add);
     } else if (select instanceof Map<?, ?> flags && flags.containsValue(0L)) {
-      open.stream().filter(column -> !excluded(column.path(), flags)).forEach(out::add);
+      open.stream()
+          .filter(column -> told(column) && !excluded(column.path(), flags))
+          .forEach(out::add);
     } else {
       names = true;
       List<String> paths = new ArrayList<>();
@@ -68,7 +70,7 @@ final class Selection {
       }
     }
     add(out, table.preferredId(), open);
-    if (table.dialect().documents()) {
+    if (table.dialect().documents() && !table.insertOnly()) {
       add(out, List.of("_id"), open);
     }
     Selected selected = table.host().selected(List.copyOf(out), select, rules);
@@ -84,7 +86,8 @@ final class Selection {
    */
   List<AtColumn> related(Object select, List<String> joined, ReadRules rules) {
     List<AtColumn> open = open(rules);
-    List<AtColumn> given = open.stream().filter(column -> rules.given(column.path())).toList();
+    List<AtColumn> given =
+        open.stream().filter(column -> told(column) && rules.given(column.path())).toList();
     Set<AtColumn> out = new LinkedHashSet<>();
     if (select == null) {
       out.addAll(given);
@@ -118,6 +121,11 @@ final class Selection {
     }
     add(out, joined, open);
     return List.copyOf(out);
+  }
+
+  /** Whether a column is read unless told otherwise: nothing names a row of a time series. */
+  private boolean told(AtColumn column) {
+    return !(table.insertOnly() && table.dialect().documents() && column.path().equals("_id"));
   }
 
   private List<AtColumn> open(ReadRules rules) {

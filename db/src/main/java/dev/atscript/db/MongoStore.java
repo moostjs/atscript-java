@@ -73,7 +73,7 @@ final class MongoStore extends RowStore {
   }
 
   private MongoCollection<Document> documents() {
-    return database.collection(table);
+    return database.collection(table, true);
   }
 
   /** Runs a write; one that breaks a key is told by that key. */
@@ -166,6 +166,18 @@ final class MongoStore extends RowStore {
   // ── Inserts ───────────────────────────────────────────────────────────────
 
   @Override
+  void checkValues(List<Map<String, Object>> rows) {
+    if (table.series() == null) {
+      return;
+    }
+    for (AtColumn column : stored) {
+      if (column.series()) {
+        rows.forEach(row -> MongoValues.stored(column, row.get(column.path())));
+      }
+    }
+  }
+
+  @Override
   List<Object> insert(List<Map<String, Object>> rows, boolean ignore) {
     if (rows.isEmpty()) {
       return List.of();
@@ -179,7 +191,7 @@ final class MongoStore extends RowStore {
       return ignoring(all);
     }
     count(all);
-    if (all.size() == 1) {
+    if (all.size() == 1 || table.series() != null) {
       store(all);
     } else {
       // (several documents are not stored as one: a refused one would leave those before it)

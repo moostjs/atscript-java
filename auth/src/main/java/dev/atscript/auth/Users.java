@@ -20,8 +20,10 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.UUID;
 import java.util.function.Function;
+import java.util.function.Predicate;
 import java.util.function.UnaryOperator;
 
 /**
@@ -688,9 +690,10 @@ public final class Users<T extends AtModel> {
    * Changes the password of a user who knows the current one. Wrong ones count as those of {@link #login}
    * do. Their devices need a second factor again.
    *
+   * @return the {@link User#passwordChanged} of the new one
    * @throws UserException as {@link #reauthenticate} and {@link #setPassword}
    */
-  public void changePassword(String id, String current, String next) {
+  public long changePassword(String id, String current, String next) {
     User<T> user = reauthenticate(id, current);
     Map<String, Object> password = checked(user, next);
     // (another new one in the meantime stays: whoever set it did not know this one)
@@ -702,37 +705,48 @@ public final class Users<T extends AtModel> {
                 : null)) {
       throw new UserException(Type.INVALID_CREDENTIALS);
     }
+    return changed(password);
+  }
+
+  private static long changed(Map<String, Object> password) {
+    return ((Number) password.get("lastChanged")).longValue();
   }
 
   /**
    * Gives a user a new password: after a recovery, or by an administrator. Their devices need a second
    * factor again.
    *
+   * @return the {@link User#passwordChanged} of the new one
    * @throws UserException {@code POLICY_VIOLATION}, {@code PASSWORD_IN_HISTORY} or {@code NOT_FOUND}
    */
-  public void setPassword(String id, String next) {
-    set(get(id), next);
+  public long setPassword(String id, String next) {
+    return set(get(id), next);
   }
 
   /**
    * Gives a user a new password in place of one that was changed at this time: for a form that waited.
    *
    * @param changed the {@link User#passwordChanged} of when the user was allowed to
-   * @return false when there is another new password meanwhile: that one stays
+   * @return the {@link User#passwordChanged} of the new one; nothing when there is another new password
+   *     meanwhile: that one stays
    * @throws UserException as {@link #setPassword(String, String)}
    */
-  public boolean setPassword(String id, String next, long changed) {
+  public OptionalLong setPassword(String id, String next, long changed) {
     Map<String, Object> password = checked(get(id), next);
-    return change(
-        id,
-        user ->
-            user.passwordChanged() == changed
-                ? untrusted(user, Values.of("password", password))
-                : null);
+    boolean done =
+        change(
+            id,
+            user ->
+                user.passwordChanged() == changed
+                    ? untrusted(user, Values.of("password", password))
+                    : null);
+    return done ? OptionalLong.of(changed(password)) : OptionalLong.empty();
   }
 
-  private void set(User<T> user, String next) {
-    write(user.id(), null, untrusted(user, Values.of("password", checked(user, next))));
+  private long set(User<T> user, String next) {
+    Map<String, Object> password = checked(user, next);
+    write(user.id(), null, untrusted(user, Values.of("password", password)));
+    return changed(password);
   }
 
   private static Map<String, Object> untrusted(User<?> user, Map<String, Object> patch) {
@@ -1010,7 +1024,21 @@ public final class Users<T extends AtModel> {
   }
 
   public void removeFactor(String id, String name) {
-    changeFactors(id, user -> without(user, name));
+    removeFactor(id, name, user -> true);
+  }
+
+  /**
+   * Removes a factor if the user, as they are at that moment, may be without it. Tells whether it did.
+   */
+  public boolean removeFactor(String id, String name, Predicate<User<T>> may) {
+    boolean[] out = new boolean[1];
+    changeFactors(
+        id,
+        user -> {
+          out[0] = may.test(user);
+          return out[0] ? without(user, name) : user.factorMaps();
+        });
+    return out[0];
   }
 
   /**

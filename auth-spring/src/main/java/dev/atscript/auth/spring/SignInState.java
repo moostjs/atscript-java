@@ -138,8 +138,18 @@ public final class SignInState {
 
   // Changing second factors
   boolean manages;
+
+  /** Whether the user shows who they are first: with a factor, or one of the next two. */
   boolean stepUp;
+
   boolean byPassword;
+
+  /** With a code to the address the account has proven: it has no password of its own yet. */
+  boolean byEmail;
+
+  /** Whether there is no factor to change yet, only one to add. */
+  boolean firstFactor;
+
   boolean stepUpDone;
   boolean sendConfirmed;
   List<String> candidates;

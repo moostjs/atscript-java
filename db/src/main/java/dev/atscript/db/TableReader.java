@@ -445,7 +445,15 @@ public final class TableReader {
       AtTable.Relation relation = table.relationNamed(entry.name());
       if (relation != null && table.visible(entry.name(), rules)) {
         ReadRules inside = rules.related(entry.name());
-        allow(QueryKind.RELATED, entry.controls(), inside);
+        // (the rules see the relations inside too)
+        Map<String, Object> controls = new LinkedHashMap<>(entry.controls());
+        if (!entry.with().isEmpty()) {
+          controls.put("$with", With.values(entry.with()));
+        }
+        allow(QueryKind.RELATED, controls, inside);
+        controls.remove("$with");
+        entry.controls().clear();
+        entry.controls().putAll(controls);
         allowRelated(table.related(relation), entry.with(), inside);
       }
     }

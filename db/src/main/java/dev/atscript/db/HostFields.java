@@ -78,12 +78,24 @@ final class HostFields {
         read.addAll(table.reading(path));
       }
     }
-    if (columns.isEmpty() && read.isEmpty() && !asked.isEmpty()) {
-      // (something has to be read of a row)
-      table.columns().values().stream()
-          .filter(column -> !column.writeOnly() && table.visible(column.path(), rules))
-          .limit(1)
-          .forEach(read::add);
+    if (columns.isEmpty() && read.isEmpty()) {
+      if (!asked.isEmpty()) {
+        // (something has to be read of a row)
+        table.columns().values().stream()
+            .filter(column -> !column.writeOnly() && table.visible(column.path(), rules))
+            .limit(1)
+            .forEach(read::add);
+      }
+      // (exclusions that leave nothing are refused by reading rows, not by counting them)
+      boolean names =
+          rules.namesFields()
+              || select != null
+                  && !(select instanceof Map<?, ?> flags && flags.containsValue(0L));
+      if (read.isEmpty()
+          && names
+          && inputs.keySet().stream().anyMatch(name -> asked(name, select) && rules.given(name))) {
+        throw RequestException.invalidQuery("$select", "it excludes every field");
+      }
     }
     return new Selected(columns, asked, List.copyOf(read));
   }

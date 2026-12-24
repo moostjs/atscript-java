@@ -260,6 +260,20 @@ final class TotalsReader {
     return answer(where, inner, level, count, inner.arithmetic() || level.arithmetic());
   }
 
+  /** MongoDB keeps the time of a series as a date, which it does not add up. */
+  private void checkSeriesTime(Map<String, Object> entry) {
+    Object fn = entry.get("$fn");
+    if ((fn.equals("sum") || fn.equals("avg"))
+        && entry.get("$field") instanceof String time
+        && table.columns().containsKey(time)
+        && table.columns().get(time).series()) {
+      throw refused(
+          fn + "(\"" + time
+              + "\") — the time of a @db.mongo.timeseries table has no sum or average; use"
+              + " min, max, first, last or a calendar bucket");
+    }
+  }
+
   private List<Map<String, Object>> answer(
       Condition where, TotalsLevel level, TotalsLevel outer, boolean count, boolean arithmetic) {
     try {
@@ -614,6 +628,11 @@ final class TotalsReader {
                   + "\" in $groupBy — quantity-ref-tagged fields must be grouped by their"
                   + " dimension");
         }
+      }
+    }
+    for (Object item : list(level.get("$select"))) {
+      if (Aggregates.isAggregateExpr(item)) {
+        checkSeriesTime(Values.object(item));
       }
     }
     // (a mere number of groups adds nothing up)

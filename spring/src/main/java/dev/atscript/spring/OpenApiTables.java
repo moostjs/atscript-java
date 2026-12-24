@@ -223,7 +223,9 @@ final class OpenApiTables implements GlobalOperationComponentsCustomizer, Global
 
     private boolean has(Method method) {
       return switch (method.getName()) {
-        case "query", "pages", "one", "meta" -> true;
+        case "query", "pages", "meta" -> true;
+        // (a list has no facts)
+        case "one" -> facts == null || offers("one");
         case "geo", "insert", "replace", "update", "remove" -> offers(method.getName());
         case "removeByKey" -> offers("remove");
         case "form", "actions" -> hasActions();

@@ -59,13 +59,12 @@ class TableMetaTest {
         String want = Values.canonical(expected.get(key));
         String have = Values.canonical(got.get(key));
         // (MySQL before 9: the other side says so until it has asked the database)
-        boolean meaning =
-            key.equals("vectorSearchable") && table.dialect() == MysqlDialect.INSTANCE;
-        // (the other side tells of a search it refuses: nobody may read what it finds rows by)
-        if (Set.of("searchable", "searchIndexes").contains(key) && !table.writeOnly().isEmpty()) {
+        if (table.dialect() == MysqlDialect.INSTANCE
+            && Set.of("vectorSearchable", "searchIndexes").contains(key)
+            && got.get("vectorSearchable").equals(false)) {
           continue;
         }
-        if (!want.equals(have) && !(meaning && have.equals("false"))) {
+        if (!want.equals(have)) {
           wrong.add(entry.getKey() + " " + key + "\n  expected " + clip(want, have) + "\n  got      "
               + clip(have, want));
         }

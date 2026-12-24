@@ -250,6 +250,8 @@ const kinds: any[] = [
   { accessTtl: 60_000, refresh: { ttl: 300_000, rotation: 'none' } },
   { accessTtl: 60_000 },
   { accessTtl: 60_000, refresh: { ttl: 300_000, rotation: 'sliding', rotationGraceMs: 0, reuseResponse: 'user' }, trackLastSeen: 'validate' },
+  { accessTtl: 60_000, refresh: { ttl: 300_000, rotation: 'sliding', rotationGraceMs: 5000 }, maxConcurrent: 3, onLimit: 'evict-oldest' },
+  { accessTtl: 60_000, refresh: { ttl: 300_000, rotation: 'always', rotationGraceMs: 5000 }, maxConcurrent: 2, onLimit: 'reject' },
 ]
 const auths = kinds.map(one => new AuthCredential<any>({ store: credentials as never, tokens: { hashAtRest: true }, ...one }))
 const held: { user: string; access?: string; refresh?: string; kind: number }[] = []
@@ -261,7 +263,7 @@ for (let i = 0; i < Number(args.count) / 2; i++) {
   const recent = held.slice(-12)
   const one = recent.length > 0 && chance(0.95) ? pick(recent) : { user: 'nobody', access: 'no token', refresh: 'no token', kind: 0 }
   // (mostly as it began; a changed setting has to do as well)
-  const at = chance(0.95) ? one.kind : Math.floor(next() * kinds.length)
+  const at = chance(0.9) ? one.kind : Math.floor(next() * kinds.length)
   const auth = auths[at]!
   const sessions = async () => (await auth.listSessions(one.user, { kind: '*' } as never)).map(s => s.sessionId)
   const cards: [number, string, () => Promise<unknown[]>, (...a: any[]) => unknown, number?][] = [

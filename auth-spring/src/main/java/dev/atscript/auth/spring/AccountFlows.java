@@ -100,7 +100,6 @@ final class AccountFlows<T extends AtModel> {
     flows.step(out, "username", this::username);
     flows.step(out, "accept", this::accept);
     flows.step(out, "accepted", this::accepted);
-    flows.step(out, "addresses", this::addressesDue);
   }
 
   // ── The workflows ─────────────────────────────────────────────────────────
@@ -109,14 +108,6 @@ final class AccountFlows<T extends AtModel> {
     steps.loop(
         state -> !state.verified && !state.aborted,
         round -> round.step("prove", state -> !state.codeSent()).step("proved"));
-  }
-
-  private static void addresses(SignInFlows.Steps steps) {
-    steps
-        .step("ask-email", state -> state.emailDue() && state.email == null)
-        .step("check-email", SignInState::emailDue)
-        .step("ask-phone", state -> state.phoneDue() && state.phone == null)
-        .step("check-phone", SignInState::phoneDue);
   }
 
   private static Flow<SignInState> recovery() {
@@ -151,10 +142,6 @@ final class AccountFlows<T extends AtModel> {
         .step("new-password")
         .step("accept")
         .step("save-consents", state -> state.decidedAt != 0)
-        .step("addresses")
-        .when(state -> true, AccountFlows::addresses)
-        .step("only-factor")
-        .when(state -> true, SignInFlows::secondFactor)
         .step("first-login")
         .step("signed-up");
     return out;
@@ -176,8 +163,6 @@ final class AccountFlows<T extends AtModel> {
         .step("accept")
         .step("save-consents", state -> state.decidedAt != 0)
         .step("handle", state -> state.enrolled && !state.handleDone)
-        .step("addresses")
-        .when(state -> true, AccountFlows::addresses)
         .step("accepted");
     return out;
   }
@@ -543,6 +528,7 @@ final class AccountFlows<T extends AtModel> {
     SignInState state = step.context();
     if (app.recoveryUnlocks(state)) {
       users.unlock(state.userId);
+      flows.forgetTries(state.typed);
     }
     app.afterRecovery(state);
     User<T> user = users.get(state.userId);
@@ -557,10 +543,7 @@ final class AccountFlows<T extends AtModel> {
       return null;
     }
     // (a new password is no second factor)
-    if (app.signsInAfterRecovery(state)
-        && user.active()
-        && !users.isLocked(user)
-        && !owesMore(state, user)) {
+    if (app.signsInAfterRecovery(state) && maySignIn(user) && !owesFactor(state, user, true)) {
       signIn(step, user, null);
       return null;
     }
@@ -574,33 +557,34 @@ final class AccountFlows<T extends AtModel> {
     return null;
   }
 
-  /** Whether there is more to a sign-in than the password: then it is done with the form for that. */
-  private boolean owesMore(SignInState state, User<T> user) {
-    Factors.Need need = app.factors(state).need();
-    return need == Factors.Need.REQUIRED
-        || need != Factors.Need.NONE && SignInFlows.hasFactor(user)
-        || user.lastLogin() == 0
-        || app.needsEmail(state) && !has(user, EMAIL)
-        || app.needsPhone(state) && !has(user, SMS);
+  /** (a lock whose time is over goes with this) */
+  private boolean maySignIn(User<T> user) {
+    try {
+      users.checkCanSignIn(user.id());
+      return true;
+    } catch (UserException e) {
+      if (e.type() == UserException.Type.INACTIVE || e.type() == UserException.Type.LOCKED) {
+        return false;
+      }
+      throw e;
+    }
   }
 
-  private static boolean has(User<?> user, String method) {
-    return user.factors().stream().anyMatch(one -> one.confirmed() && one.name().equals(method));
+  /** Whether a sign-in asks for a second factor, or has the user set one up: then it is done with its form. */
+  private boolean owesFactor(SignInState state, User<T> user, boolean recovered) {
+    Factors.Need need = app.factors(state).need();
+    return need != Factors.Need.NONE
+        && (SignInFlows.hasFactor(user) ? recovered : need == Factors.Need.REQUIRED);
   }
 
   /** @param message what the user is told, or null */
   private void signIn(StepRun<SignInState> step, User<T> user, String message) {
     SignInState state = step.context();
-    if (users.isLocked(user)) {
-      step.finish(Finish.done().message(Finish.Level.ERROR, flows.text("AOOTH_ACCOUNT_LOCKED")));
-      return;
-    }
-    flows.forgetTries(user.username());
     state.firstLogin = user.lastLogin() == 0;
     users.recordLogin(user.id(), false);
     app.afterLogin(state);
-    if (!users.get(user.id()).active()) {
-      throw RequestException.forbidden("Account is not active", "AOOTH_USER_INACTIVE", Map.of());
+    if (!maySignIn(users.get(user.id()))) {
+      throw inactive();
     }
     Finish finish = flows.started(state);
     if (message != null) {
@@ -649,17 +633,30 @@ final class AccountFlows<T extends AtModel> {
     state.newPassword = true;
     state.passwordReason = "INITIAL";
     state.factors = Factors.none();
-    if (app.factors(state).need() == Factors.Need.REQUIRED) {
-      state.factors = app.factors(state);
-      state.verified = false;
-    }
     return null;
+  }
+
+  private static RequestException inactive() {
+    return RequestException.forbidden("Account is not active", null, null);
+  }
+
+  /** The new user signs in by themselves. */
+  private void toSignIn(StepRun<SignInState> step) {
+    step.finish(Finish.done().go(Go.to(set.loginUrl(), "fresh-login-required")));
   }
 
   private Pause signedUp(StepRun<SignInState> step) {
     SignInState state = step.context();
     app.afterSignUp(state);
-    signIn(step, users.get(state.userId), null);
+    User<T> user = users.get(state.userId);
+    if (!maySignIn(user)) {
+      throw inactive();
+    }
+    if (owesFactor(state, user, false)) {
+      toSignIn(step);
+    } else {
+      signIn(step, user, null);
+    }
     return null;
   }
 
@@ -677,9 +674,9 @@ final class AccountFlows<T extends AtModel> {
   private Pause invite(StepRun<SignInState> step) {
     SignInState state = step.context();
     SignInForm form = SignInForm.INVITATION;
-    Session session = SignInFlows.session();
+    Session session = AtAuthController.signedIn();
     if (!app.mayInvite(state, session)) {
-      throw RequestException.forbidden("Not allowed", "FORBIDDEN", Map.of());
+      throw SignInFlows.refused(403, "Forbidden", "AOOTH_INVITE_NOT_ALLOWED");
     }
     state.rolesToGive = List.copyOf(app.rolesToGive(state, session));
     FormInput<SignInFlows.Values> in = flows.read(step, form);
@@ -935,25 +932,14 @@ final class AccountFlows<T extends AtModel> {
     return null;
   }
 
-  /** The addresses the app needs, of a user who has just become one. */
-  private Pause addressesDue(StepRun<SignInState> step) {
-    SignInState state = step.context();
-    User<T> user = users.get(state.userId);
-    // (from here on it is a user as any other)
-    state.proven = false;
-    // (the one a code or a link went to is known)
-    state.needsEmail = user.verifiedEmail() == null && app.needsEmail(state);
-    state.needsPhone = !has(user, SMS) && app.needsPhone(state);
-    return null;
-  }
-
   private Pause accepted(StepRun<SignInState> step) {
     SignInState state = step.context();
     app.afterInvitation(state);
-    if (app.signsInAfterInvitation(state)) {
-      signIn(step, users.get(state.userId), flows.text("AOOTH_ACCOUNT_CREATED"));
+    User<T> user = users.get(state.userId);
+    if (app.signsInAfterInvitation(state) && maySignIn(user)) {
+      signIn(step, user, flows.text("AOOTH_ACCOUNT_CREATED"));
     } else {
-      step.finish(Finish.done().go(Go.to(set.loginUrl(), "fresh-login-required")));
+      toSignIn(step);
     }
     return null;
   }

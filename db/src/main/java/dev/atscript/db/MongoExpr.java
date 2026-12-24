@@ -7,6 +7,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
+import org.bson.BsonRegularExpression;
 import org.bson.Document;
 import org.bson.types.Decimal128;
 
@@ -120,7 +121,9 @@ final class MongoExpr implements FilterVisitor<Document> {
       }
       default -> {}
     }
-    Object stored = MongoFilter.operand(column, op, value);
+    Object given = MongoFilter.operand(column, op, value);
+    Object patterns = MongoFilter.patterned(column, op, given, MongoFilter.BINARY, false);
+    Object stored = patterns == null ? given : patterns;
     return switch (op) {
       case "$eq" -> equal(field, stored);
       case "$ne" -> not(equal(field, stored));
@@ -145,6 +148,9 @@ final class MongoExpr implements FilterVisitor<Document> {
   private static Document equal(String field, Object value) {
     if (value == null) {
       return when(new Document("$isArray", field), of("$in", null, field), isNull(field));
+    }
+    if (value instanceof BsonRegularExpression pattern) {
+      return each(field, one -> texts(one, pattern.getPattern(), pattern.getOptions()));
     }
     Document same = of("$eq", field, literal(value));
     return value instanceof List
@@ -176,13 +182,12 @@ final class MongoExpr implements FilterVisitor<Document> {
   private static Document matches(AtColumn column, String field, String source, String flags) {
     return column.kinds().integerText()
         ? digits(field, source, flags)
-        : each(
-            field,
-            one ->
-                when(
-                    of("$eq", new Document("$type", one), "string"),
-                    match(one, source, flags),
-                    false));
+        : each(field, one -> texts(one, source, flags));
+  }
+
+  private static Document texts(String field, String source, String flags) {
+    return when(
+        of("$eq", new Document("$type", field), "string"), match(field, source, flags), false);
   }
 
   private static Document match(Object input, String source, String flags) {

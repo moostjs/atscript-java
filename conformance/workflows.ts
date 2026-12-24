@@ -295,9 +295,6 @@ const FITS: Record<string, () => unknown> = {
 }
 const ACTIONS: Record<string, string[]> = { NameForm: ['skip'], ActionForm: ['resend', 'skip', 'lookup', 'row'], DraftForm: ['save', 'forget', 'cancel'], OrderForm: ['x'] }
 
-/** The workflow of a token: what a cookie does for a request that names another one differs on purpose. */
-const flowOf = new Map<string, string>()
-
 /** Which form the client of a token was asked for. */
 const forms = new Map<string, string>()
 function input(form: string | undefined): unknown {
@@ -348,11 +345,6 @@ for (let i = -FORMS.length * 40; i < Number(args.count); i++) {
     if (typeof id === 'string' && chance(0.15)) query.wfid = id
     else body.wfid = id
   }
-  if (sentCookie && !body.wfs && !query.wfs && (body.wfid ?? query.wfid)) {
-    delete query.wfid
-    body.wfid = flowOf.get(sentCookie) ?? body.wfid
-    if (!flowOf.has(sentCookie) || !triggers.cookie.allow.includes(body.wfid)) delete body.wfid
-  }
   if (starts ? chance(0.3) : chance(0.92)) body.input = input(from && forms.get(from.token))
   if (starts && chance(0.3)) body.seed = pick(['from the client', 3])
   const language = chance(0.4) ? 'de' : ''
@@ -371,8 +363,6 @@ for (let i = -FORMS.length * 40; i < Number(args.count); i++) {
   const request = [trigger, language, named(query), named(body), sentCookie ? named(sentCookie) : null]
   for (const token of tokens) {
     met(token, trigger)
-    const id = flowOf.get(body.wfs as string) ?? flowOf.get(query.wfs!) ?? flowOf.get(sentCookie!) ?? body.wfid ?? query.wfid
-    if (typeof id === 'string') flowOf.set(token, id.replace(/^\/+/, ''))
     const asks = answer?.inputRequired?.payload
     const form = asks?.type?.props && formNames.get(JSON.stringify(Object.keys(asks.type.props)))
     if (form) forms.set(token, form)

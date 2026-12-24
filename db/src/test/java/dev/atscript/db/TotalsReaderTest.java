@@ -171,7 +171,9 @@ class TotalsReaderTest {
 
   /** What the TypeScript server fails at on MongoDB. */
   private static boolean betterOnMongo(String expected, String got) {
-    return expected.startsWith("500")
+    // (it adds a derived field to the number of groups, as if that were a row)
+    return expected.matches("200 \\[\\{\"count\":\\d+,\"\\w+\":null}]") && got.contains("count")
+        || expected.startsWith("500")
         && (got.startsWith("500")
             || expected.contains("cannot contain '.'")
             || expected.contains("can't $divide by zero") && got.startsWith("200"));

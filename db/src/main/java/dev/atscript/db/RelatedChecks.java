@@ -23,6 +23,7 @@ import static dev.atscript.db.RelatedEntries.together;
 import static dev.atscript.db.RelatedEntries.with;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
@@ -43,6 +44,10 @@ final class RelatedChecks {
     /** What a row in between holds to link an existing row, by the entry that names it. */
     final Map<Object, Object> links = new IdentityHashMap<>();
   }
+
+  /** Why rows of a table that are only inserted are no related rows of a write. */
+  static final String ON_THEIR_OWN =
+      "its rows and related rows are written on their own, not in one nested write";
 
   /** The changes of rows referred to; {@code index} is the place of the row that refers to it. */
   record Patches(AtTable.Relation relation, List<Integer> index, List<Map<String, Object>> rows) {}
@@ -129,6 +134,16 @@ final class RelatedChecks {
     return writers.of(target);
   }
 
+  /** Rows that are only ever inserted are not a part of a nested write, which is one transaction. */
+  private void refuseInsertOnly(AtTable.Relation relation) {
+    AtTable between = relation.via() == null ? null : table.between(relation);
+    for (AtTable one : Arrays.asList(table.related(relation), between)) {
+      if (one != null && one.insertOnly()) {
+        throw RequestException.insertOnly(one, ON_THEIR_OWN, relation.name());
+      }
+    }
+  }
+
   /** Whether any row is given: an empty list asks for nothing. */
   private static boolean given(List<Map<String, Object>> rows, AtTable.Relation relation) {
     for (Map<String, Object> row : rows) {
@@ -163,6 +178,9 @@ final class RelatedChecks {
     for (AtTable.Relation relation : table.relations()) {
       if (!carry(rows, relation)) {
         continue;
+      }
+      if (given(rows, relation)) {
+        refuseInsertOnly(relation);
       }
       RowWriter writer = writer(relation, rows);
       if (writer == null) {
@@ -295,6 +313,7 @@ final class RelatedChecks {
   Plan plan(List<Map<String, Object>> rows, WriteMode mode, Level level) {
     for (AtTable.Relation relation : table.relations()) {
       if (!to(relation) && carry(rows, relation)) {
+        refuseInsertOnly(relation);
         requireKeyLinks(relation, rows);
       }
     }
@@ -385,6 +404,7 @@ final class RelatedChecks {
                 + " with $replace instead");
       }
       requireKeys(removed, key, relation, "$remove");
+      removed.forEach(entry -> claims.add(new Claim(parent, entry, "$remove")));
     }
     Set<String> out = new HashSet<>();
     if (claims.isEmpty()) {
@@ -399,10 +419,16 @@ final class RelatedChecks {
             level.below(relation).reads());
     for (Claim claim : claims) {
       Map<String, Object> row = stored.get(claim.entry);
-      if (row == null) {
+      // (a key can name another row itself, where the reference is a part of it)
+      boolean elsewhere =
+          key.contains(field)
+              && (claim.op.equals("$update") || claim.op.equals("$remove"))
+              && !same(claim.entry.get(field), claim.parent);
+      if (row == null && !elsewhere) {
         continue;
       }
-      if (!same(row.get(field), claim.parent)
+      if (row == null
+          || !same(row.get(field), claim.parent)
           && !(claim.parent instanceof String
               && writer.count(both(only(claim.entry, key), Map.of(field, claim.parent))) > 0)) {
         String label =
@@ -413,7 +439,9 @@ final class RelatedChecks {
             "Cannot " + claim.op + " '" + relation.name() + "' — record [" + label
                 + "] is not a child of this record");
       }
-      out.add(text(claim.entry, key));
+      if (!claim.op.equals("$remove")) {
+        out.add(text(claim.entry, key));
+      }
     }
     return out;
   }
@@ -625,6 +653,7 @@ final class RelatedChecks {
           continue;
         }
         if (!to(relation)) {
+          refuseInsertOnly(relation);
           requireKeyLinks(relation, rows);
         } else if (mode == WriteMode.REPLACE) {
           requireReferredKeys(relation, rows);

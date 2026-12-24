@@ -1,11 +1,15 @@
 package dev.atscript.db;
 
+import com.mongodb.MongoCommandException;
 import com.mongodb.MongoException;
 import com.mongodb.client.ClientSession;
 import com.mongodb.client.MongoClient;
 import com.mongodb.client.MongoCollection;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -23,6 +27,8 @@ public final class MongoDatabase implements Database {
   private static final Pattern ZONE =
       Pattern.compile("time zone identifier:\\s*\"([^\"]*)\"");
   private static final int BAD_VALUE = 2;
+  private static final int IS_THERE = 48;
+  private static final System.Logger LOG = System.getLogger(MongoDatabase.class.getName());
 
   /** The server has no Atlas Search. */
   private static final int NO_SEARCH = 31082;
@@ -33,6 +39,9 @@ public final class MongoDatabase implements Database {
   private final MongoClient client;
   private final String name;
   private final FieldCipher cipher;
+
+  /** The time series that were found, or made. */
+  private final Set<String> series = ConcurrentHashMap.newKeySet();
 
   /** Whether the server has transactions; null as long as it was not asked. */
   private volatile Boolean transactions;
@@ -56,8 +65,59 @@ public final class MongoDatabase implements Database {
     return cipher;
   }
 
-  MongoCollection<Document> collection(AtTable table) {
-    return client.getDatabase(name).getCollection(table.name());
+  /** @param write whether rows are to be stored, for which the collection has to be there */
+  MongoCollection<Document> collection(AtTable table, boolean write) {
+    if (table.series() != null && !series.contains(table.name()) && holds(table, write)) {
+      series.add(table.name());
+    }
+    return collection(table.name());
+  }
+
+  /**
+   * Whether the time series of a table is there. The first row stored would make an ordinary
+   * collection, in which a time finds nothing: it is made here. Anything else by that name is refused.
+   */
+  private boolean holds(AtTable table, boolean write) {
+    Document live = live(table.name());
+    if (live == null && write) {
+      if (live(table.name() + "__recreate") != null) {
+        throw new IllegalStateException(
+            "Time series \"" + table.name() + "\" is being recreated: its rows are in \"" + table.name()
+                + "__recreate\" until schema sync has finished");
+      }
+      Document create = new Document("create", table.name());
+      table.series().forEach((name, value) -> create.append(name, MongoValues.plain(value)));
+      try {
+        client.getDatabase(name).runCommand(create);
+      } catch (MongoCommandException e) {
+        // (another server may just have made it)
+        if (e.getErrorCode() != IS_THERE) {
+          throw e;
+        }
+      }
+      live = live(table.name());
+    }
+    if (live == null) {
+      return false;
+    }
+    Document options = live.get("options", new Document()).get("timeseries", new Document());
+    Map<String, Object> wanted = Values.object(table.series().get("timeseries"));
+    if (!Objects.equals(options.get("timeField"), wanted.get("timeField"))
+        || !Objects.equals(options.get("metaField"), wanted.get("metaField"))) {
+      LOG.log(
+          System.Logger.Level.ERROR,
+          "Collection \"" + table.name() + "\" is not the time series of its model: run schema sync");
+      throw RequestException.schemaMismatch();
+    }
+    return true;
+  }
+
+  private Document live(String collection) {
+    return client
+        .getDatabase(name)
+        .listCollections()
+        .filter(new Document("name", collection))
+        .first();
   }
 
   MongoCollection<Document> collection(String collection) {

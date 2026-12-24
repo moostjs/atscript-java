@@ -299,7 +299,7 @@ final class RelatedRows {
         for (Map<String, Object> entry : objects(ops.get("$remove"))) {
           removed.add(with(only(entry, key), field, parent));
         }
-        writer.removeAll(any(removed), below.reads());
+        inside(name, () -> writer.removeAll(any(removed), below.reads()));
       }
       if (!objects(ops.get("$update")).isEmpty()) {
         List<Map<String, Object>> updated = with(ops.get("$update"), field, parent);
@@ -414,7 +414,7 @@ final class RelatedRows {
     }
     Map<String, Object> of = parentIs(field, parent);
     if (there == null) {
-      writer.removeAll(of, below.reads());
+      inside(name, () -> writer.removeAll(of, below.reads()));
     } else {
       Set<String> known = new HashSet<>();
       there.forEach(row -> known.add(text(row, key)));
@@ -443,7 +443,7 @@ final class RelatedRows {
         }
       }
       if (!gone.isEmpty()) {
-        writer.removeAll(any(gone), below.reads());
+        inside(name, () -> writer.removeAll(any(gone), below.reads()));
       }
       if (!replaced.isEmpty()) {
         inside(name, () -> writer.replaceAll(replaced, field, strict(replaced, key, owned), below));

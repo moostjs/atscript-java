@@ -72,7 +72,12 @@ function adapterOf(driver: unknown): unknown {
 /** `driver`: one of `driverOf`, or one that records the statements sent to PostgreSQL. */
 export async function openTables(rootDir: string, driver: unknown, without?: string[], plugins: TAtscriptPlugin[] = []): Promise<TOpened> {
   // (MongoDB has one text index for a collection: a table with several is none there, nor what refers to it)
-  const exclude = [...(without ?? []), driver instanceof Mongo ? '**/search.as' : '**/mongo.as']
+  // (SQLite has no collation by the name of 'unicode')
+  const exclude = [
+    ...(without ?? []),
+    driver instanceof Mongo ? '**/search.as' : '**/mongo.as',
+    ...(driver instanceof BetterSqlite3Driver ? ['**/swatches.as'] : []),
+  ]
   const models = await loadModels({ rootDir, exclude, plugins: [dbPlugin(), MongoPlugin(), PostgresPlugin(), ...plugins] })
   const space = new db.DbSpace(() => adapterOf(driver) as never, {
     encryption: { defaultKeyId: 'k', keys: { k: KEY } },

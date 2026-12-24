@@ -386,8 +386,11 @@ final class SignInFlows<T extends AtModel> {
                             .when(SignInState::byMessage, SignInFlows::code)
                             .step("check-app", state -> !state.verified && TOTP.equals(state.method))))
         .step("password-again", state -> state.byPassword && !state.verified)
-        .step("shown", state -> !state.aborted && (state.stepUp || state.byPassword) && !state.stepUpDone)
-        .step("menu", state -> !state.aborted && state.stepUp && state.action == null)
+        .step("shown", state -> !state.aborted && state.stepUp && !state.stepUpDone)
+        .step(
+            "menu",
+            state ->
+                !state.aborted && state.stepUp && !state.firstFactor && state.action == null)
         .step("remove", state -> !state.aborted && "remove".equals(state.action))
         .when(
             state ->
@@ -423,7 +426,7 @@ final class SignInFlows<T extends AtModel> {
   }
 
   static RequestException sessionNeeded() {
-    return RequestException.forbidden("Sign in to do this", "AOOTH_SESSION_REQUIRED", Map.of());
+    return RequestException.forbidden("Sign in to do this", "AOOTH_SESSION_REQUIRED", null);
   }
 
   /** The session of the user; not a token they have made for a program. */
@@ -606,6 +609,7 @@ final class SignInFlows<T extends AtModel> {
                       ? "AOOTH_ACCOUNT_LOCKED"
                       : "INVALID_CREDENTIALS"));
     }
+    forgetTries(sent.text("username"));
     found(step, found.user());
     return null;
   }
@@ -635,7 +639,6 @@ final class SignInFlows<T extends AtModel> {
   void found(StepRun<SignInState> step, User<T> user) {
     SignInState state = step.context();
     once(step);
-    forgetTries(state.typed == null ? typed(step.input(), "username") : state.typed);
     state.userId = user.id();
     state.firstLogin = user.lastLogin() == 0;
     state.passwordStamp = user.passwordChanged();
@@ -661,8 +664,7 @@ final class SignInFlows<T extends AtModel> {
 
   /**
    * Whether someone who could not sign in is told that the account is locked. Every name is counted for
-   * this, and that alone says it, whether there is an account or not: or the message would say which have
-   * one.
+   * this, whether there is an account or not: or the message would say which have one.
    */
   private boolean readsLocked(UserException e, String name) {
     boolean locked = e.type() == UserException.Type.LOCKED;
@@ -674,7 +676,7 @@ final class SignInFlows<T extends AtModel> {
     }
     Lockout lockout = users.lockout();
     if (lockout.attempts() == 0) {
-      return false;
+      return locked;
     }
     String lock = "locked:" + tries(name);
     String tried = MemoryCounters.CHEAP + tries(name);
@@ -684,6 +686,16 @@ final class SignInFlows<T extends AtModel> {
       }
       return true;
     }
+    if (locked) {
+      // (by the app, or by tries under another name)
+      countTry(lock, tried, lockout);
+      return true;
+    }
+    countTry(lock, tried, lockout);
+    return false;
+  }
+
+  private void countTry(String lock, String tried, Lockout lockout) {
     long tries = counters.hit(tried, TRIED);
     if (tries > 1) {
       counters.keep(tried, TRIED);
@@ -692,7 +704,6 @@ final class SignInFlows<T extends AtModel> {
       counters.hit(lock, lockout.time().isZero() ? TRIED : lockout.time());
       counters.reset(tried);
     }
-    return false;
   }
 
   private static String tries(String name) {
@@ -761,13 +772,17 @@ final class SignInFlows<T extends AtModel> {
     try {
       if (state.invited) {
         accounts.claim(step, next);
-      } else if (!users.setPassword(state.userId, next, state.passwordFormStamp)) {
-        throw refused(410, "Gone", "PASSWORD_CHANGED_SIGN_IN_AGAIN");
+        state.passwordStamp = users.get(state.userId).passwordChanged();
+      } else {
+        state.passwordStamp =
+            users
+                .setPassword(state.userId, next, state.passwordFormStamp)
+                .orElseThrow(() -> refused(410, "Gone", "PASSWORD_CHANGED_SIGN_IN_AGAIN"));
+        step.renewToken();
       }
     } catch (UserException e) {
       return wrong(step, SignInForm.NEW_PASSWORD, "newPassword", text(e));
     }
-    state.passwordStamp = users.get(state.userId).passwordChanged();
     state.passwordFormStamp = null;
     state.passwordReason = null;
     state.passwordTexts = null;
@@ -868,7 +883,8 @@ final class SignInFlows<T extends AtModel> {
     if (state.passwordStamp != null && state.passwordStamp != user.passwordChanged()) {
       throw refused(410, "Gone", "PASSWORD_CHANGED_SIGN_IN_AGAIN");
     }
-    if (!user.active()) {
+    // (a token of before there was a factor does not add one more, or change it)
+    if (!user.active() || state.firstFactor && hasFactor(user)) {
       throw signInAgain();
     }
     if (state.verified) {
@@ -919,17 +935,13 @@ final class SignInFlows<T extends AtModel> {
       if (state.onlyDropped) {
         out = usable.isEmpty() ? all : usable;
       }
+    } else if (state.byEmail && user.verifiedEmail() != null) {
+      out = List.of(new SecondFactor(EMAIL, true, user.verifiedEmail()));
     } else if (out.isEmpty()) {
       throw signInAgain();
     }
-    String first = user.defaultFactor();
-    state.choices =
-        out.stream()
-            .map(
-                one ->
-                    new SignInState.Choice(
-                        one.name(), one.name(), one.masked(), one.name().equals(first)))
-            .toList();
+    String first = state.byEmail ? EMAIL : user.defaultFactor();
+    state.choices = choices(out, first);
     List<String> names = out.stream().map(SecondFactor::name).toList();
     if (!names.contains(state.method)) {
       state.method = null;
@@ -941,6 +953,15 @@ final class SignInFlows<T extends AtModel> {
       state.method = names.get(0);
     }
     return null;
+  }
+
+  private static List<SignInState.Choice> choices(List<SecondFactor> factors, String first) {
+    return factors.stream()
+        .map(
+            one ->
+                new SignInState.Choice(
+                    one.name(), one.name(), one.masked(), one.name().equals(first)))
+        .toList();
   }
 
   private Pause choose(StepRun<SignInState> step) {
@@ -989,12 +1010,18 @@ final class SignInFlows<T extends AtModel> {
   /** Sends a code to the second factor that was chosen. */
   private Pause send(StepRun<SignInState> step) {
     SignInState state = step.context();
+    User<T> user = users.get(state.userId);
     String address =
-        users.get(state.userId).factors().stream()
-            .filter(one -> one.confirmed() && one.name().equals(state.method))
-            .map(SecondFactor::value)
-            .findFirst()
-            .orElseThrow(SignInFlows::signInAgain);
+        state.byEmail
+            ? user.verifiedEmail()
+            : user.factors().stream()
+                .filter(one -> one.confirmed() && one.name().equals(state.method))
+                .map(SecondFactor::value)
+                .findFirst()
+                .orElse(null);
+    if (address == null) {
+      throw signInAgain();
+    }
     boolean may = codes.maySend(SignInCodes.target("factor", state.userId, address), state.userId, ip());
     String code = codes.make(state, binding(state, address), may);
     may = may && send(SignInMessage.Kind.CODE, state.method, address, code);
@@ -1085,7 +1112,7 @@ final class SignInFlows<T extends AtModel> {
                 : wrong(step, SignInForm.APP_CODE, "code", text("AOOTH_INVALID_CODE"));
         case INACTIVE -> wrong(step, SignInForm.APP_CODE, "code", text("AOOTH_INVALID_CODE"));
         case MFA_NOT_CONFIGURED -> throw refused(400, "Bad Request", "TOTP_NOT_CONFIGURED");
-        default -> throw e.answer();
+        default -> throw e;
       };
     }
     verified(step, in.value());
@@ -1520,7 +1547,13 @@ final class SignInFlows<T extends AtModel> {
   private Pause sessionLimit(StepRun<SignInState> step) {
     SignInState state = step.context();
     SessionLimit limit = app.sessionLimit(state);
-    if (limit == null || sessions.of(state.userId).size() < limit.most()) {
+    if (limit == null) {
+      return null;
+    }
+    // (who is refused could not end a session nobody is at any more)
+    int there =
+        limit.refuses() ? sessions.active(state.userId) : sessions.of(state.userId).size();
+    if (there < limit.most()) {
       return null;
     }
     if (limit.refuses()) {
@@ -1666,7 +1699,8 @@ final class SignInFlows<T extends AtModel> {
     }
     String next = password(step, form, in.value());
     try {
-      users.changePassword(state.userId, in.value().text("currentPassword"), next);
+      state.passwordStamp =
+          users.changePassword(state.userId, in.value().text("currentPassword"), next);
     } catch (UserException e) {
       return switch (e.type()) {
         case LOCKED -> ask(step, form).error(text("AOOTH_ACCOUNT_LOCKED"));
@@ -1674,7 +1708,6 @@ final class SignInFlows<T extends AtModel> {
         default -> wrong(step, form, "newPassword", text(e));
       };
     }
-    state.passwordStamp = users.get(state.userId).passwordChanged();
     if (app.endsOtherSessions(state)) {
       sessions.revokeAll(state.userId);
       users.forgetDevices(state.userId);
@@ -1693,15 +1726,29 @@ final class SignInFlows<T extends AtModel> {
     state.factors = app.factors(state);
     state.fixed = List.copyOf(app.fixedFactors(state));
     List<String> has = factors(user, null).stream().map(SecondFactor::name).toList();
-    List<String> methods = state.factors.methods();
-    state.candidates = methods.stream().filter(one -> !has.contains(one)).toList();
-    state.stepUp = !has.isEmpty();
-    // (a session alone does not add the first one: it may be the one of an open laptop)
-    state.byPassword =
-        has.stream().noneMatch(methods::contains) && !(has.isEmpty() && state.candidates.isEmpty());
+    state.candidates = missing(state, has);
+    state.firstFactor = has.isEmpty();
+    // (a session alone changes nothing: it may be the one of an open laptop)
+    if (!has.isEmpty() || !state.candidates.isEmpty()) {
+      state.stepUp = true;
+      if (has.stream().noneMatch(state.factors.methods()::contains)) {
+        state.byPassword = !user.initialPassword();
+        state.byEmail = !state.byPassword && user.verifiedEmail() != null;
+        if (!state.byPassword && !state.byEmail) {
+          state.stepUp = false;
+          state.blocked = "sign-in-again";
+          state.aborted = true;
+        }
+      }
+    }
     state.newMode = "manage";
     state.keepsDefault = user.defaultFactor() != null;
     return null;
+  }
+
+  /** The methods the app offers that the user does not have. */
+  private static List<String> missing(SignInState state, List<String> has) {
+    return state.factors.methods().stream().filter(one -> !has.contains(one)).toList();
   }
 
   private Pause confirmSend(StepRun<SignInState> step) {
@@ -1742,7 +1789,7 @@ final class SignInFlows<T extends AtModel> {
       return switch (e.type()) {
         case INVALID_CREDENTIALS -> wrong(step, form, "password", text("INCORRECT_PASSWORD"));
         case LOCKED -> ask(step, form).error(text("AOOTH_ACCOUNT_LOCKED"));
-        default -> throw e.answer();
+        default -> throw e;
       };
     }
     step.renewToken();
@@ -1757,23 +1804,30 @@ final class SignInFlows<T extends AtModel> {
   }
 
   /** (the user could not show a second factor any more, and the app wants one) */
-  private boolean isLast(SignInState state) {
-    long left =
-        factors(users.get(state.userId), null).stream()
-            .filter(one -> state.factors.methods().contains(one.name()))
-            .count();
-    return left <= 1 && state.factors.need() == Factors.Need.REQUIRED;
+  private static boolean isLast(SignInState state, User<?> user) {
+    return state.factors.need() == Factors.Need.REQUIRED && usable(state, user).size() <= 1;
+  }
+
+  /** The factors of a user among the methods the app offers. */
+  private static List<SecondFactor> usable(SignInState state, User<?> user) {
+    return factors(user, null).stream()
+        .filter(one -> state.factors.methods().contains(one.name()))
+        .toList();
   }
 
   private Pause menu(StepRun<SignInState> step) {
     SignInState state = step.context();
     SignInForm form = SignInForm.FACTORS;
+    // (those there are now: another window may have changed them)
+    User<T> user = users.get(state.userId);
+    state.choices = choices(usable(state, user), user.defaultFactor());
     List<String> has = state.choices().stream().map(SignInState.Choice::kind).toList();
+    state.candidates = missing(state, factors(user, null).stream().map(SecondFactor::name).toList());
     if (state.candidates.isEmpty() && state.fixed.containsAll(has)) {
       state.aborted = true;
       return null;
     }
-    state.removeBlocked = isLast(state);
+    state.removeBlocked = isLast(state, user);
     FormInput<Values> in = read(step, form);
     if ("cancel".equals(in.action())) {
       state.aborted = true;
@@ -1817,7 +1871,7 @@ final class SignInFlows<T extends AtModel> {
     SignInState state = step.context();
     if (state.fixed.contains(state.target)) {
       state.blocked = "method-locked";
-    } else if (isLast(state)) {
+    } else if (isLast(state, users.get(state.userId))) {
       state.blocked = "last-required-factor";
     }
     if (state.blocked != null) {
@@ -1833,7 +1887,11 @@ final class SignInFlows<T extends AtModel> {
       return ask(step, SignInForm.REMOVE_FACTOR);
     }
     try {
-      users.removeFactor(state.userId, state.target);
+      if (!users.removeFactor(state.userId, state.target, now -> !isLast(state, now))) {
+        state.blocked = "last-required-factor";
+        state.aborted = true;
+        return null;
+      }
     } catch (UserException e) {
       throw e.answer();
     }
@@ -1858,9 +1916,11 @@ final class SignInFlows<T extends AtModel> {
       String text =
           state.blocked == null
               ? none ? "ALL_MFA_METHODS_SET_UP" : "NO_MFA_CHANGES"
-              : state.blocked.equals("method-locked")
-                  ? "AOOTH_METHOD_NOT_CHANGEABLE"
-                  : "LAST_MFA_METHOD_NOT_REMOVABLE";
+              : switch (state.blocked) {
+                case "method-locked" -> "AOOTH_METHOD_NOT_CHANGEABLE";
+                case "sign-in-again" -> "SIGN_IN_AGAIN";
+                default -> "LAST_MFA_METHOD_NOT_REMOVABLE";
+              };
       Map<String, Object> data = new LinkedHashMap<>();
       data.put("added", false);
       data.put("reason", reason);

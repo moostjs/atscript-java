@@ -105,7 +105,7 @@ public final class TableMeta {
     out.put("geoSearchable", table.geo().available(rules));
     List<Map<String, Object>> indexes = new ArrayList<>();
     search.indexes(rules).forEach(index -> indexes.add(index(index)));
-    if (vectors) {
+    if (vectors && table.dialect().vectors()) {
       indexes.addAll(table.vectors().meta(rules));
     }
     out.put("searchIndexes", indexes);
@@ -130,14 +130,20 @@ public final class TableMeta {
     }
     crud.put("query", QUERY_CONTROLS.stream().filter(name -> !without.contains(name)).toList());
     crud.put("pages", PAGES_CONTROLS.stream().filter(name -> !without.contains(name)).toList());
-    crud.put("one", ONE_CONTROLS);
+    // (one that only reads offers it all the same, as the other side does)
+    if (!table.insertOnly() || !writes.contains(WriteAction.INSERT)) {
+      crud.put("one", ONE_CONTROLS);
+    }
     if (table.geo().any(rules)) {
       crud.put("geo", GEO_CONTROLS);
     }
     for (WriteAction action : writes) {
+      if (table.insertOnly() && action != WriteAction.INSERT) {
+        continue;
+      }
       crud.put(
           action.name().toLowerCase(Locale.ROOT),
-          action == WriteAction.INSERT ? List.of("onConflict") : List.of());
+          action == WriteAction.INSERT && !table.insertOnly() ? List.of("onConflict") : List.of());
     }
     out.put("crud", crud);
     if (table.versionColumn() != null) {

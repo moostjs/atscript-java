@@ -5,10 +5,10 @@ import java.security.GeneralSecurityException;
 import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.Comparator;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -66,6 +66,11 @@ public final class Sessions {
   private static final int PASSES = 8;
 
   private static final String SEALED = "enc1.";
+  /** An id of a session with the time in it. */
+  private static final Pattern TIMED =
+      Pattern.compile(
+          "[\\da-f]{8}-[\\da-f]{4}-7[\\da-f]{3}-[89ab][\\da-f]{3}-[\\da-f]{12}", Pattern.CASE_INSENSITIVE);
+
   private static final Pattern HASH = Pattern.compile("[0-9a-fA-F]{64}");
   private static final Pattern OLD_TOKEN =
       Pattern.compile("[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}");
@@ -129,8 +134,8 @@ public final class Sessions {
     /**
      * How many sessions a user may have. Tokens of another kind do not count.
      *
-     * @param endOldest whether the one not used for the longest time ends for a new one; else there is no
-     *     new one
+     * @param endOldest whether the one that began first ends for a new one; else there is no new one while
+     *     so many have an access token that is good
      */
     public Builder atMost(int sessions, boolean endOldest) {
       if (sessions < 1) {
@@ -285,7 +290,7 @@ public final class Sessions {
     if (!grant.noRefresh && grant.refreshTime != null) {
       metadata.put(ROTATION, "always");
     }
-    String sessionId = UUID.randomUUID().toString();
+    String sessionId = newId(now);
     long accessEnds = now + (grant.accessTime == null ? accessTime : grant.accessTime);
     String access =
         put(
@@ -304,26 +309,20 @@ public final class Sessions {
     if (most == 0) {
       return;
     }
-    // (when each session got its last token)
-    Map<String, Long> used = new HashMap<>();
-    for (SessionStore.Kept one : store.of(userId)) {
-      if (kindOf(one.credential().metadata()).equals(SESSION)) {
-        used.merge(sessionOf(one), one.credential().issuedAt(), Math::max);
+    if (!endOldest) {
+      int active = active(userId);
+      if (active >= most) {
+        throw new TokenException(
+            TokenException.Type.MAX_CONCURRENT_REACHED,
+            Map.of("userId", userId, "limit", most, "active", active));
       }
-    }
-    int over = used.size() - most + 1;
-    if (over <= 0) {
       return;
     }
-    if (!endOldest) {
-      throw new TokenException(
-          TokenException.Type.MAX_CONCURRENT_REACHED,
-          Map.of("userId", userId, "limit", most, "active", used.size()));
-    }
-    used.entrySet().stream()
-        .sorted(Map.Entry.comparingByValue())
-        .limit(over)
-        .forEach(one -> endSession(userId, one.getKey()));
+    List<SessionInfo> all = of(userId);
+    all.stream()
+        .sorted(Comparator.comparingLong(SessionInfo::createdAt))
+        .limit(Math.max(0, all.size() - most + 1))
+        .forEach(one -> endSession(userId, one.sessionId()));
   }
 
   private String put(Credential credential) {
@@ -695,46 +694,93 @@ public final class Sessions {
   // ── List ──────────────────────────────────────────────────────────────────
 
   /**
+   * In how many sessions a user has an access token that is good now. One nobody was at since that ended is
+   * not among them, though it may go on with its refresh token.
+   */
+  public int active(String userId) {
+    long now = clock.millis();
+    return (int)
+        store.of(userId).stream()
+            .filter(
+                kept -> {
+                  Credential one = kept.credential();
+                  return !one.refresh()
+                      && one.expiresAt() > now
+                      && kindOf(one.metadata()).equals(SESSION);
+                })
+            .map(this::sessionOf)
+            .distinct()
+            .count();
+  }
+
+  /**
    * The sessions of a user, the one used last first.
    *
    * @param kinds which ones, none for {@code session} only
    */
   public List<SessionInfo> of(String userId, String... kinds) {
     Set<String> wanted = kinds.length == 0 ? Set.of(SESSION) : Set.of(kinds);
-    Map<String, SessionInfo> out = new LinkedHashMap<>();
-    Map<String, Long> refreshed = new LinkedHashMap<>();
+    Map<String, List<Credential>> tokens = new LinkedHashMap<>();
     for (SessionStore.Kept kept : store.of(userId)) {
-      Credential one = kept.credential();
-      String id = sessionOf(kept);
-      if (one.refresh()) {
-        refreshed.merge(id, one.expiresAt(), Math::max);
-      }
-      out.merge(
-          id,
-          new SessionInfo(
-              id, userId, kindOf(one.metadata()), one.issuedAt(), one.expiresAt(), one.lastSeenAt(),
-              one.metadata()),
-          (a, b) ->
-              new SessionInfo(
-                  id, userId, a.metadata().isEmpty() ? b.kind() : a.kind(),
-                  Math.min(a.createdAt(), b.createdAt()), Math.max(a.expiresAt(), b.expiresAt()),
-                  Math.max(a.lastSeenAt(), b.lastSeenAt()),
-                  a.metadata().isEmpty() ? b.metadata() : a.metadata()));
+      tokens.computeIfAbsent(sessionOf(kept), id -> new ArrayList<>()).add(kept.credential());
     }
-    return out.values().stream()
-        .filter(one -> wanted.contains(one.kind()))
-        // (a session with refresh tokens ends with the last of those)
-        .map(
-            one ->
-                refreshed.containsKey(one.sessionId())
-                    ? new SessionInfo(
-                        one.sessionId(), userId, one.kind(), one.createdAt(),
-                        refreshed.get(one.sessionId()), one.lastSeenAt(), one.metadata())
-                    : one)
+    List<SessionInfo> out = new ArrayList<>();
+    tokens.forEach(
+        (id, all) -> {
+          SessionInfo one = info(id, userId, all);
+          if (one != null && wanted.contains(one.kind())) {
+            out.add(one);
+          }
+        });
+    return out.stream()
         .sorted(
             Comparator.comparingLong(
                     (SessionInfo one) -> one.lastSeenAt() == 0 ? one.createdAt() : one.lastSeenAt())
                 .reversed())
         .toList();
+  }
+
+  /** What the tokens of a session tell of it; null if it is over. */
+  private static SessionInfo info(String id, String userId, List<Credential> tokens) {
+    long created = timeOf(id);
+    long seen = 0;
+    long access = 0;
+    long refresh = 0;
+    Map<String, Object> metadata = Map.of();
+    for (Credential one : tokens) {
+      created = Math.min(created, one.issuedAt());
+      seen = Math.max(seen, one.lastSeenAt());
+      if (one.refresh() && one.rotatedAt() != 0) {
+        // (it is used up)
+        continue;
+      }
+      if (one.refresh()) {
+        refresh = Math.max(refresh, one.expiresAt());
+      } else {
+        access = Math.max(access, one.expiresAt());
+      }
+      if (metadata.isEmpty()) {
+        metadata = one.metadata();
+      }
+    }
+    // (a session with refresh tokens ends with the last of those)
+    long ends = refresh == 0 ? access : refresh;
+    return ends == 0
+        ? null
+        : new SessionInfo(id, userId, kindOf(metadata), created, ends, seen, metadata);
+  }
+
+  /** A random id that begins with the time (UUIDv7): the first tokens of a session are gone some day. */
+  private static String newId(long now) {
+    UUID random = UUID.randomUUID();
+    long time = now << 16 | 0x7000 | random.getMostSignificantBits() & 0xfff;
+    return new UUID(time, random.getLeastSignificantBits()).toString();
+  }
+
+  /** The time an id begins with; without one, later than all others. */
+  private static long timeOf(String id) {
+    return TIMED.matcher(id).matches()
+        ? Long.parseLong(id.substring(0, 8) + id.substring(9, 13), 16)
+        : Long.MAX_VALUE;
   }
 }

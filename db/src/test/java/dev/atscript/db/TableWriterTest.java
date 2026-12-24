@@ -302,6 +302,10 @@ class TableWriterTest {
   }
 
   private static final Pattern OBJECT_IDS = Pattern.compile("(?<![\\da-f])[\\da-f]{24}(?![\\da-f])");
+  /** The new ids of a time series, packed. */
+  private static final Pattern PACKED_IDS =
+      Pattern.compile("\"_id\":\\{\"\\$binary\":\\{\"base64\":\"[^\"]+\",\"subType\":\"07\"}}");
+
   private static final Pattern FLOATING = Pattern.compile("(?<=\\{\"\\$numberDouble\":\")[^\"]+");
 
   /** An answer and what it did to the documents, with new ids by their order. */
@@ -326,7 +330,8 @@ class TableWriterTest {
     List<List<String>> out = new ArrayList<>();
     for (Object lines : both) {
       List<String> texts = new ArrayList<>();
-      ((List<?>) lines).forEach(line -> texts.add((String) line));
+      ((List<?>) lines)
+          .forEach(line -> texts.add(PACKED_IDS.matcher((String) line).replaceAll("\"_id\":0")));
       // (by what they hold: new ids are not the same each time)
       texts.sort(java.util.Comparator.comparing(line -> OBJECT_IDS.matcher(line).replaceAll("")));
       out.add(texts.stream().map(plain).toList());
@@ -419,9 +424,14 @@ class TableWriterTest {
         // MySQL: a time past its calendar, in words of its own, and a value no column holds in a row that
         // is there already (inside a transaction, as here, the other one looks for the row first)
         || expected.contains("Invalid date or time") && got.contains("Invalid date or time")
-        || expected.contains("\"matchedCount\":0") && got.contains(RequestException.OUT_OF_RANGE)
+        // (and of a row with such a time and a number out of range, one says the one, one the other)
+        || expected.contains(RequestException.OUT_OF_RANGE) && got.contains("Invalid date or time")
+        || expected.contains("\"matchedCount\":0")
+            && (got.contains(RequestException.OUT_OF_RANGE) || got.contains("Invalid date or time"))
         || expected.contains("\"conflict")
-            && (got.startsWith("500") || got.contains(RequestException.OUT_OF_RANGE));
+            && (got.startsWith("500")
+                || got.contains(RequestException.OUT_OF_RANGE)
+                || got.contains("Invalid date or time"));
   }
 
   private static String answer(TableWriter writer, String method, String at, Object body) {

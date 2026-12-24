@@ -86,7 +86,7 @@ final class RelationReader {
   List<Load> plan(AtTable table, List<With> entries, ReadRules rules) {
     List<Runnable> checks = new ArrayList<>();
     for (With entry : entries) {
-      checks.add(() -> check(table, entry));
+      checks.add(() -> check(table, entry, rules.related(entry.name())));
     }
     checks.forEach(Runnable::run);
     List<Load> out = new ArrayList<>();
@@ -122,14 +122,14 @@ final class RelationReader {
         load.with.stream().map(RelationReader::whole).toList());
   }
 
-  private void check(AtTable table, With entry) {
+  private void check(AtTable table, With entry, ReadRules inside) {
     Relation relation = table.relationNamed(entry.name());
     RowSource source = source(table.related(relation));
     String problem = FieldCipher.problem(source.table, database);
     if (problem != null) {
       throw RequestException.unsupported("$with", problem);
     }
-    source.gate.related(entry.filter(), entry.controls());
+    source.gate.related(entry.filter(), entry.controls(), inside);
   }
 
   /** The columns of a table its relations are joined by. */

@@ -38,6 +38,8 @@ public final class AtColumn {
   private final boolean point;
   private final boolean vector;
   private final boolean summed;
+  private final boolean series;
+  private final String collate;
 
   AtColumn(
       Map<String, Object> raw, Dialect dialect, boolean manualFilters, boolean manualSorts) {
@@ -72,11 +74,15 @@ public final class AtColumn {
     vector = type.meta("db.search.vector") != null;
     bits = dialect.integerBits(sqlType.trim().toUpperCase(Locale.ROOT));
     summed = type.meta("db.agg.sum") != null || type.meta("db.agg.avg") != null;
+    series = raw.containsKey("series");
+    Object way = raw.getOrDefault("collate", type.meta("db.column.collate"));
+    collate = way == null ? "binary" : way.toString();
   }
 
   /** A column of a query itself: a total, an expression. It is no field and has no {@link #type}. */
   private AtColumn(
-      String path, String name, String design, ValueKinds kinds, String sqlType, boolean summed) {
+      String path, String name, String design, ValueKinds kinds, String sqlType, boolean summed,
+      AtColumn held) {
     raw = Map.of();
     this.path = path;
     this.name = name;
@@ -96,12 +102,21 @@ public final class AtColumn {
     point = false;
     bits = 0;
     this.summed = summed;
+    series = held != null && held.series;
+    collate = held == null ? "binary" : held.collate;
   }
 
   /** {@code sqlType}: that of a column the values are some of, or nothing. */
   static AtColumn computed(
       String path, String name, String design, ValueKinds kinds, String sqlType, boolean summed) {
-    return new AtColumn(path, name, design, kinds, sqlType, summed);
+    return new AtColumn(path, name, design, kinds, sqlType, summed, null);
+  }
+
+  /** A column of a query that holds values of the field {@code held}, or of none when it is null. */
+  static AtColumn holding(
+      AtColumn held, String path, String name, String design, ValueKinds kinds, String sqlType,
+      boolean summed) {
+    return new AtColumn(path, name, design, kinds, sqlType, summed, held);
   }
 
   /** The dotted path of the field in the model. */
@@ -198,6 +213,16 @@ public final class AtColumn {
   /** Holds times: milliseconds since 1970. */
   boolean time() {
     return number() && type != null && ValueKinds.soleMember(type).type().tags().contains("timestamp");
+  }
+
+  /** Holds the time of a {@code @db.mongo.timeseries} table: MongoDB keeps a date there. */
+  boolean series() {
+    return series;
+  }
+
+  /** How the texts are compared: {@code binary}, {@code nocase} or {@code unicode}. */
+  String collate() {
+    return collate;
   }
 
   /** One of the fields the table may be grouped by, where it declares them. */

@@ -208,7 +208,9 @@ final class MongoTotals {
    * made back into one of the world: a day may lack its midnight.
    */
   private static Document bucket(Bucket bucket) {
-    String of = "$" + bucket.of().name();
+    String name = "$" + bucket.of().name();
+    // (a date is never between two numbers)
+    Object of = bucket.of().series() ? new Document("$toLong", name) : name;
     Document date = new Document("$toDate", new Document("$toLong", of));
     String format =
         switch (bucket.unit()) {

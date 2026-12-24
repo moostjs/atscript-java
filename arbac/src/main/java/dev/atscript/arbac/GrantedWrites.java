@@ -379,7 +379,9 @@ final class GrantedWrites implements WriteRules {
       if (grant.check() != null && writing.action() == WriteAction.INSERT) {
         // (or a row that is refused would tell whether there is one with its key)
         Boolean meets = RowCheck.meet(table, writing.rows(), grant.check());
-        if (Boolean.FALSE.equals(meets) || meets == null && writing.ignoresConflicts()) {
+        // (nor can a row without a key be looked at afterwards)
+        boolean last = writing.ignoresConflicts() || table.insertOnly();
+        if (Boolean.FALSE.equals(meets) || meets == null && last) {
           throw outside();
         }
       }
@@ -388,7 +390,7 @@ final class GrantedWrites implements WriteRules {
 
   @Override
   public Check check() {
-    return grant.check() == null && linked.isEmpty()
+    return grant.check() == null && linked.isEmpty() || table.insertOnly()
         ? null
         : written -> {
           if (grant.check() != null

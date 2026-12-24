@@ -15,6 +15,7 @@ import dev.atscript.db.Sorting.Key;
 import dev.atscript.db.TextSearch.Excerpt;
 import dev.atscript.db.TextSearch.Search;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -100,17 +101,28 @@ final class MongoRows extends RowSource {
     if (columns.size() == 1) {
       List<Object> values = new ArrayList<>(keys.size());
       keys.forEach(key -> values.add(stored(columns.get(0), key.get(0))));
-      return MongoFilter.made(new Document(columns.get(0).name(), new Document("$in", values)));
+      return MongoFilter.made(way -> MongoFilter.exactly(columns.get(0), values, way));
     }
+    return MongoFilter.made(way -> any(columns, keys, way));
+  }
+
+  private Document any(List<AtColumn> columns, List<List<Object>> keys, String way) {
     List<Document> rows = new ArrayList<>(keys.size());
     for (List<Object> key : keys) {
       Document row = new Document();
+      List<Document> texts = new ArrayList<>();
       for (int i = 0; i < key.size(); i++) {
-        row.put(columns.get(i).name(), stored(columns.get(i), key.get(i)));
+        AtColumn column = columns.get(i);
+        Object value = stored(column, key.get(i));
+        if (way.equals(MongoFilter.BINARY) || !(value instanceof String)) {
+          row.put(column.name(), value);
+        } else {
+          texts.add(MongoFilter.exactly(column, List.of(value), way));
+        }
       }
-      rows.add(row);
+      rows.add(texts.isEmpty() ? row : row.append("$and", texts));
     }
-    return MongoFilter.made(new Document("$or", rows));
+    return new Document("$or", rows);
   }
 
   private Object stored(AtColumn column, Object value) {
@@ -128,7 +140,7 @@ final class MongoRows extends RowSource {
   // ── Rows ──────────────────────────────────────────────────────────────────
 
   private MongoCollection<Document> documents() {
-    return database.collection(table);
+    return database.collection(table, false);
   }
 
   private static Collation collation(Plan plan) {
@@ -295,7 +307,7 @@ final class MongoRows extends RowSource {
         new Document(
             "$setWindowFields",
             new Document("partitionBy", group)
-                .append("sortBy", order.isEmpty() ? new Document("_id", 1) : MongoOrder.sort(by(order)))
+                .append("sortBy", sorted(order))
                 .append(
                     "output",
                     new Document(
@@ -307,6 +319,13 @@ final class MongoRows extends RowSource {
                                 new Document(
                                     "documents", List.of("unbounded", "current")))))));
     long after = skip == null ? 0 : skip;
+    // (texts that are the same to the question may be those of different groups)
+    boolean mixed =
+        plan.collation() != null && by.stream().anyMatch(one -> one.design().equals("string"));
+    if (mixed) {
+      stages.set(stages.size() - 1, new Document("$sort", sorted(order)));
+      return found(shown, columns, ofEach(by, run(plan, page(stages, columns, null, null)), after, limit));
+    }
     Document numbers = new Document("$gt", after);
     if (limit != null) {
       numbers.append("$lte", after + limit);
@@ -318,6 +337,26 @@ final class MongoRows extends RowSource {
       stages.add(new Document("$project", fields));
     }
     return found(shown, columns, run(plan, stages));
+  }
+
+  private static Document sorted(List<Key> order) {
+    return order.isEmpty() ? new Document("_id", 1) : MongoOrder.sort(by(order));
+  }
+
+  /** The documents of each group from the one after {@code after} on. */
+  private static List<Document> ofEach(
+      List<AtColumn> by, List<Document> documents, long after, Long limit) {
+    Map<List<Object>, Long> seen = new HashMap<>();
+    List<Document> out = new ArrayList<>();
+    for (Document document : documents) {
+      List<Object> key = new ArrayList<>();
+      by.forEach(column -> key.add(MongoValues.at(document, column.name())));
+      long number = seen.merge(key, 1L, Long::sum);
+      if (number > after && (limit == null || number <= after + limit)) {
+        out.add(document);
+      }
+    }
+    return out;
   }
 
   /** The rows nearest in meaning, with their scores. */
@@ -582,7 +621,7 @@ final class MongoRows extends RowSource {
   List<Map<String, Object>> totals(
       Condition where, TotalsLevel level, TotalsLevel outer, boolean count) {
     MongoTotals totals = new MongoTotals(level, MongoFilter.Fields.of(table));
-    List<Document> stages = stages(MongoFilter.plan(table, where));
+    List<Document> stages = stages(MongoFilter.plan(table, where, true));
     if (outer != null) {
       stages = totals.rows(stages);
       totals = new MongoTotals(outer, name -> level.result(name).column());

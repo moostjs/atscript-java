@@ -231,6 +231,7 @@ final class RowWriter {
   }
 
   private Stored stored(List<Map<String, Object>> rows, boolean ignore) {
+    store.checkValues(rows);
     references.check(rows, Set.of());
     return new Stored(store.insert(rows, ignore), rows);
   }
@@ -736,6 +737,10 @@ final class RowWriter {
 
     @Override
     public long matching(Map<String, Object> condition) {
+      if (values.stream().flatMap(List::stream).anyMatch(v -> v instanceof Map || v instanceof List)) {
+        // (a change of the stored value: which row it leads to is not known before)
+        return 0;
+      }
       RowWriter target = writers.of(table());
       target.table.gate().scope(condition);
       Map<String, Object> any = References.any(key.refers(), values);
@@ -892,6 +897,7 @@ final class RowWriter {
     validate(rows, WriteMode.INSERT, false, null);
     errors.writing(
         () -> {
+          store.checkValues(rows);
           references.check(rows, written);
           return null;
         });

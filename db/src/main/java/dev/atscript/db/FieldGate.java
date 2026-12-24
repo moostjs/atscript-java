@@ -587,7 +587,7 @@ final class FieldGate {
    * Refuses what the table cannot do in a query on related rows. What it allows clients to filter and
    * sort by is for its own rows.
    */
-  void related(Map<?, ?> filter, Map<String, Object> controls) {
+  void related(Map<?, ?> filter, Map<String, Object> controls, ReadRules rules) {
     checkLogic(filter);
     encrypted(filter);
     if (controls.get("$sort") instanceof Map<?, ?> keys) {
@@ -612,7 +612,9 @@ final class FieldGate {
             ? flags.keySet()
             : select instanceof List<?> list ? list : List.of();
     for (Object path : paths) {
-      if (!unread((String) path, excludes)) {
+      // (where rules name the fields there are, a relation is none of them)
+      if (!unread((String) path, excludes)
+          && !(rules.namesFields() && table.relation((String) path) != null)) {
         part((String) path, Place.SELECT, null);
       }
     }

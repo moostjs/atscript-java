@@ -1,8 +1,10 @@
 package dev.atscript.db;
 
+import dev.atscript.AtJson;
 import dev.atscript.AtNode;
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
@@ -15,6 +17,9 @@ final class MongoValues {
   private static final Pattern OBJECT_ID = Pattern.compile("[a-fA-F0-9]{24}");
   private static final Pattern DECIMAL = Pattern.compile("[+-]?\\d+(\\.\\d+)?");
   private static final int DECIMAL_DIGITS = 34;
+
+  /** The last time a date of JavaScript can be. */
+  private static final double LAST_TIME = 8.64e15;
 
   private MongoValues() {}
 
@@ -30,6 +35,9 @@ final class MongoValues {
     if (value == null || column.encrypted() || column.loose()) {
       return plain(value);
     }
+    if (column.series() && value instanceof Number n) {
+      return date(column.path(), n);
+    }
     if (column.design().equals("decimal") && value instanceof String text) {
       return decimal(column.path(), text);
     }
@@ -38,6 +46,15 @@ final class MongoValues {
       return exact == null ? plain(value) : (Object) Long.valueOf(exact);
     }
     return column.type() != null && column.path().indexOf('.') < 0 && objectId(column.type()) ? id(value) : plain(value);
+  }
+
+  private static Date date(String path, Number time) {
+    double millis = time.doubleValue();
+    if (millis != Math.rint(millis) || Math.abs(millis) > LAST_TIME) {
+      throw RequestException.invalidQuery(
+          path, "Expected a time in epoch milliseconds, got " + AtJson.write(time));
+    }
+    return new Date((long) millis);
   }
 
   /** Whether it is a key MongoDB makes, or a list of those. */
@@ -122,6 +139,9 @@ final class MongoValues {
         && value instanceof Document point
         && point.get("coordinates") instanceof List<?> at) {
       return mapped(at, one -> read(null, one));
+    }
+    if (value instanceof Date time && column != null && column.series()) {
+      return time.getTime();
     }
     if (value instanceof Integer n) {
       return exact(column) ? n.toString() : (Object) n.longValue();

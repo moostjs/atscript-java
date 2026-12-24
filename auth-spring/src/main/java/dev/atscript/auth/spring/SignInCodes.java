@@ -179,15 +179,19 @@ final class SignInCodes {
         || !MessageDigest.isEqual(
             utf8(digest(state.codeNonce, binding, code)), utf8(state.codeDigest))) {
       String wrong = "code-wrong:" + target;
-      if (counters.hit(mine(wrong, ip), set.window()) > set.wrong()
-          | counters.hit(wrong, set.window()) > set.wrongOverall()) {
-        throw limitReached();
-      }
-      return attempts >= set.attempts() ? Wrong.TOO_MANY : Wrong.INVALID;
+      boolean spent =
+          counters.hit(mine(wrong, ip), set.window()) > set.wrong()
+              | counters.hit(wrong, set.window()) > set.wrongOverall();
+      return spent || attempts >= set.attempts() ? Wrong.TOO_MANY : Wrong.INVALID;
     }
     long used = counters.hit("code-used:" + state.codeNonce, time);
     state.clearCode();
-    return used > 1 ? Wrong.EXPIRED : null;
+    if (used > 1) {
+      return Wrong.EXPIRED;
+    }
+    // (who has the code need not wait for the next one)
+    counters.reset(mine("code-sent:" + target, ip));
+    return null;
   }
 
   /** Notes for the form that a code was sent, or that it has to wait. */

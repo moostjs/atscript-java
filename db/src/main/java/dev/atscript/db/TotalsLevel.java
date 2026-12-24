@@ -199,7 +199,8 @@ final class TotalsLevel {
       return;
     }
     AtColumn column =
-        AtColumn.computed(
+        AtColumn.holding(
+            of.held,
             alias,
             this.names.apply(alias),
             design(of.kind),

@@ -138,6 +138,9 @@ const MAKE: Record<string, (i: number) => Record<string, unknown>> = {
   }),
   Card: i => ({ id: i + 1, title: words(3), note: maybe(words(6)), body: maybe(words(9)), color: maybe(pick(['Red', 'RED', 'red', 'Blue'])), stars: i % 5 }),
   Board: i => ({ id: i + 1, title: words(3), note: maybe(words(6)), about: maybe({ text: maybe(words(4)) }), parts: maybe([{ name: words(2) }, { name: words(1) }]), stars: pick([12, 39, 3]) }),
+  Meter: i => ({ id: i + 1, name: pick(TEXTS) }),
+  Reading: i => ({ at: 1767225600000 + pick([0, 0, 3600000, -1, 86400000, 40 * 86400000]), meterId: 1 + (i % 7), kind: pick(['a', 'b', 'A']), value: pick(NUMBERS), note: maybe(pick(TEXTS)) }),
+  Swatch: i => ({ id: i + 1, brand: pick(['acme', 'ACME', 'Acme']), color: pick(['red', 'RED', 'Red', 'blue', 'a.b']), shade: maybe(pick(['é', 'E', 'e', 'É', 'z'])), size: pick(['s', 'S', 'm']) }),
   Seal: i => ({ id: i + 1, title: words(3), secret: maybe(words(3)) }),
   Idea: i => ({
     id: i + 1, text: words(5), meaning: [pick([0, 1, -1, 0.5]), 1 + i / 60, 1], mood: maybe([i / 10, pick([1, 2]), -0.5]), topic: maybe([1, 0, i / 7]), level: pick(['draft', 'final']), stars: maybe(i % 5),
@@ -253,6 +256,22 @@ export const liveRequests: Record<string, string[]> = {
     'query?$with=parent,replies($sort=_id)&$sort=_id', 'query?$with=labels($sort=_id)&$sort=_id&$limit=9', 'query?replies=$some(votes=0)&$sort=_id', `query?labels=$some(_id=${madeId('b', 2)})&$sort=_id`, `query?parent=$some(_id=${madeId('a', 1)})&$sort=_id`,
     'pages?$size=7&$page=2&$sort=-_id', 'query?$groupBy=parentId&$select=parentId,count(*)&$sort=parentId',
   ],
+  'series.as#Meter': [
+    'query?$with=readings(at>=1767225600000&$sort=at,value&$limit=2)&$sort=id', 'query?readings=$some(at<1767225600000)&$sort=id', 'query?readings=$none(kind=a)&$sort=id', 'query?$with=readings($select=at&$sort=at)&$sort=id&$limit=9',
+  ],
+  'series.as#Reading': [
+    'query?at=1767225600000&$sort=value,meterId', 'query?at!=1767225600000&$count', 'query?at{1767225600000,1767229200000}&$count', 'query?at>1767225600000&$sort=-at,value,meterId', 'query?meter=$some(id=2)&$sort=at,value', 'query?$select=at&$sort=at&$limit=4',
+    'query?$groupBy=d&$select=bucket(at,day):d,count(*):n&$sort=d', 'query?$groupBy=w&$select=bucket(at,week):w,max(at):hi&$sort=w', 'query?$groupBy=meterId&$select=meterId,min(at):lo,max(at):hi,countDistinct(at):n&$sort=meterId', 'query?$groupBy=kind&$select=kind,min(at):lo&$having=(lo>=1767225600000)&$sort=kind',
+    'query?$groupBy=kind&$select=kind,sum(at):x', 'query?$groupBy=kind&$select=kind,avg(at):x', 'query?$groupBy=at&$select=at,sum(value):n&$sort=-at', 'query?$groupBy=kind&$select=kind,count(*):n:(at>1767225600000)&$sort=kind', 'query?$with=meter&$sort=at,value,meterId&$limit=5', 'one/1', 'one?at=1767225600000',
+  ],
+  'series.as#MeterSpan': ['query?$sort=kind', 'query?first<1767225600000&$sort=kind', 'query?last=1767312000000', 'query?$groupBy=first&$select=first,count(*):n&$sort=first'],
+  ...Object.fromEntries(['Swatch', 'SwatchRow'].map(name => [`swatches.as#${name}`, [
+    ...['color=RED', 'color!=red', 'color{Red,BLUE}', 'color!{RED,x}', 'color>=c', 'color=a.b', 'color=aXb', 'shade=e', 'shade!=E', 'shade>e'].flatMap(one =>
+      ['', '&brand=acme', '&brand!=acme', '&brand{acme,Acme}', '&brand!{ACME,x}', '&brand>=a'].map(two => `query?${one}${two}&$sort=id`)),
+    'query?color=RED^brand=ACME&$sort=id', 'query?!(color=red&brand=acme)&$sort=id', 'query?color=red&brand=acme&$count', 'pages?color=red&brand=Acme&$sort=id&$size=2', 'query?color=red&$sort=-color,id', 'query?$sort=color,id',
+    'query?color=RED&$groupBy=brand&$select=brand,count(*):n&$sort=brand', 'query?color>=c&$groupBy=brand&$select=brand,count(*):n&$sort=brand', 'query?shade=e&$groupBy=brand&$select=brand,count(*):n&$sort=brand', 'query?$groupBy=brand&$select=brand,max(color):c&$having=(c=RED)&$sort=brand',
+    'query?$groupBy=color&$select=color,count(*):n&$having=(color=red)&$sort=color', 'query?$groupBy=brand&$select=brand,count(*):n:(color=red)&$sort=brand',
+  ]])),
   'mongo.as#Label': ['query?$with=jots($sort=_id&$select=slug)&$sort=_id', 'query?$select=name&$with=jots($sort=_id)&$sort=_id'],
   'mongo.as#JotLabel': [`query?jotId=${madeId('a', 2)}&$count`, `query?labelId{${madeId('b', 2)}}&$select=jotId&$sort=jotId`],
   'mongo.as#Gauge': ['one/3', 'one/x', 'query?_id>50&$sort=_id', 'one?_id=4', 'query?$sort=-_id&$limit=2&$select=name'],
@@ -367,8 +386,8 @@ export const liveWrites: Record<string, Array<[string, string, unknown?]>> = {
 }
 
 async function clear(driver: PgDriver): Promise<void> {
-  await driver.exec('DROP VIEW IF EXISTS ticket_rows, agent_load')
-  await driver.exec('DROP TABLE IF EXISTS tickets, agents, customers, coupons, tasks, teams, authors, tags, book_tags, shelves, copies, marks, clients, people, projects, memberships, stages, checks, remarks, reviews, articles, writers, badges, sales, places, vaults, memos, __atscript_control, __atscript_counters CASCADE')
+  await driver.exec('DROP VIEW IF EXISTS ticket_rows, agent_load, meter_days, swatch_rows')
+  await driver.exec('DROP TABLE IF EXISTS tickets, agents, customers, coupons, tasks, teams, authors, tags, book_tags, shelves, copies, marks, clients, people, projects, memberships, stages, checks, remarks, reviews, articles, writers, badges, sales, places, vaults, memos, readings, meters, swatches, __atscript_control, __atscript_counters CASCADE')
   await driver.exec('DROP SCHEMA IF EXISTS warehouse CASCADE; CREATE SCHEMA warehouse')
   await driver.exec('DROP SCHEMA IF EXISTS library CASCADE; CREATE SCHEMA library')
 }
@@ -433,7 +452,7 @@ export async function fill(driver: TDriver, space: any, models: TLoadedModels): 
   if (postgres) await clear(driver)
   if (driver instanceof Mysql2Driver) await clearMysql(driver)
   if (driver instanceof Mongo) await clearMongo(driver)
-  await syncSchema(space, [...types.map(([, type]) => type), ...['TicketRow', 'AgentLoad'].flatMap(name => all.get(name) ?? [])])
+  await syncSchema(space, [...types.map(([, type]) => type), ...['TicketRow', 'AgentLoad', 'MeterSpan', 'SwatchRow'].flatMap(name => all.get(name) ?? [])])
   for (const [name, type] of types) {
     const rows = Array.from({ length: ROWS }, (_, i) => MAKE[name]!(i))
     if (!(driver instanceof Mysql2Driver || driver instanceof Mongo)) {

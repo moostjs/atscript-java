@@ -218,6 +218,20 @@ public final class AtTable {
     return layout.containsKey("view");
   }
 
+  /**
+   * Whether its rows are only ever inserted and read, as those of {@code @db.mongo.timeseries}: no
+   * request changes or removes one.
+   */
+  public boolean insertOnly() {
+    return layout.containsKey("series");
+  }
+
+  /** What MongoDB makes the collection of such a table with: {@code timeseries} and more. */
+  Map<String, Object> series() {
+    Map<String, Object> series = object(layout.get("series"));
+    return series == null ? null : object(series.get("create"));
+  }
+
   /** The columns by field path, in the order of the model. */
   public Map<String, AtColumn> columns() {
     return columns;

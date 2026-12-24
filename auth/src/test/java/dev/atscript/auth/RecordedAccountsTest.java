@@ -155,11 +155,9 @@ class RecordedAccountsTest {
       case "reauthenticate":
         return users.reauthenticate(id, text).id();
       case "changePassword":
-        users.changePassword(id, text, (String) args.get(2));
-        return null;
+        return users.changePassword(id, text, (String) args.get(2));
       case "setPassword":
-        users.setPassword(id, text);
-        return null;
+        return users.setPassword(id, text);
       case "weaken":
         users.update(id, Map.of("password", Map.of("hash", args.get(2))));
         return null;
@@ -283,6 +281,9 @@ class RecordedAccountsTest {
       if (set.get("trackLastSeen") != null) {
         builder.seen(
             set.get("trackLastSeen").equals("validate") ? Sessions.Seen.REQUEST : Sessions.Seen.REFRESH);
+      }
+      if (set.get("maxConcurrent") != null) {
+        builder.atMost((int) number(set.get("maxConcurrent")), set.get("onLimit").equals("evict-oldest"));
       }
       services.add(builder.build());
     }

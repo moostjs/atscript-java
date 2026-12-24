@@ -36,6 +36,9 @@ abstract class RowStore {
     return false;
   }
 
+  /** Refuses new rows with values the database has no way to hold, before anything is looked up. */
+  void checkValues(List<Map<String, Object>> rows) {}
+
   /**
    * Inserts rows and gives their ids, as clients have them.
    *

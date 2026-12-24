@@ -344,9 +344,9 @@ class NoWayAroundTest {
 
   @Test
   void aReplaceLeavesFieldsAloneThatCannotBeWritten() throws Exception {
-    assertThat(get("person", "/people/one/P1").text).contains("\"role\":\"boss\"");
-    send("PUT", "person-name", "/people", "{\"nick\":\"P1\",\"name\":\"n\"}");
-    assertThat(get("person", "/people/one/P1").text).contains("\"role\":\"boss\"");
+    assertThat(get("person", "/people/one/P4").text).contains("\"role\":\"boss\"");
+    send("PUT", "person-name", "/people", "{\"nick\":\"P4\",\"name\":\"n\"}");
+    assertThat(get("person", "/people/one/P4").text).contains("\"role\":\"boss\"");
   }
 
   /** The row itself, by the way back from a related one. */

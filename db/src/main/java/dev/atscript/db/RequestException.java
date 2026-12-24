@@ -72,7 +72,9 @@ public final class RequestException extends RuntimeException {
       String message, String code, Map<String, Object> params) {
     Map<String, Object> body = new LinkedHashMap<>();
     body.put("message", message);
-    body.put("code", code);
+    if (code != null) {
+      body.put("code", code);
+    }
     if (params != null) {
       body.put("params", params);
     }
@@ -170,6 +172,23 @@ public final class RequestException extends RuntimeException {
 
   static RequestException unsupported(String path, String message) {
     return badRequest(path, message, "NOT_SUPPORTED", null);
+  }
+
+  /** Rows of a {@code @db.mongo.timeseries} table are inserted and read, and no more. */
+  static RequestException insertOnly(AtTable table, String reason, String path) {
+    String message =
+        "Table \"" + table.name() + "\" is insert-only (@db.mongo.timeseries): " + reason;
+    return of(
+        400, "Bad Request", message, "INSERT_ONLY",
+        List.of(entry(path, message, "INSERT_ONLY", null)));
+  }
+
+  /** Something else is stored under the name of the table. What it is only the log tells. */
+  static RequestException schemaMismatch() {
+    String message = "The stored data does not match this data source";
+    return of(
+        500, "Internal Server Error", message, "SCHEMA_MISMATCH",
+        List.of(entry("", message, "SCHEMA_MISMATCH", null)));
   }
 
   static RequestException versionWrite(String field) {

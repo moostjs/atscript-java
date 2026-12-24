@@ -154,7 +154,7 @@ public abstract class AtAuthController implements SmartInitializingSingleton {
     return there instanceof SessionAuthentication one ? one.getPrincipal() : null;
   }
 
-  private static Session signedIn() {
+  static Session signedIn() {
     Session out = current();
     if (out == null) {
       throw RequestException.unauthorized("Not authenticated", "AOOTH_NOT_AUTHENTICATED");

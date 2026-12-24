@@ -112,19 +112,41 @@ final class GrantedMeta {
             .filter(one -> !GovernedTable.WRITES.contains(one.getKey()))
             .map(Map.Entry::getValue)
             .toList();
+    Grant told = permissions.grant(governed, "meta");
     if (!reading.isEmpty()) {
       prune(out, new GrantedReads(table, Grant.either(reading), permissions));
       controls(out);
     } else if (writes) {
       // (who only writes needs the fields for that)
       prune(out, null);
-    } else {
-      Grant told = permissions.grant(governed, "meta");
-      if (told != null) {
-        prune(out, new GrantedReads(table, told, permissions));
-      }
+    } else if (told != null) {
+      prune(out, new GrantedReads(table, told, permissions));
+    }
+    if (told != null) {
+      withoutHidden(out, new GrantedReads(table, told, permissions));
     }
     return out;
+  }
+
+  /** Takes out the fields the application computes that are hidden from who asks for this. */
+  private void withoutHidden(Map<String, Object> out, GrantedReads reads) {
+    List<String> hidden =
+        object(out.get("fields")).entrySet().stream()
+            .filter(field -> Boolean.TRUE.equals(object(field.getValue()).get("hostComputed")))
+            .map(Map.Entry::getKey)
+            .filter(path -> !table.visible(path, reads))
+            .toList();
+    if (hidden.isEmpty()) {
+      return;
+    }
+    Map<String, Object> fields = new LinkedHashMap<>(object(out.get("fields")));
+    Map<String, Object> node = object(out.get("type"));
+    Map<String, Object> type = object(node.get("type"));
+    Map<String, Object> props = new LinkedHashMap<>(object(type.get("props")));
+    fields.keySet().removeAll(hidden);
+    props.keySet().removeAll(hidden);
+    out.put("fields", fields);
+    out.put("type", with(node, "type", with(type, "props", props)));
   }
 
   // ── What is written ───────────────────────────────────────────────────────

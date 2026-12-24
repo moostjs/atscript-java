@@ -12,6 +12,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.regex.Matcher;
 import org.bson.BsonRegularExpression;
 import org.bson.Document;
@@ -36,14 +37,17 @@ final class MongoFilter {
     }
   }
 
-  /** The filter of a client with its rules, or a condition that is made already. */
-  record Part(Map<String, Object> filter, ReadRules rules, Document made) {}
+  /**
+   * The filter of a client with its rules, or a condition that is made by itself: for the way all of
+   * the question compares texts.
+   */
+  record Part(Map<String, Object> filter, ReadRules rules, Function<String, Document> made) {}
 
   /**
    * How to find the rows.
    *
    * @param stages null when {@code match} is all there is to it
-   * @param collation how texts are compared, or null
+   * @param collation how all texts are compared, or null
    */
   record Plan(Document match, List<Document> stages, Document collation) {}
 
@@ -75,6 +79,9 @@ final class MongoFilter {
   /** A regular expression. */
   record Pattern(String source, String flags) {}
 
+  /** Texts are the same when all their bytes are. */
+  static final String BINARY = "binary";
+
   private static final String TEMP = "__atscript_rf_";
   private static final Document NO_ROWS = new Document("_id", new Document("$in", List.of()));
 
@@ -88,6 +95,13 @@ final class MongoFilter {
   private static final Set<String> COMPARISONS =
       Set.of("$eq", "$ne", "$gt", "$gte", "$lt", "$lte", "$in", "$nin");
   private static final Set<String> RANGES = Set.of("$gt", "$gte", "$lt", "$lte");
+  private static final Set<String> EQUALITIES = Set.of("$eq", "$ne", "$in", "$nin");
+
+  /** The ways to compare texts, each taking more for the same than the one before. */
+  private static final List<String> WAYS = List.of(BINARY, "nocase", "unicode");
+
+  /** Longer patterns are slow, and from some length on refused. */
+  private static final int MAX_PATTERN = 8000;
 
   /** Numbers the look-ups of a request. */
   private int next;
@@ -101,7 +115,19 @@ final class MongoFilter {
   }
 
   static Where made(Document condition) {
+    return made(way -> condition);
+  }
+
+  static Where made(Function<String, Document> condition) {
     return new Where(null, List.of(new Part(null, null, condition)));
+  }
+
+  /** The condition that a field has one of some stored values, all the same way. */
+  static Document exactly(AtColumn column, List<Object> values, String way) {
+    Document any = new Document(column.name(), new Document("$in", values));
+    return way.equals(BINARY) || values.stream().noneMatch(String.class::isInstance)
+        ? any
+        : new Document("$and", List.of(any, among(column.name(), patterns(values, false))));
   }
 
   /** A condition on groups. */
@@ -135,25 +161,33 @@ final class MongoFilter {
   }
 
   static Plan plan(AtTable table, Condition where) {
+    return plan(table, where, table.view());
+  }
+
+  /**
+   * @param each whether every field is to be compared its own way, with none for the whole question: it
+   *     would be that of groups too, and no question may have another one than its view
+   */
+  static Plan plan(AtTable table, Condition where, boolean each) {
     List<Part> parts = parts(where);
     Document first = where instanceof Where some ? some.first : null;
     MongoFilter filter = new MongoFilter();
     if (parts.stream().noneMatch(part -> relational(part.filter))) {
-      Set<String> texts = new LinkedHashSet<>();
+      String way = each ? BINARY : loosest(table, parts);
       List<Document> all = new ArrayList<>();
       for (Part part : parts) {
         all.add(
             part.made != null
-                ? part.made
-                : Filters.walkFilter(part.filter, filter.new Visitor(table, part.rules, texts)));
+                ? part.made.apply(way)
+                : Filters.walkFilter(part.filter, filter.new Visitor(table, part.rules, way, false)));
       }
       Document match = and(all);
       return first == null
-          ? new Plan(match, null, collation(texts))
+          ? new Plan(match, null, collation(way))
           : new Plan(
               null,
               match.isEmpty() ? List.of(first) : List.of(first, new Document("$match", match)),
-              collation(texts));
+              collation(way));
     }
     // (one collation would be that of the related tables too: here each comparison has its own)
     List<Document> stages = filter.stages(table, parts, true);
@@ -179,7 +213,7 @@ final class MongoFilter {
             (path, asked) -> {
               AtColumn column = table.columns().get(path);
               // (it compares texts as they are)
-              if (column != null && fields.contains(column) && way(column) == null) {
+              if (column != null && fields.contains(column) && column.collate().equals(BINARY)) {
                 Document compared = compared(column, asked);
                 if (compared != null) {
                   out.add(new Document(column.name(), compared));
@@ -220,15 +254,101 @@ final class MongoFilter {
         || value instanceof ObjectId;
   }
 
-  /** How the texts of a field are compared, or null for as they are. */
-  private static String way(AtColumn column) {
-    Object collate = column.type() == null ? null : column.type().meta("db.column.collate");
-    return collate == null || collate.equals("binary") ? null : collate.toString();
+  /** The way of the field named in some conditions that takes most for the same. */
+  private static String loosest(AtTable table, List<Part> parts) {
+    int[] most = new int[1];
+    for (Part part : parts) {
+      FieldGate.eachField(
+          part.filter,
+          (path, value) -> {
+            AtColumn column = table.columns().get(path);
+            most[0] = Math.max(most[0], column == null ? 0 : WAYS.indexOf(column.collate()));
+          });
+    }
+    return WAYS.get(most[0]);
   }
 
-  private static Document collation(Set<String> texts) {
-    int strength = texts.contains("unicode") ? 1 : texts.contains("nocase") ? 2 : 0;
-    return strength == 0 ? null : new Document("locale", "en").append("strength", strength);
+  private static Document collation(String way) {
+    return way.equals(BINARY)
+        ? null
+        : new Document("locale", "en").append("strength", way.equals("unicode") ? 1 : 2);
+  }
+
+  // ── Texts ─────────────────────────────────────────────────────────────────
+
+  /**
+   * The patterns that stand for the texts among the values a field is compared with, where the whole
+   * question compares them another way ({@code way}); null where they can be compared as they are.
+   * There are none for an order, nor for texts without their accents.
+   */
+  static Object patterned(AtColumn column, String op, Object value, String way, boolean relational) {
+    String own = column.collate();
+    boolean equality = EQUALITIES.contains(op);
+    if (own.equals(way)
+        || !equality && !RANGES.contains(op)
+        || !(value instanceof String)
+            && !(value instanceof List<?> all && all.stream().anyMatch(String.class::isInstance))) {
+      return null;
+    }
+    if (!equality && WAYS.indexOf(own) < WAYS.indexOf(way)) {
+      return null;
+    }
+    if (!equality || own.equals("unicode")) {
+      throw incomparable(column, op, relational);
+    }
+    boolean ignoreCase = own.equals("nocase");
+    return value instanceof List<?> all
+        ? patterns(all, ignoreCase)
+        : patterns(List.of(value), ignoreCase).get(0);
+  }
+
+  private static RequestException incomparable(AtColumn column, String op, boolean relational) {
+    String problem =
+        "\"" + op + "\" on the " + column.collate() + " field \"" + column.path() + "\" "
+            + (relational
+                ? "cannot be combined with relational predicates on MongoDB (a pipeline with $lookup"
+                    + " stages cannot apply a per-field collation)"
+                : "cannot be compared with a string in a grouped query or on a view on MongoDB (neither"
+                    + " can apply a per-field collation)")
+            + " — only $eq / $ne / $in / $nin / $regex / $exists on a 'nocase' field and $regex /"
+            + " $exists on a 'unicode' one are supported there";
+    return RequestException.badRequest(
+        column.path(),
+        problem,
+        relational ? "REL_FILTER_NOT_SUPPORTED" : "NOT_SUPPORTED",
+        null);
+  }
+
+  /** Patterns for just the texts of a list, many in one, and its other values. */
+  private static List<Object> patterns(List<?> values, boolean ignoreCase) {
+    List<Object> out = new ArrayList<>();
+    StringBuilder some = new StringBuilder();
+    int[] count = new int[1];
+    Runnable flush =
+        () -> {
+          if (count[0] > 0) {
+            String any = count[0] == 1 ? some.toString() : "(?:" + some + ")";
+            out.add(new BsonRegularExpression("^" + any + "\\z", ignoreCase ? "i" : ""));
+          }
+          some.setLength(0);
+          count[0] = 0;
+        };
+    for (Object value : new LinkedHashSet<>(values)) {
+      if (value instanceof String text) {
+        String one = SPECIAL.matcher(text).replaceAll("\\\\$0").replace("\0", "\\x00");
+        if (some.length() + one.length() > MAX_PATTERN) {
+          flush.run();
+        }
+        some.append(count[0]++ == 0 ? "" : "|").append(one);
+      }
+    }
+    flush.run();
+    values.stream().filter(value -> !(value instanceof String)).forEach(out::add);
+    return out;
+  }
+
+  private static Document among(String field, List<?> values) {
+    return new Document(field, new Document("$in", values));
   }
 
   /** Whether a filter asks for related rows. */
@@ -248,10 +368,10 @@ final class MongoFilter {
     List<String> temp = new ArrayList<>();
     for (Part part : parts) {
       if (part.made != null) {
-        before.add(part.made);
+        before.add(part.made.apply(BINARY));
         continue;
       }
-      Visitor visitor = new Visitor(table, part.rules, null);
+      Visitor visitor = new Visitor(table, part.rules, BINARY, true);
       visitor.lookups = lookups;
       visitor.temp = temp;
       for (Map<String, Object> one : conjuncts(part.filter, new ArrayList<>())) {
@@ -340,8 +460,10 @@ final class MongoFilter {
 
     private final ReadRules rules;
 
-    /** Takes the ways the texts of the fields are compared; null to write each comparison so. */
-    private final Set<String> texts;
+    /** How texts are compared in the whole question. */
+    private final String way;
+
+    private final boolean relational;
 
     private List<Document> lookups;
     private List<String> temp;
@@ -350,14 +472,16 @@ final class MongoFilter {
       this.names = names;
       this.table = null;
       this.rules = ReadRules.ALL;
-      this.texts = new LinkedHashSet<>();
+      this.way = BINARY;
+      this.relational = false;
     }
 
-    Visitor(AtTable table, ReadRules rules, Set<String> texts) {
+    Visitor(AtTable table, ReadRules rules, String way, boolean relational) {
       this.names = Fields.of(table);
       this.table = table;
       this.rules = rules;
-      this.texts = texts;
+      this.way = way;
+      this.relational = relational;
     }
 
     @Override
@@ -367,11 +491,6 @@ final class MongoFilter {
         return ofObject(path, op, value);
       }
       String field = column.name();
-      Object collate =
-          column.type() == null ? null : column.type().meta("db.column.collate");
-      if (collate != null && texts != null) {
-        texts.add(collate.toString());
-      }
       if (value instanceof RegExpValue regex) {
         Object pattern =
             column.kinds().integerText()
@@ -414,11 +533,9 @@ final class MongoFilter {
         return NO_ROWS;
       }
       Object stored = operand(column, op, value);
-      if (collate != null && texts == null) {
-        Document own = collated(field, op, stored, collate.toString());
-        if (own != null) {
-          return own;
-        }
+      Object patterns = patterned(column, op, stored, way, relational);
+      if (patterns != null) {
+        return matching(column, op, stored, patterns);
       }
       return new Document(field, op.equals("$eq") ? stored : new Document(op, stored));
     }
@@ -433,47 +550,21 @@ final class MongoFilter {
       return present ? or(fields) : and(fields);
     }
 
-    /** A comparison of texts where the request has no way of its own to compare them. */
-    private Document collated(String field, String op, Object value, String way) {
-      boolean text =
-          value instanceof String
-              || value instanceof List<?> list && list.stream().anyMatch(String.class::isInstance);
-      if (!text || way.equals("binary") || op.equals("$size")) {
-        return null;
+    /** A comparison of texts by patterns: alone, or where the question takes more for the same. */
+    private Document matching(AtColumn column, String op, Object value, Object patterns) {
+      String field = column.name();
+      if (WAYS.indexOf(column.collate()) > WAYS.indexOf(way)) {
+        return new Document(
+            field,
+            op.equals("$eq")
+                ? patterns
+                : new Document(op.equals("$ne") ? "$not" : op, patterns));
       }
-      if (way.equals("nocase")) {
-        switch (op) {
-          case "$eq" -> {
-            return new Document(field, exact(value));
-          }
-          case "$ne" -> {
-            return new Document(field, new Document("$not", exact(value)));
-          }
-          case "$in", "$nin" -> {
-            return new Document(
-                field, new Document(op, ((List<?>) value).stream().map(this::exact).toList()));
-          }
-          default -> {}
-        }
-      }
-      String problem =
-          "\"" + op + "\" on the " + way + " field \"" + field + "\" cannot be combined with"
-              + " relational predicates on MongoDB (a pipeline with $lookup stages cannot apply a"
-              + " per-field collation) — only $eq / $ne / $in / $nin / $regex / $exists on a"
-              + " 'nocase' field are supported there";
-      throw RequestException.of(
-          400,
-          "Bad Request",
-          problem,
-          "REL_FILTER_NOT_SUPPORTED",
-          List.of(RequestException.entry(field, problem, null, null)));
-    }
-
-    private Object exact(Object value) {
-      return value instanceof String text
-          ? new BsonRegularExpression(
-              "^" + SPECIAL.matcher(text).replaceAll("\\\\$0").replace("\0", "\\x00") + "\\z", "i")
-          : value;
+      Document exact =
+          patterns instanceof List<?> list
+              ? and(List.of(new Document(field, new Document("$in", value)), among(field, list)))
+              : and(List.of(new Document(field, value), new Document(field, patterns)));
+      return op.equals("$ne") || op.equals("$nin") ? not(exact) : exact;
     }
 
     /** (as the JavaScript driver writes them) */

@@ -33,6 +33,8 @@
  "ACTION_FORBIDDEN": "Action \"{action}\" is not allowed",
  "ISOLATION_MISMATCH": "The open transaction does not satisfy isolation \"{requested}\" — set the level on the outermost call",
  "NOT_SUPPORTED": "Not supported by this data source",
+ "INSERT_ONLY": "Rows of this data source cannot be changed like this",
+ "SCHEMA_MISMATCH": "The stored data does not match this data source",
  "INVALID_QUERY": "Invalid query",
  "STORE_FAILED": "The data store failed to answer",
  "STORE_TIMEOUT": "The data store did not answer in time",

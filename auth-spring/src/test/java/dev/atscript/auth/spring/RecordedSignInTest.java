@@ -236,7 +236,7 @@ class RecordedSignInTest {
 
     @Override
     protected boolean mayInvite(SignInState state, Session by) {
-      return true;
+      return is("mayInvite");
     }
 
     @Override

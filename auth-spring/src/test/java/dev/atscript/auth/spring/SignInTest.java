@@ -614,9 +614,12 @@ class SignInTest {
   void onlyThoseWhoMayInviteOthers() throws Exception {
     app.invites = true;
     Map<String, Object> start = Map.of("wfid", "auth/invite/start");
-    assertThat(ask("trigger", start, 403)).containsEntry("code", "AOOTH_SESSION_REQUIRED");
+    ask("trigger", start, 401);
+    // (a token of another kind is asked about as well: the app may refuse it)
+    app.invites = false;
     jar.put("aooth_session", sessions.start(ann, new Sessions.Grant().kind("pat")).access());
-    ask("trigger", start, 403);
+    assertThat(ask("trigger", start, 403)).containsEntry("code", "AOOTH_INVITE_NOT_ALLOWED");
+    app.invites = true;
     jar.put("aooth_session", sessions.start(ann).access());
     Map<String, Object> asked = begin("trigger", "auth/invite/start");
     Map<String, Object> form = Map.of("email", "bea@example.com", "roles", List.of("editor"));
@@ -738,8 +741,18 @@ class SignInTest {
         send("trigger", begin("trigger", "auth/signup/flow"), Map.of("email", "bea@example.com"));
     asked = send("trigger", asked, code(app.sent.get(0).code()));
     asked = send("trigger", asked, PASSWORDS);
-    assertThat(form(asked)).isEqualTo("EnrollTotpQrForm");
+    assertThat(asked).doesNotContainKey("data");
+    assertThat(asked.toString()).contains("/login");
     String bea = users.findByHandle("bea@example.com").orElseThrow().id();
+    assertThat(sessions.of(bea)).isEmpty();
+    // (the factor is set up at the first sign-in)
+    jar.clear();
+    asked =
+        send(
+            "trigger",
+            begin("trigger", "auth/login/flow"),
+            Map.of("username", "bea@example.com", "password", PASSWORDS.get("newPassword")));
+    assertThat(form(asked)).isEqualTo("EnrollTotpQrForm");
     assertThat(sessions.of(bea)).isEmpty();
     String secret = (String) map(told(asked).get("mfaEnroll")).get("secret");
     asked = send("trigger", asked, Map.of());
@@ -780,10 +793,11 @@ class SignInTest {
     assertThat(answers.get(0)).isEqualTo(answers.get(1));
     assertThat(answers.get(0).toString()).contains("locked");
     assertThat(login()).as("the right password").containsKey("data");
-    // (nor does the lock of an administrator)
+    // (who was locked by an administrator is told so at once, and not that the password is wrong)
     users.lock(ann, "because", null);
     Map<String, Object> asked = login();
-    assertThat(map(map(asked.get("inputRequired")).get("context")).get("errors").toString()).contains("Invalid");
+    assertThat(map(map(asked.get("inputRequired")).get("context")).get("errors")).isEqualTo(answers.get(0));
+    assertThat(sessions.of(ann)).hasSize(1);
   }
 
   @Test

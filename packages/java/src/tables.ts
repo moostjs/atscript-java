@@ -59,6 +59,10 @@ export interface TColumnLayout {
   quantity?: string
   /** The table and column a view shows here, unchanged. */
   from?: [table: string, column: string]
+  /** The time of the rows of a `@db.mongo.timeseries` table: MongoDB keeps a date. */
+  series?: 1
+  /** `@db.column.collate` of the field a view shows here: a view of MongoDB does not have it by itself. */
+  collate?: string
 }
 
 /** A foreign key: its fields, and the table their values name a row of. */
@@ -196,6 +200,14 @@ export interface TAtlasClause {
   in?: string[]
 }
 
+/** A `@db.mongo.timeseries` table: its rows are only ever inserted, read and removed by a filter. */
+export interface TSeriesLayout {
+  time: string
+  key?: string
+  /** How MongoDB is told to make the collection. */
+  create?: object
+}
+
 export interface TTableLayout {
   node: number
   /** The database the table is in; PostgreSQL where nothing is said. */
@@ -226,6 +238,7 @@ export interface TTableLayout {
   entry?: { target: number; own: string[] }
   /** Not for views. */
   writes?: TWriteLayout
+  series?: TSeriesLayout
   search?: TSearchIndexLayout[]
   /** `@db.search.vector`: the first one serves a search that names none. */
   vectors?: TVectorLayout[]
@@ -361,6 +374,9 @@ function layoutOf(
     if (quantity) column.quantity = quantity
     const from = shown.get(fd.path)
     if (from?.sourceColumn && !from.aggFn && !from.json) column.from = [from.sourceTable, from.sourceColumn]
+    if ((fd.viewSourceField ?? fd).timeSeriesTime) column.series = 1
+    const collate = documents && table.isView ? table.fieldCollate(fd.path) : undefined
+    if (collate) column.collate = collate
     columns.push(column)
   }
   // (the objects around flattened columns, outermost first)
@@ -426,12 +442,19 @@ function layoutOf(
     ...(relations.length > 0 ? { relations } : {}),
     ...(table.isWritable ? { entry: { target: nodeOf(table.entryTable.type), own: [...db.writableViewReadOnlyFields(type)] } } : {}),
     ...(table.isView ? {} : { writes: writesOf(table, db, space, nodeOf) }),
+    ...(table.timeSeries ? { series: seriesOf(table, documents) } : {}),
     ...(search.length > 0 ? { search } : {}),
     ...(searchable.length > 0 ? { searchable } : {}),
     ...(geo.length > 0 ? { geo } : {}),
     ...(vectors.length > 0 ? { vectors } : {}),
     served: db.serializeMetaType(type),
   }
+}
+
+function seriesOf(table: any, documents: boolean): TSeriesLayout {
+  const { time, key } = table.timeSeries
+  const { comment: _, ...create } = documents ? table.dbAdapter.collectionCreateOptions() : {}
+  return { time, ...(key === undefined ? {} : { key }), ...(documents ? { create } : {}) }
 }
 
 /** Databases the Java library knows, by the TypeScript adapter. */
