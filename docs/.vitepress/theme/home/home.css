@@ -1,5 +1,6 @@
 /* What the sections of the home page share. */
-.home {
+/* (on this page the bar with the menu is a .home, too: what opens there must not be cut off) */
+.home:not(.VPNavBar) {
   --ui-primary: #2563eb;
   --ui-radius: 4px;
   --ui-height: 2.6em;
