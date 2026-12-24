@@ -9,7 +9,7 @@ written down next to the test that allows it.
 ## Done
 
 Types and validation, the code generator, tables in PostgreSQL, MySQL, SQLite and MongoDB (reading,
-writing, relations, totals, search, places, vectors, encryption), actions, `/meta`, fixed lists,
+writing, relations, totals, search, places, vectors, encryption, time series), actions, `/meta`, fixed lists,
 translation, JSON Schema and OpenAPI, typed table access for application code, the Spring Boot
 starter.
 

@@ -29,9 +29,9 @@ protected Factors factors(SignInState state) {
 | `stepUp` | a reason to show a factor again, as for a sign-in from an unusual place. A trusted browser is not enough then |
 | `fixedFactors` | factors the user can neither remove nor replace |
 | `addressOf` | the address of a factor where the user has no choice, as that of their company |
-| `needsEmail`, `needsPhone` | the user has to give an address, and show that it is theirs |
+| `needsEmail`, `needsPhone` | the user has to give an address when they sign in, and show that it is theirs |
 
-A user who is signed in adds, replaces and removes factors with `auth/add-mfa/flow`. They show one they have first, or without one type their password again.
+A user who is signed in adds, replaces and removes factors with `auth/add-mfa/flow`. They show one they have first, or without one type their password again. Who has neither gets a code at their verified address.
 
 ## Passwords
 
@@ -42,7 +42,7 @@ A user who is signed in adds, replaces and removes factors with `auth/add-mfa/fl
 | `Users…maxAge(…)` | a password has to be changed after this time |
 | `Users…lockout(…)` | when wrong passwords lock an account; after 10 for 15 minutes by default |
 | `mustChangePassword` | whether this user needs a new password now |
-| `atscript.auth.lockouts` | what is said of a locked account. `alike` (the default) counts the tries with every name, whether there is an account or not, so the message tells nobody which exist. A user locked by an administrator reads that the name or password is wrong |
+| `atscript.auth.lockouts` | what is said of a locked account. `alike` (the default) counts the tries with every name, whether there is an account or not, so the message tells nobody which exist. Only a user locked by the app itself, as with `users.lock`, reads that at the first try |
 
 A user with a second factor shows it before they choose a new password. Changing a password ends the other sessions of the user, unless `endsOtherSessions` says no.
 
@@ -66,7 +66,7 @@ The third value is the message for a user who does not agree. Null makes it opti
 | Method | |
 | --- | --- |
 | `goesTo` | the page after signing in; null leaves that to the page with the form |
-| `sessionLimit` | in how many places a user may be signed in, and what happens then |
+| `sessionLimit` | in how many places a user may be signed in, and what happens then. `refuses` counts the places with an access token that is good now, so a forgotten browser keeps nobody out |
 | `tellsNewDevice` | a message of kind `NEW_DEVICE` for a sign-in from a browser not seen before |
 | `session` | fields of the app in the session, or another lifetime for it |
 | `afterLogin`, `afterPasswordChanged`, `afterFactorsChanged` | called when it has happened. An exception from `afterLogin` keeps the user out |

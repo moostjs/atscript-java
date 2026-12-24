@@ -33,7 +33,10 @@ public record AuthProperties(
     @DefaultValue Links links) {
   /** What someone who tries passwords is told of a locked account. */
   public enum Lockouts {
-    /** That it is locked, and the same of accounts that do not exist: so nobody learns which do. */
+    /**
+     * That it is locked, and after as many tries the same of accounts that do not exist: so nobody learns
+     * which do. (Only one the app has locked itself reads so at the first try.)
+     */
     ALIKE,
 
     /** That the name or the password is wrong. */

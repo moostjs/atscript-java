@@ -41,20 +41,11 @@ An endpoint **of the app** that takes an HTML form is open to pages on other sub
 
 A Java server and one with `@aooth/auth-moost` can share the tables of users and sessions, and users stay signed in at both. The one with TypeScript needs `tokens: { hashAtRest: true }`; until all its sessions are over, use `Sessions…keys(Keys.MIGRATING)`.
 
-Some things are stricter in Java:
+A few things are stricter in Java:
 
-| | Java | `@aooth/auth-moost` 0.2.75 |
+| | Java | `@aooth/auth-moost` 0.2.76 |
 | --- | --- | --- |
-| A trusted browser when `stepUp` has a reason | a factor is asked for | is enough |
-| Removing the last factor that is needed, in two windows | refused in the second | possible |
-| A user at their session limit, with `refuses` | may go on once another session has ended | starts anew |
-| Changing a password or factor after someone else has signed in | 403 | goes on for the first user |
-| The token of a form after a code or password was right | a new one; a copy of the old one is worth nothing | stays the same |
-| Adding the first second factor | needs the password | needs the session |
-| A second factor that is required, for who has just signed up | is set up first | is asked for the next time |
-| A new account that is locked, or gets another password, before the sign-up or the invitation is finished | the user has to sign in | is signed in |
-| Inviting others | off until `mayInvite` | for every signed-in user, without roles |
-| Tries with a wrong password | counted for every name, so a lock tells nobody which exist | counted by name only for those that do not |
+| Someone invited, whose password an administrator resets before they have finished | has to sign in | is signed in |
 | A link after the address of the user has changed | is good no more | is good until its time is over |
 | Checking a password in a transaction | refused | possible |
 

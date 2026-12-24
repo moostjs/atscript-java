@@ -1,5 +1,6 @@
 package dev.atscript.astest;
 
+import dev.atscript.astest.models.GsAtlasNote;
 import dev.atscript.astest.models.ScMongoJob;
 import dev.atscript.db.ActionRow;
 import dev.atscript.db.Database;
@@ -20,6 +21,7 @@ class MongoJobs extends Actions.Jobs<ScMongoJob> {
   MongoJobs(Database database) {
     super(ScMongoJob.TYPE, database);
     Probes.MORE.put("sc_mongo_jobs", ScMongoJob.TYPE);
+    Fixtures.MORE.put("gs-atlas-notes", GsAtlasNote.TYPE);
   }
 
   @PostMapping("/actions/approve")

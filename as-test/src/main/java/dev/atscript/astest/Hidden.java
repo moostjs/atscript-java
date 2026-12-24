@@ -347,4 +347,30 @@ final class Hidden {
       return Rules.of(path -> !Request.names("x-hide", path) && !Request.names("x-mask", path));
     }
   }
+
+  @RestController
+  @RequestMapping("/db/mc-items")
+  static class McItemController extends AtTableController<McItem> {
+    McItemController(Database database) {
+      super(McItem.TYPE, database);
+    }
+
+    @Override
+    protected ReadRules rules() {
+      return Rules.of(Rules.scope("tenant", "x-tenant"));
+    }
+  }
+
+  @RestController
+  @RequestMapping("/db/mc-item-list")
+  static class McItemListController extends AtReadOnlyTableController<McItemList> {
+    McItemListController(Database database) {
+      super(McItemList.TYPE, database);
+    }
+
+    @Override
+    protected ReadRules rules() {
+      return Rules.of(Rules.scope("tenant", "x-tenant"));
+    }
+  }
 }

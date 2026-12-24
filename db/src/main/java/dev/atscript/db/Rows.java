@@ -278,7 +278,7 @@ public final class Rows<T extends AtModel> {
    * }</pre>
    */
   public Changed updateMany(Map<String, Object> filter, Map<String, Object> patch, Take take) {
-    requests();
+    requests().insertOnly(TableWriter.UNCHANGED);
     if (writes != WriteRules.ALL) {
       return database.transaction(() -> updateEach(filter, patch, take));
     }
@@ -329,7 +329,7 @@ public final class Rows<T extends AtModel> {
 
   /** Removes some rows of a filter at a time: 0 says that none is left. */
   public long removeMany(Map<String, Object> filter, Take take) {
-    requests();
+    requests().insertOnly(null);
     writes.allow(WriteAction.REMOVE);
     RowWriter.Some some = some(filter, take);
     return some.limit() == null

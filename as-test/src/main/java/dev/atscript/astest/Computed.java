@@ -196,4 +196,46 @@ final class Computed {
       }
     }
   }
+
+  /** {@code x-only}: the fields the caller may see. */
+  private static ReadRules only() {
+    List<String> fields = Request.list("x-only");
+    return Rules.of(path -> fields.isEmpty() || fields.contains(path));
+  }
+
+  @RestController
+  @RequestMapping("/db/dr-status-rows")
+  static class DrStatusRowController extends AtReadOnlyTableController<DrStatusRow> {
+    DrStatusRowController(Database database) {
+      super(DrStatusRow.TYPE, database);
+    }
+
+    @Override
+    protected ReadRules rules() {
+      return only();
+    }
+
+    @Override
+    protected void computeHost(List<Map<String, Object>> rows, Set<String> fields) {
+      rows.forEach(row -> row.put("statusText", "Status " + row.get("status")));
+    }
+  }
+
+  @RestController
+  @RequestMapping("/db/dr-status-totals")
+  static class DrStatusTotalController extends AtReadOnlyTableController<DrStatusTotal> {
+    DrStatusTotalController(Database database) {
+      super(DrStatusTotal.TYPE, database);
+    }
+
+    @Override
+    protected ReadRules rules() {
+      return only();
+    }
+
+    @Override
+    protected void computeHost(List<Map<String, Object>> rows, Set<String> fields) {
+      rows.forEach(row -> row.put("statusText", "Status " + row.get("status")));
+    }
+  }
 }

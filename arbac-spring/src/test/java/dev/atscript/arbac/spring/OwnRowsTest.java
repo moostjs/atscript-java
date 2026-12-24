@@ -175,4 +175,36 @@ class OwnRowsTest {
               .isInstanceOf(IllegalArgumentException.class);
         });
   }
+
+  /** A series has no rows to change: on every database as on MongoDB, which cannot do more. */
+  @Test
+  void rowsOfASeriesAreInsertedAndRemovedOnly() {
+    app.run(
+        context -> {
+          Database database = context.getBean(Database.class);
+          Rows<Served.Any> series = Rows.of(Served.type("series.as#Reading"), database);
+          Map<String, Object> row = Map.of("at", 5L, "meterId", 1, "kind", "own", "value", 1);
+          series.insert(row);
+          series.insertMany(List.of(row, row));
+          Map<String, Object> own = Map.of("kind", "own");
+          assertInsertOnly(() -> series.updateMany(own, Map.of("value", 2)));
+          assertInsertOnly(() -> series.update(Map.of("at", 5L, "value", 2)));
+          assertInsertOnly(() -> database.transaction(() -> series.insert(row)));
+          assertInsertOnly(() -> database.transaction(() -> series.removeMany(own)));
+          assertThat(series.find(own))
+              .hasSize(3)
+              .allSatisfy(one -> assertThat(one.toMap().get("value")).isEqualTo(1L));
+          assertThat(series.removeMany(own)).isEqualTo(3);
+        });
+  }
+
+  private static void assertInsertOnly(org.assertj.core.api.ThrowableAssert.ThrowingCallable work) {
+    assertThatThrownBy(work)
+        .isInstanceOfSatisfying(
+            RequestException.class,
+            e -> {
+              assertThat(e.status()).isEqualTo(400);
+              assertThat(e.body()).containsEntry("code", "INSERT_ONLY");
+            });
+  }
 }

@@ -37,6 +37,25 @@ Both need MongoDB Atlas, or the local Atlas image `mongodb/mongodb-atlas-local`.
 - A vector search looks at 10,000 nearest rows at most: `$skip` and `$limit` together may not be more, else the answer is 400.
 - `$sort` on a vector search reorders the rows it found.
 
+## Time series
+
+A model with `@db.mongo.timeseries` is a time series collection on MongoDB, and an ordinary table with the same rules elsewhere: its rows are inserted and read, and never changed.
+
+| Request | Answer |
+| --- | --- |
+| `GET /query`, `GET /pages`, `POST /` | as for any table; the time is a number in milliseconds |
+| `PUT`, `PATCH`, `DELETE`, `$onConflict=ignore` | 400 `INSERT_ONLY` |
+| a nested write from a related row | 400 `INSERT_ONLY` |
+| any write in a transaction | 400 `INSERT_ONLY` |
+
+A row has no id, so `/meta` offers no `one`. The app removes rows by filter, with `Rows`:
+
+```java
+readings.removeMany(Map.of("sensorId", 7, "at", Map.of("$lt", before)));
+```
+
+`WriteRules.check()` reads the stored rows back, which a series cannot do: writes are refused with it. Use `guard()`, which sees the rows before they are stored.
+
 ## Transactions
 
 A write request is stored as a whole or not at all, with its related rows. `database.transaction(() -> …)` does the same for application code; on SQL databases `@Transactional` works too.

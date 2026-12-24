@@ -39,13 +39,7 @@ public final class Differences {
       // with something else.
       String told = String.valueOf(now.get("message"));
       return told.equals("it excludes every field") && url.matches(".*\\$with=.*\\(.*\\$select=-.*")
-          || url.contains("$from=") && told.startsWith("Invalid filter value for ")
-          // Of a view the rules show nothing but a field computed from hidden ones: TypeScript then
-          // gives all the others.
-          || told.equals("it excludes every field")
-              && table.view()
-              && table.primaryKey().isEmpty()
-              && !url.contains("$select=");
+          || url.contains("$from=") && told.startsWith("Invalid filter value for ");
     }
     if (at.equals("/meta")) {
       // Without a bean that makes vectors, Java does not offer to search by them.

@@ -5,6 +5,7 @@
  *   POSTGRES_URI=postgresql://… node as-test/run.ts [--root <as-test>] [--parts 5] [<file filter>…]
  *   MYSQL_URI=mysql://… node as-test/run.ts --database mysql …
  *   MONGODB_URI=mongodb://127.0.0.1:… node as-test/run.ts --database mongodb …
+ *   MONGODB_URI=mongodb://127.0.0.1:…/?directConnection=true node as-test/run.ts --database mongodb --atlas …
  *   node as-test/run.ts --database sqlite …
  *
  * Needs `./gradlew :as-test:bootJar` (with `-Pdatabase=` for another than PostgreSQL), and a server
@@ -19,7 +20,7 @@ import { parseArgs } from 'node:util'
 
 import { EXPECTED, type Expected } from './expected.ts'
 
-/** They need Atlas Search: other databases skip them, and on MongoDB they would wait for it. */
+/** They need Atlas Search: other databases skip them, and on MongoDB without it they would wait. */
 const OTHERS = /^(85-mongo|86-mongo|180-search-snippets)/
 
 interface Report {
@@ -38,6 +39,7 @@ const { values, positionals } = parseArgs({
     parts: { type: 'string', default: '5' },
     port: { type: 'string', default: '3561' },
     database: { type: 'string', default: 'postgres' },
+    atlas: { type: 'boolean', default: false },
   },
 })
 const address = { postgres: 'POSTGRES_URI', mysql: 'MYSQL_URI', mongodb: 'MONGODB_URI' }[values.database]
@@ -52,7 +54,7 @@ if (address === 'MONGODB_URI' && !['127.0.0.1', 'localhost'].includes(new URL(pr
 }
 const home = path.resolve(values.root, 'packages/db-ops')
 const files = readdirSync(path.join(home, 'test/suites'))
-  .filter(name => name.endsWith('.test.ts') && !(values.database === 'mongodb' && OTHERS.test(name)))
+  .filter(name => name.endsWith('.test.ts') && !(values.database === 'mongodb' && !values.atlas && OTHERS.test(name)))
   .filter(name => positionals.length === 0 || positionals.some(one => name.includes(one)))
   .sort((a, b) => parseInt(a) - parseInt(b) || a.localeCompare(b))
 const parts = Math.min(Number(values.parts), files.length)

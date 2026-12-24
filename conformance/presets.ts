@@ -82,9 +82,8 @@ let made = 0
 /** Who made the rows there are. */
 const owners = new Map<string, string>()
 
-// (never empty: 0.1.243 reads an empty object inside a `@db.json` value back as null, 0.1.244 will not)
 const content = () => ({
-  itemsPerPage: pick([10, 50]),
+  ...(chance(0.8) ? { itemsPerPage: pick([10, 50]) } : {}),
   ...(chance(0.6) ? { columns: { columnNames: ['id', pick(['name', 'address.city'])], ...(chance(0.3) ? { columnWidths: [{ field: 'id', width: '80px' }] } : {}) } } : {}),
   ...(chance(0.3) ? { sorters: [{ field: 'name', direction: pick(['asc', 'desc']) }] } : {}),
   ...(chance(0.3) ? { filters: ['name'] } : {}),
@@ -120,12 +119,11 @@ function stored(): string {
   return id
 }
 
-// (no `aspects`: 0.1.240 stores what a client says there, later ones what follows from the content)
 function update(): unknown {
   const row: Record<string, unknown> = { id: stored() }
   if (chance(0.5)) row.data = pick([preset, preset, preset, userConf, appConf])()
   if (chance(0.4)) row.public = pick([true, false])
-  if (chance(0.08)) Object.assign(row, pick<object>([{ type: 'preset' }, { type: 'userConf' }, { user: 'ann' }, { app: 'crm' }, { tableKey: 'users' }, { userLabel: 'Boss' }, { publicLabel: 'x' }, { label: 'other' }, { other: 1 }, { id: undefined }, { data: null }]))
+  if (chance(0.08)) Object.assign(row, pick<object>([{ type: 'preset' }, { type: 'userConf' }, { user: 'ann' }, { app: 'crm' }, { tableKey: 'users' }, { userLabel: 'Boss' }, { publicLabel: 'x' }, { label: 'other' }, { aspects: ['filters'] }, { other: 1 }, { id: undefined }, { data: null }]))
   return chance(0.03) ? [row] : row
 }
 

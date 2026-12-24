@@ -104,4 +104,21 @@ final class Embeddings {
       return Rules.of();
     }
   }
+
+  /** The text searched for is an angle in degrees. */
+  @RestController
+  @RequestMapping("/db/si-swatches")
+  static class SiSwatchController extends AtTableController<SiSwatch> {
+    SiSwatchController(Database database) {
+      super(SiSwatch.TYPE, database);
+    }
+
+    @Override
+    protected Embedding embedding() {
+      return (text, table, index) -> {
+        double angle = Math.toRadians(Double.parseDouble(text));
+        return new double[] {Math.cos(angle), Math.sin(angle), 0, 0};
+      };
+    }
+  }
 }

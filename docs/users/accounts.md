@@ -74,9 +74,9 @@ protected Map<String, Object> newUser(SignInState state) {
 }
 ```
 
-Someone types an address, gets a code there, and chooses a password. Their name for signing in is the address. `newUser` has the other fields of the new row. A second factor that is required is set up before the first session. Who has an account already learns that only with the code, when the address is theirs.
+Someone types an address, gets a code there, and chooses a password. Their name for signing in is the address. `newUser` has the other fields of the new row. Who has an account already learns that only with the code, when the address is theirs.
 
-`firstLogin` can ask for more, and `afterSignUp` is called at the end.
+The new user is signed in at once. If `factors` requires a second factor, they are sent to the sign-in page instead, and set it up there. `firstLogin` can ask for more, and `afterSignUp` is called at the end.
 
 ## Invitations
 
@@ -91,6 +91,8 @@ protected List<String> rolesToGive(SignInState state, Session by) {
   return List.of("editor", "viewer");
 }
 ```
+
+Nobody may invite others until `mayInvite` says so. It is asked at the start and again when the form is sent. `by` can also be a token of another kind, such as one for scripts: look at `by.kind()` if only people may.
 
 A user who may invite others fills in the form of `auth/invite/start`. The new user is stored, not active yet, and gets a link of kind `INVITATION`. There they choose a password and, if `factors` says so, a second factor.
 

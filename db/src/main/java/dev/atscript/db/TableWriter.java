@@ -29,7 +29,7 @@ import java.util.function.Supplier;
  * ValidationException} for a row that does not match its type. Nothing is stored then.
  */
 public final class TableWriter {
-  private static final String UNCHANGED = "its rows are not updated or replaced";
+  static final String UNCHANGED = "its rows are not updated or replaced";
   private static final String NO_ID = "a row has no id to be deleted by";
 
   private final AtTable table;
@@ -196,7 +196,7 @@ public final class TableWriter {
    * Refuses a write that a table whose rows are only inserted does not take; null for one it does.
    * None is a part of a transaction, so that all databases refuse the same.
    */
-  private void insertOnly(String reason) {
+  void insertOnly(String reason) {
     if (!table.insertOnly()) {
       return;
     }

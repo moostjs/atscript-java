@@ -10,6 +10,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -54,7 +55,14 @@ class Fixtures {
           Map.entry("ir-pairs", IrPair.TYPE),
           Map.entry("da-ledger", DaLedger.TYPE),
           Map.entry("xd-items", XdItem.TYPE),
-          Map.entry("qt-issues", QtIssue.TYPE));
+          Map.entry("qt-issues", QtIssue.TYPE),
+          Map.entry("si-open", SiOpen.TYPE),
+          Map.entry("si-dynamic", SiDynamic.TYPE),
+          Map.entry("si-sealed", SiSealed.TYPE),
+          Map.entry("si-swatches", SiSwatch.TYPE));
+
+  /** As {@link #ONE}, of tables only one database has. */
+  static final Map<String, AtType<?>> MORE = new ConcurrentHashMap<>();
 
   private final Tables tables;
 
@@ -128,8 +136,20 @@ class Fixtures {
             LwOwner.TYPE, List.of(Map.of("id", 1, "name", "Ann"), Map.of("id", 2, "name", "Ben")));
         insert(LwDoc.TYPE, given.get("rows"));
       }
+      case "mc-items" -> {
+        clear(McItem.TYPE, McMaker.TYPE);
+        insert(
+            McMaker.TYPE, List.of(Map.of("id", 1, "name", "One"), Map.of("id", 2, "name", "Two")));
+        insert(McItem.TYPE, given.get("rows"));
+      }
+      case "ts-readings" -> {
+        clear(TsReading.TYPE, TsArchive.TYPE, TsMark.TYPE, TsSensor.TYPE);
+        insert(TsSensor.TYPE, given.get("sensors"));
+        insert(TsReading.TYPE, given.get("readings"));
+        insert(TsMark.TYPE, List.of(Map.of("id", 1, "at", 1, "sensorId", 1)));
+      }
       default -> {
-        AtType<?> type = ONE.get(mount);
+        AtType<?> type = ONE.getOrDefault(mount, MORE.get(mount));
         if (type == null) {
           throw Request.refusal(400, "No fixture for " + mount);
         }

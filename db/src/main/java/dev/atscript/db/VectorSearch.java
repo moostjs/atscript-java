@@ -174,7 +174,8 @@ final class VectorSearch {
     if (!asked(controls)) {
       return;
     }
-    if (embedding.get() == null) {
+    // (who may not see everything reads the same of a hidden index as of none)
+    if (rules == ReadRules.ALL && table.writeOnly().isEmpty() && embedding.get() == null) {
       throw unavailable();
     }
     if (index(controls).filter(index -> shown(index, rules)).isEmpty()) {
@@ -185,7 +186,7 @@ final class VectorSearch {
               ? "No vector index available"
               : "Vector index \"" + name + "\" not found");
     }
-    if (!table.dialect().vectors()) {
+    if (embedding.get() == null || !table.dialect().vectors()) {
       throw unavailable();
     }
   }

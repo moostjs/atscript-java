@@ -113,7 +113,8 @@ if (!made) {
 }
 const { driver, env, drop } = made
 const { models, space } = await openModels(path.resolve('src'), driver)
-const tables = [...models.values()].flatMap(types => [...types.values()].filter(isDbEntityType))
+// (it takes the name of another table: a test asks what is said then)
+const tables = [...models.values()].flatMap(types => [...types].filter(([name, type]) => name !== 'TsMarkSeries' && isDbEntityType(type)).map(([, type]) => type))
 await new SchemaSync(space).run(tables as never, { force: true })
 await (driver instanceof Mongo ? driver.client : driver).close()
 
