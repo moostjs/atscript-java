@@ -1,4 +1,4 @@
-// How a module is published. Signed where there is a key: SIGNING_KEY (the armored text) and SIGNING_PASSWORD.
+// How a module is published: into build/central, from where scripts/central.mjs uploads it. Signed where there is a key: SIGNING_KEY (the armored text) and SIGNING_PASSWORD.
 apply(plugin = "signing")
 
 configure<JavaPluginExtension> { withJavadocJar() }
@@ -41,6 +41,7 @@ configure<PublishingExtension> {
       scm {
         url = "https://github.com/moostjs/atscript-java"
         connection = "scm:git:https://github.com/moostjs/atscript-java.git"
+        developerConnection = "scm:git:ssh://git@github.com/moostjs/atscript-java.git"
       }
     }
   }
