@@ -213,7 +213,7 @@ final class MysqlDialect extends Dialect {
 
   /** (whether the case matters is up to the column) */
   @Override
-  Sql matches(String text, String source, String flags) {
+  Sql matches(AtColumn column, String text, String source, String flags) {
     return new Sql(text + " REGEXP ?", List.of(source));
   }
 
@@ -412,6 +412,16 @@ final class MysqlDialect extends Dialect {
   @Override
   boolean limitsWrites() {
     return true;
+  }
+
+  @Override
+  String lastOne() {
+    return " LIMIT 1";
+  }
+
+  @Override
+  boolean readsWritten() {
+    return false;
   }
 
   @Override

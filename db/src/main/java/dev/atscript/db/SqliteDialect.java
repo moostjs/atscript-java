@@ -104,14 +104,18 @@ final class SqliteDialect extends Dialect {
   }
 
   @Override
-  Sql matches(String text, String source, String flags) {
+  Sql matches(AtColumn column, String text, String source, String flags) {
     return new Sql(
         text + " LIKE ? ESCAPE '\\'" + (flags.contains("i") ? " COLLATE NOCASE" : ""),
-        List.of(like(source)));
+        List.of(like(source, "SQLite", "")));
   }
 
-  /** The pattern of LIKE for a regular expression of plain characters, dots and ends. */
-  private static String like(String pattern) {
+  /**
+   * The pattern of LIKE for a regular expression of plain characters, dots and ends.
+   *
+   * @param more characters that mean something to LIKE in this database only
+   */
+  static String like(String pattern, String database, String more) {
     boolean start = pattern.startsWith("^");
     int last = pattern.length() - 1;
     int slashes = 0;
@@ -130,9 +134,10 @@ final class SqliteDialect extends Dialect {
         if (LITERAL.indexOf(c) < 0) {
           throw pattern(
               "Unsupported regex escape '\\" + c + "' in pattern '" + pattern
-                  + "' — only literal-meaning escapes are supported by the SQLite LIKE translation");
+                  + "' — only literal-meaning escapes are supported by the " + database
+                  + " LIKE translation");
         }
-        literal(c, out);
+        literal(c, more, out);
       } else if (c == '.') {
         boolean any = i < last && pattern.charAt(i + 1) == '*';
         out.append(any ? '%' : '_');
@@ -140,17 +145,17 @@ final class SqliteDialect extends Dialect {
       } else if (UNSUPPORTED.indexOf(c) >= 0) {
         throw pattern(
             "Unsupported regex feature '" + c + "' in pattern '" + pattern
-                + "' — only anchors, '.', '.*', and escaped literals are supported by the SQLite"
-                + " LIKE translation");
+                + "' — only anchors, '.', '.*', and escaped literals are supported by the "
+                + database + " LIKE translation");
       } else {
-        literal(c, out);
+        literal(c, more, out);
       }
     }
     return out.append(end ? "" : "%").toString();
   }
 
-  private static void literal(char c, StringBuilder out) {
-    out.append(c == '%' || c == '_' || c == '\\' ? "\\" : "").append(c);
+  private static void literal(char c, String more, StringBuilder out) {
+    out.append(c == '%' || c == '_' || c == '\\' || more.indexOf(c) >= 0 ? "\\" : "").append(c);
   }
 
   private static RequestException pattern(String message) {

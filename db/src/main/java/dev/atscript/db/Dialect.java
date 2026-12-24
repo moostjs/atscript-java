@@ -30,6 +30,9 @@ abstract class Dialect {
     if (name.equals("mongodb")) {
       return MongoDialect.INSTANCE;
     }
+    if (name.equals("mssql")) {
+      return MssqlDialect.INSTANCE;
+    }
     throw new IllegalArgumentException("Unknown database: " + name);
   }
 
@@ -43,6 +46,9 @@ abstract class Dialect {
     }
     if (name.equals("MySQL") || name.equals("MariaDB")) {
       return MysqlDialect.INSTANCE;
+    }
+    if (name.equals("Microsoft SQL Server")) {
+      return MssqlDialect.INSTANCE;
     }
     throw new IllegalArgumentException("Unsupported database: " + name);
   }
@@ -107,8 +113,27 @@ abstract class Dialect {
   /** That a column holds one of some values, however many they are. */
   abstract Sql oneOf(AtColumn column, List<Object> values);
 
-  /** That a text matches a regular expression with these flags. */
-  abstract Sql matches(String text, String source, String flags);
+  /** That an expression with the type of a column is one of the values of a filter, or none of them. */
+  Sql in(AtColumn column, String expression, List<Object> values, boolean not) {
+    StringBuilder text = new StringBuilder(expression).append(not ? " NOT IN (" : " IN (");
+    for (int i = 0; i < values.size(); i++) {
+      text.append(i > 0 ? ", " : "").append(column.placeholder(values.get(i)));
+    }
+    return new Sql(text.append(")").toString(), values);
+  }
+
+  /** Whether several values can be compared as one: {@code (a, b) IN (…)}. */
+  boolean comparesRows() {
+    return true;
+  }
+
+  /** The parameters a statement may have. */
+  int maxParams() {
+    return 60_000;
+  }
+
+  /** That a text of a column matches a regular expression with these flags. */
+  abstract Sql matches(AtColumn column, String text, String source, String flags);
 
   /** The digits of a whole number. */
   abstract String digits(String number);
@@ -133,11 +158,68 @@ abstract class Dialect {
   /** Before an OFFSET, where nothing limits the rows. */
   abstract String unlimited();
 
+  /**
+   * Ends a query with which of its rows are wanted.
+   *
+   * @param ordered whether it has an order
+   * @param limit null for all
+   * @param skip null for none
+   */
+  void page(StringBuilder text, List<Object> params, boolean ordered, Long limit, Long skip) {
+    if (limit != null) {
+      text.append(" LIMIT ?");
+      params.add(limit);
+    }
+    if (skip != null) {
+      text.append(limit == null ? unlimited() : "").append(" OFFSET ?");
+      params.add(skip);
+    }
+  }
+
+  /** Ends a query of a write with the number of its first rows that are wanted. */
+  void first(StringBuilder text, List<Object> params, boolean ordered, long limit) {
+    text.append(" LIMIT ").append(limit);
+  }
+
+  /** The one column of a query inside another one, whose name nobody asks for. */
+  String unnamed(String expression) {
+    return expression;
+  }
+
+  /** The order rows are numbered in; {@code orderBy} is empty where it does not matter. */
+  String numberedBy(String orderBy) {
+    return orderBy;
+  }
+
+  /** Whether a query inside another one may have an order that limits nothing. */
+  boolean ordersInside() {
+    return true;
+  }
+
   // ── Totals ────────────────────────────────────────────────────────────────
 
   /** Whether a function may have a condition: {@code FILTER (WHERE …)}. */
   boolean filters() {
     return true;
+  }
+
+  /** A condition as a column. */
+  Sql flag(Sql condition) {
+    return Sql.join(List.of(condition), "", "(", ")");
+  }
+
+  /** That such a column is true. */
+  String isSet(String flag) {
+    return flag;
+  }
+
+  /**
+   * A sum or an average.
+   *
+   * @param column whose values are added up; null for those of an expression
+   */
+  String total(String function, AtColumn column, String of) {
+    return function + "(" + of + ")";
   }
 
   /** What a computed column is called in the database. */
@@ -210,6 +292,26 @@ abstract class Dialect {
   /** Whether one statement may insert several rows, with {@code DEFAULT} for what one leaves out. */
   abstract boolean insertsRows();
 
+  /** The rows one statement may insert; {@code empty} ones leave out every column. */
+  int maxRows(boolean empty) {
+    return Integer.MAX_VALUE;
+  }
+
+  /** Whether a column the database numbers takes a number of a client only when it is told so. */
+  boolean guardsNumbers() {
+    return false;
+  }
+
+  /** A value of a column in a list of rows that is a table itself. */
+  String listed(AtColumn column) {
+    return "?";
+  }
+
+  /** An insert into a table that gives such numbers itself. */
+  String numbering(String table, String insert) {
+    return insert;
+  }
+
   /** The rest of an insert of rows that leave out every column. */
   String noColumns(int rows) {
     return " (" + rowId() + ") VALUES (NULL)";
@@ -220,13 +322,47 @@ abstract class Dialect {
     return true;
   }
 
-  /** Whether a write may have a {@code LIMIT}, but no query of its own table. */
+  /**
+   * A write that gives columns of the rows it wrote.
+   *
+   * @param at where in its text the names of the columns written end
+   */
+  Sql returning(Sql write, int at, List<AtColumn> columns) {
+    return write.then(" RETURNING " + RowSql.names(columns));
+  }
+
+  /** Whether an insert may leave out the rows whose keys are taken. */
+  boolean ignoresTaken() {
+    return returnsRows();
+  }
+
+  /** Whether a write may be limited to one row. */
   boolean limitsWrites() {
     return false;
   }
 
+  /** An {@code UPDATE} or {@code DELETE FROM} of one row at most, where that stands before the table. */
+  String one(String verb) {
+    return verb;
+  }
+
+  /** The same after its condition. */
+  String lastOne() {
+    return "";
+  }
+
+  /** Whether the condition of a write may read the table it writes to. */
+  boolean readsWritten() {
+    return true;
+  }
+
   /** After a statement that reads a row which is to stay as it is until the transaction ends. */
   abstract String locked();
+
+  /** The same after the name of the table. */
+  String lockedTable() {
+    return "";
+  }
 
   /** Whether the database may have a type for places. */
   boolean places() {

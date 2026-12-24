@@ -1,0 +1,709 @@
+package dev.atscript.db;
+
+import dev.atscript.AtJson;
+import dev.atscript.db.GeoSearch.Point;
+import dev.atscript.db.TotalsLevel.Bucket;
+import dev.atscript.internal.JsValues;
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStreamReader;
+import java.io.UncheckedIOException;
+import java.math.BigDecimal;
+import java.math.BigInteger;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.ResultSetMetaData;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.sql.Types;
+import java.time.DateTimeException;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/** SQL Server 2022, and Azure SQL. */
+final class MssqlDialect extends Dialect {
+  static final MssqlDialect INSTANCE = new MssqlDialect();
+
+  /** The level of a database of SQL Server 2022. */
+  private static final int LEAST_LEVEL = 160;
+
+  /** Fewer than it takes: the driver needs some for itself. */
+  private static final int MAX_PARAMS = 2000;
+
+  private static final int MAX_ROWS = 1000;
+
+  /** Longer lists are one parameter. */
+  private static final int MAX_LIST = 200;
+
+  /** The digits a DECIMAL has at most. */
+  private static final int MAX_DIGITS = 38;
+
+  private static final int WGS84 = 4326;
+
+  /** Times a calendar is reckoned with; others are in no bucket. */
+  private static final String FROM_TIME = "86400000";
+  private static final String TO_TIME = "32503680000000";
+  private static final String FROM_DATE = "'1970-01-02'";
+  private static final String TO_DATE = "'3000-01-01'";
+
+  /** The types of whole numbers, whose sums and averages would be of the same type. */
+  private static final Set<String> WHOLE = Set.of("TINYINT", "SMALLINT", "INT");
+
+  private static final Pattern DATE_TYPE = Pattern.compile("(?:DATETIME2|DATETIMEOFFSET|DATETIME)\\b.*");
+
+  /** A type without what else its column says. */
+  private static final Pattern TYPE = Pattern.compile("^\\s*(\\w+(?:\\s*\\([^)]*\\))?)");
+
+  private static final Pattern UNIQUE =
+      Pattern.compile("(?:unique index|constraint) '([^']+)'", Pattern.CASE_INSENSITIVE);
+
+  private static final Pattern REFERRING = Pattern.compile("table \"(?:[^\"]*\\.)?([^\".]+)\"");
+
+  /** The name Windows has for each time zone; the server knows no other. */
+  private static final Map<String, String> ZONES = zones();
+
+  private MssqlDialect() {}
+
+  private static Map<String, String> zones() {
+    try (BufferedReader in =
+        new BufferedReader(
+            new InputStreamReader(
+                MssqlDialect.class.getResourceAsStream("windows-zones.txt"),
+                StandardCharsets.UTF_8))) {
+      Map<String, String> out = new HashMap<>();
+      for (String line; (line = in.readLine()) != null; ) {
+        int is = line.indexOf('=');
+        for (String zone : line.substring(is + 1).split(" ")) {
+          out.put(zone, line.substring(0, is));
+        }
+      }
+      return out;
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
+  }
+
+  // ── Connections ───────────────────────────────────────────────────────────
+
+  @Override
+  void first(Connection connection) throws SQLException {
+    try (Statement statement = connection.createStatement();
+        ResultSet result =
+            statement.executeQuery(
+                "SELECT compatibility_level FROM sys.databases WHERE name = DB_NAME()")) {
+      if (result.next() && result.getInt(1) < LEAST_LEVEL) {
+        throw new IllegalStateException(
+            "The compatibility level of the database is " + result.getInt(1) + ": Atscript needs "
+                + LEAST_LEVEL + " or more, which SQL Server 2022 and Azure SQL have");
+      }
+    }
+  }
+
+  // ── Conditions ────────────────────────────────────────────────────────────
+
+  /** (any number is compared with any other one) */
+  @Override
+  int integerBits(String sqlType) {
+    return 0;
+  }
+
+  @Override
+  Object param(AtColumn column, Object value) {
+    if (column.encrypted() || column.storage() == AtColumn.Storage.JSON) {
+      return value;
+    }
+    if (value instanceof Number time && dated(column)) {
+      return date(time.doubleValue());
+    }
+    return switch (column.design()) {
+      case "long" -> {
+        String exact = Numbers.longText(value);
+        yield exact == null ? exact(value) : new BigInteger(exact);
+      }
+      case "decimal" -> exact(value);
+      default -> value;
+    };
+  }
+
+  private static boolean dated(AtColumn column) {
+    return DATE_TYPE.matcher(column.sqlType().trim().toUpperCase(Locale.ROOT)).matches();
+  }
+
+  /** (compared with a floating number, an exact one is made floating as well) */
+  private static Object exact(Object value) {
+    String text =
+        value instanceof String s
+            ? s
+            : value instanceof Number n ? JsValues.number(n.doubleValue()) : null;
+    if (text == null || !Numbers.isDecimalText(text)) {
+      return value;
+    }
+    BigDecimal exact = new BigDecimal(Numbers.trim(text));
+    return Math.max(exact.precision(), exact.scale()) <= MAX_DIGITS
+            && exact.precision() - exact.scale() <= MAX_DIGITS
+        ? exact
+        : value;
+  }
+
+  private static LocalDateTime date(double time) {
+    LocalDateTime date;
+    try {
+      date = LocalDateTime.ofInstant(Instant.ofEpochMilli((long) time), ZoneOffset.UTC);
+    } catch (DateTimeException e) {
+      throw noTime(time);
+    }
+    if (date.getYear() < 1 || date.getYear() > 9999) {
+      throw noTime(time);
+    }
+    return date;
+  }
+
+  /** (the database would say so of the text of the date, and there is none) */
+  private static RequestException noTime(double time) {
+    return RequestException.invalidQuery(
+        "", "Invalid date or time: " + AtJson.write(time) + " is past the calendar");
+  }
+
+  @Override
+  Sql oneOf(AtColumn column, List<Object> values) {
+    return in(column, Sql.quote(column.name()), values, false);
+  }
+
+  @Override
+  Sql in(AtColumn column, String expression, List<Object> values, boolean not) {
+    if (values.size() <= MAX_LIST) {
+      return super.in(column, expression, values, not);
+    }
+    return new Sql(
+        expression + (not ? " NOT" : "") + " IN (SELECT \"v\" FROM OPENJSON(?) WITH (\"v\" "
+            + valueType(column) + " '$'))",
+        List.of(new Sql.Array(values)));
+  }
+
+  /** The type of the values of a list: that of the column, so that its index is of use. */
+  private static String valueType(AtColumn column) {
+    Matcher type = TYPE.matcher(column.sqlType());
+    if (type.find()) {
+      return type.group(1);
+    }
+    return switch (column.design()) {
+      case "number" -> "FLOAT";
+      case "boolean" -> "BIT";
+      case "decimal", "long" -> "DECIMAL(38, 10)";
+      default -> "NVARCHAR(4000)";
+    };
+  }
+
+  @Override
+  boolean comparesRows() {
+    return false;
+  }
+
+  @Override
+  int maxParams() {
+    return MAX_PARAMS;
+  }
+
+  /**
+   * What LIKE can say, it does: every version has it, and it may use an index. For the rest there are
+   * regular expressions from SQL Server 2025 on.
+   */
+  @Override
+  Sql matches(AtColumn column, String text, String source, String flags) {
+    boolean anyCase = flags.contains("i");
+    String like;
+    try {
+      like = SqliteDialect.like(source, "SQL Server", "[]");
+    } catch (RequestException e) {
+      return new Sql(
+          "REGEXP_LIKE(" + text + ", ?, " + (anyCase ? "'i'" : caseOf(column)) + ")",
+          List.of(source));
+    }
+    return new Sql(
+        text + (anyCase ? " COLLATE Latin1_General_100_CI_AS_SC" : "") + " LIKE ? ESCAPE '\\'",
+        List.of(like));
+  }
+
+  /** The flag that says of letters what the collation of the column says, as LIKE has it. */
+  private static String caseOf(AtColumn column) {
+    Object own = column.type() == null ? null : column.type().meta("db.column.collate");
+    return own == null
+        ? "CASE WHEN CAST(DATABASEPROPERTYEX(DB_NAME(), 'Collation') AS NVARCHAR(128)) LIKE"
+            + " '%[_]CI[_]%' THEN 'i' ELSE 'c' END"
+        : own.equals("binary") ? "'c'" : "'i'";
+  }
+
+  @Override
+  String digits(String number) {
+    return "CAST(CAST(" + number + " AS BIGINT) AS NVARCHAR(20))";
+  }
+
+  // ── Orders ────────────────────────────────────────────────────────────────
+
+  @Override
+  boolean nullsLargest() {
+    return false;
+  }
+
+  /** (it has no words for it, and knows the name of a total only by itself) */
+  @Override
+  String order(String key, String value, boolean descending, boolean first) {
+    String order = key + (descending ? " DESC" : " ASC");
+    return first == (descending == nullsLargest())
+        ? order
+        : "CASE WHEN " + value + " IS NULL THEN " + (first ? "0 ELSE 1" : "1 ELSE 0") + " END, "
+            + order;
+  }
+
+  @Override
+  String unlimited() {
+    return "";
+  }
+
+  @Override
+  void page(StringBuilder text, List<Object> params, boolean ordered, Long limit, Long skip) {
+    if (limit == null && skip == null) {
+      return;
+    }
+    // (a page is part of an order, and may not have no row at all)
+    text.append(ordered ? "" : " ORDER BY (SELECT NULL)").append(" OFFSET ? ROWS");
+    params.add(limit != null && limit == 0 ? Long.valueOf(Long.MAX_VALUE) : skip == null ? 0L : skip);
+    if (limit != null && limit > 0) {
+      text.append(" FETCH NEXT ? ROWS ONLY");
+      params.add(limit);
+    }
+  }
+
+  @Override
+  void first(StringBuilder text, List<Object> params, boolean ordered, long limit) {
+    page(text, params, ordered, limit, null);
+  }
+
+  /** (it asks for one all the same) */
+  @Override
+  String unnamed(String expression) {
+    return expression + " AS \"_n\"";
+  }
+
+  @Override
+  String numberedBy(String orderBy) {
+    return orderBy.isEmpty() ? " ORDER BY (SELECT NULL)" : orderBy;
+  }
+
+  @Override
+  boolean ordersInside() {
+    return false;
+  }
+
+  // ── Totals ────────────────────────────────────────────────────────────────
+
+  @Override
+  boolean filters() {
+    return false;
+  }
+
+  /** (a condition is no value) */
+  @Override
+  Sql flag(Sql condition) {
+    return Sql.join(List.of(condition), "", "CASE WHEN ", " THEN 1 ELSE 0 END");
+  }
+
+  @Override
+  String isSet(String flag) {
+    return flag + " = 1";
+  }
+
+  @Override
+  String total(String function, AtColumn column, String of) {
+    String type = column == null ? "" : type(column);
+    if (type.equals("BIGINT")) {
+      return function + "(CAST(" + of + " AS DECIMAL(38, 0)))";
+    }
+    if (!WHOLE.contains(type)) {
+      return super.total(function, column, of);
+    }
+    return function + "(CAST(" + of + " AS " + (function.equals("AVG") ? "FLOAT" : "BIGINT") + "))";
+  }
+
+  private static String type(AtColumn column) {
+    String type = column.sqlType().trim().toUpperCase(Locale.ROOT);
+    int end = 0;
+    while (end < type.length() && Character.isLetterOrDigit(type.charAt(end))) {
+      end++;
+    }
+    return type.substring(0, end);
+  }
+
+  @Override
+  String floating(String expression) {
+    return "CAST(" + expression + " AS FLOAT)";
+  }
+
+  @Override
+  String extreme(boolean least, boolean yesOrNo, String column) {
+    return (least ? "MIN(" : "MAX(") + (yesOrNo ? "CAST(" + column + " AS TINYINT)" : column) + ")";
+  }
+
+  @Override
+  String any(String column, AtColumn held) {
+    return extreme(true, held != null && type(held).equals("BIT"), column);
+  }
+
+  @Override
+  String together(List<String> columns) {
+    return "JSON_ARRAY(" + String.join(", ", columns) + ")";
+  }
+
+  @Override
+  String bucket(String column, Bucket bucket) {
+    String time;
+    String known;
+    if (dated(bucket.of())) {
+      time = "CAST(" + column + " AS DATETIME2(3))";
+      known = column + " >= " + FROM_DATE + " AND " + column + " < " + TO_DATE;
+    } else {
+      // (days and seconds apart: it adds no number of seconds past an INT)
+      String seconds = "CAST(FLOOR(" + column + " / 1000) AS BIGINT)";
+      time =
+          "DATEADD(SECOND, " + seconds + " % 86400, DATEADD(DAY, " + seconds
+              + " / 86400, CAST('1970-01-01' AS DATETIME2(3))))";
+      known = column + " >= " + FROM_TIME + " AND " + column + " < " + TO_TIME;
+    }
+    String wall =
+        bucket.zone().equals("UTC")
+            ? time
+            : "CAST(" + time + " AT TIME ZONE 'UTC' AT TIME ZONE '" + windows(bucket.zone())
+                + "' AS DATETIME2(3))";
+    String text =
+        switch (bucket.unit()) {
+          case "hour" -> "CONCAT(CONVERT(NVARCHAR(13), " + wall + ", 126), ':00')";
+          // (the first of January of the year 1 was a Monday)
+          case "week" ->
+              day(
+                  "DATE_BUCKET(WEEK, 1, CAST(" + wall + " AS DATE), CAST('0001-01-0"
+                      + (bucket.weekStart() == 0 ? 7 : bucket.weekStart()) + "' AS DATE))");
+          case "day", "month", "quarter", "year" ->
+              day("DATETRUNC(" + bucket.unit().toUpperCase(Locale.ROOT) + ", " + wall + ")");
+          default -> throw new IllegalArgumentException("Unknown unit: " + bucket.unit());
+        };
+    return "CASE WHEN " + known + " THEN " + text + " END";
+  }
+
+  private static String day(String date) {
+    return "CONVERT(NVARCHAR(10), " + date + ", 23)";
+  }
+
+  private static String windows(String zone) {
+    String name = ZONES.get(zone);
+    if (name == null) {
+      throw RequestException.unavailable(
+          "$select",
+          "SQL Server has no time zone for \"" + zone + "\"",
+          "BUCKET_TZ_UNAVAILABLE");
+    }
+    return name.replace("'", "''");
+  }
+
+  @Override
+  void checkZone(Database database, String zone) {
+    if (!zone.equals("UTC")) {
+      windows(zone);
+    }
+  }
+
+  // ── Places ────────────────────────────────────────────────────────────────
+
+  @Override
+  Sql distance(String column, Point point) {
+    return new Sql(
+        column + ".STDistance(geography::Point(?, ?, " + WGS84 + "))",
+        List.of(point.lat(), point.lng()));
+  }
+
+  @Override
+  Sql within(String column, Point point, double meters) {
+    return new Sql(
+        distance(column, point).text() + " <= ?", List.of(point.lat(), point.lng(), meters));
+  }
+
+  /** (the condition on the distance is the one its index serves) */
+  @Override
+  Sql around(String column, Point point, double meters) {
+    return Sql.ALWAYS;
+  }
+
+  // ── Searches ──────────────────────────────────────────────────────────────
+
+  @Override
+  SearchIndex searchIndex(Map<String, Object> raw, AtTable table) {
+    return new MssqlSearchIndex(raw, table);
+  }
+
+  @Override
+  boolean vectors() {
+    return false;
+  }
+
+  // ── Writes ────────────────────────────────────────────────────────────────
+
+  @Override
+  String rowId() {
+    throw new IllegalStateException("SQL Server limits writes itself");
+  }
+
+  @Override
+  boolean insertsRows() {
+    return true;
+  }
+
+  @Override
+  int maxRows(boolean empty) {
+    return empty ? 1 : MAX_ROWS;
+  }
+
+  @Override
+  String noColumns(int rows) {
+    return " DEFAULT VALUES";
+  }
+
+  @Override
+  boolean guardsNumbers() {
+    return true;
+  }
+
+  /**
+   * The rows of a list have one type for each column, which would not be that of the column here.
+   * (Not said of texts: one that is too long would be cut off instead of being refused.)
+   */
+  @Override
+  String listed(AtColumn column) {
+    String type = type(column);
+    return type.endsWith("CHAR") ? "?" : "CAST(? AS " + valueType(column) + ")";
+  }
+
+  @Override
+  String numbering(String table, String insert) {
+    return "SET IDENTITY_INSERT " + table + " ON; " + insert + "; SET IDENTITY_INSERT " + table
+        + " OFF";
+  }
+
+  @Override
+  Sql returning(Sql write, int at, List<AtColumn> columns) {
+    StringBuilder out = new StringBuilder();
+    for (AtColumn column : columns) {
+      out.append(out.isEmpty() ? " OUTPUT " : ", ").append("INSERTED.").append(Sql.quote(column.name()));
+    }
+    return new Sql(write.text().substring(0, at) + out + write.text().substring(at), write.params());
+  }
+
+  @Override
+  boolean ignoresTaken() {
+    return false;
+  }
+
+  @Override
+  boolean limitsWrites() {
+    return true;
+  }
+
+  @Override
+  String one(String verb) {
+    return verb + " TOP (1)";
+  }
+
+  @Override
+  String locked() {
+    return "";
+  }
+
+  @Override
+  String lockedTable() {
+    return " WITH (UPDLOCK, ROWLOCK)";
+  }
+
+  /** (as the server keeps a point: the reference system, two marks, and here the latitude first) */
+  @Override
+  Object place(String columnType, double lng, double lat) {
+    return columnType.toUpperCase(Locale.ROOT).endsWith("GEOGRAPHY")
+        ? ByteBuffer.allocate(22)
+            .order(ByteOrder.LITTLE_ENDIAN)
+            .putInt(WGS84)
+            .put((byte) 1)
+            .put((byte) 12)
+            .putDouble(lat)
+            .putDouble(lng)
+            .array()
+        : null;
+  }
+
+  /** (up to the collation of the database) */
+  @Override
+  boolean exactTexts() {
+    return false;
+  }
+
+  /** (it names the key, not its columns) */
+  @Override
+  boolean namesKeys() {
+    return false;
+  }
+
+  // ── Values ────────────────────────────────────────────────────────────────
+
+  @Override
+  void bind(PreparedStatement statement, int at, Object param) throws SQLException {
+    if (param == null) {
+      statement.setNull(at, Types.NULL);
+    } else if (param instanceof BigInteger n) {
+      if (n.bitLength() < Long.SIZE) {
+        statement.setLong(at, n.longValue());
+      } else {
+        statement.setBigDecimal(at, new BigDecimal(n));
+      }
+    } else if (param instanceof BigDecimal n) {
+      statement.setBigDecimal(at, n);
+    } else if (param instanceof Number n) {
+      double value = n.doubleValue();
+      if (value != Math.rint(value) || Math.abs(value) > Numbers.MAX_SAFE) {
+        statement.setDouble(at, value);
+      } else if (Math.abs(value) <= Integer.MAX_VALUE) {
+        statement.setInt(at, (int) value);
+      } else {
+        statement.setLong(at, (long) value);
+      }
+    } else if (param instanceof Boolean yes) {
+      statement.setBoolean(at, yes);
+    } else if (param instanceof LocalDateTime time) {
+      statement.setObject(at, time);
+    } else if (param instanceof byte[] bytes) {
+      statement.setBytes(at, bytes);
+    } else if (param instanceof Sql.Array array) {
+      statement.setNString(at, AtJson.write(array.values().stream().map(MssqlDialect::json).toList()));
+    } else {
+      statement.setNString(
+          at,
+          param instanceof List || param instanceof Map
+              ? AtJson.write(param)
+              : wellFormed(param.toString()));
+    }
+  }
+
+  /** (exact numbers as texts, which their type reads without a loss) */
+  private static Object json(Object value) {
+    return value instanceof BigInteger || value instanceof LocalDateTime
+        ? value.toString()
+        : value instanceof BigDecimal n ? n.toPlainString() : value;
+  }
+
+  @Override
+  Reader reader(ResultSetMetaData result, int at, AtColumn column) throws SQLException {
+    if (column.point()) {
+      return (rows, i) -> point(rows, i);
+    }
+    String type = result.getColumnTypeName(at).toUpperCase(Locale.ROOT);
+    return switch (type.indexOf(' ') < 0 ? type : type.substring(0, type.indexOf(' '))) {
+      case "DATETIME2", "DATETIME", "SMALLDATETIME" ->
+          column.design().equals("number")
+              ? (rows, i) -> {
+                LocalDateTime time = rows.getObject(i, LocalDateTime.class);
+                return time == null ? null : time.toInstant(ZoneOffset.UTC).toEpochMilli();
+              }
+              : ResultSet::getString;
+      case "BIT", "TINYINT", "SMALLINT", "INT" ->
+          (rows, i) -> {
+            long n = rows.getLong(i);
+            return rows.wasNull() ? null : (Object) n;
+          };
+      case "BIGINT" ->
+          (rows, i) -> {
+            long n = rows.getLong(i);
+            // (past what a JavaScript number holds: exact, as text)
+            return rows.wasNull()
+                ? null
+                : Math.abs((double) n) <= Numbers.MAX_SAFE ? (Object) n : Long.toString(n);
+          };
+      case "FLOAT" ->
+          (rows, i) -> {
+            double n = rows.getDouble(i);
+            return rows.wasNull() ? null : Numbers.number(n);
+          };
+      // (0.1 as written, not the nearest double to the nearest float)
+      case "REAL" ->
+          (rows, i) -> {
+            float n = rows.getFloat(i);
+            return rows.wasNull() ? null : Numbers.number(Double.parseDouble(Float.toString(n)));
+          };
+      case "DECIMAL", "NUMERIC", "MONEY", "SMALLMONEY" ->
+          (rows, i) -> {
+            BigDecimal n = rows.getBigDecimal(i);
+            return n == null ? null : n.toPlainString();
+          };
+      default -> ResultSet::getString;
+    };
+  }
+
+  private static Object point(ResultSet rows, int i) throws SQLException {
+    byte[] bytes = rows.getBytes(i);
+    if (bytes == null) {
+      return null;
+    }
+    ByteBuffer point = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN);
+    return List.of(Numbers.number(point.getDouble(14)), Numbers.number(point.getDouble(6)));
+  }
+
+  // ── Errors ────────────────────────────────────────────────────────────────
+
+  @Override
+  RuntimeException refused(Sql sql, SQLException e) {
+    String message = String.valueOf(e.getMessage());
+    return switch (e.getErrorCode()) {
+      case 2601, 2627 -> {
+        Matcher name = UNIQUE.matcher(message);
+        yield new ConstraintViolation(
+            ConstraintViolation.Kind.UNIQUE, name.find() ? name.group(1) : null, List.of(), null, e);
+      }
+      case 547 -> foreign(sql, message, e);
+      case 1205 -> RequestException.busy("DEADLOCK", message);
+      case 1222 -> RequestException.busy("LOCK_TIMEOUT", message);
+      case 3960 -> RequestException.busy("DEADLOCK", message);
+      case 220, 232, 8115 -> RequestException.invalidQuery("", RequestException.OUT_OF_RANGE);
+      case 2628, 8152 -> RequestException.invalidQuery("", "Value too long: " + message);
+      case 241, 242 -> RequestException.invalidQuery("", "Invalid date or time: " + message);
+      case 245, 8114 -> RequestException.invalidQuery("", "Invalid value: " + message);
+      // (REGEXP_LIKE is unknown before SQL Server 2025)
+      case 195, 19300, 19301, 19302, 19303, 19304 ->
+          sql.text().contains("REGEXP_LIKE(")
+              ? RequestException.invalidQuery("", "Invalid pattern ($regex): " + message)
+              : new DatabaseException(sql, e);
+      default -> new DatabaseException(sql, e);
+    };
+  }
+
+  private static RuntimeException foreign(Sql sql, String message, SQLException e) {
+    if (message.contains("REFERENCE constraint")) {
+      Matcher by = REFERRING.matcher(message);
+      return new ConstraintViolation(
+          ConstraintViolation.Kind.STILL_REFERENCED,
+          null,
+          List.of(),
+          by.find() ? by.group(1) : null,
+          e);
+    }
+    return message.contains("FOREIGN KEY")
+        ? new ConstraintViolation(
+            ConstraintViolation.Kind.MISSING_TARGET, null, List.of(), null, e)
+        : new DatabaseException(sql, e);
+  }
+}

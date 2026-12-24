@@ -39,7 +39,7 @@ final class SqlStore extends RowStore {
     for (RowSql.Insert insert : inserts) {
       Function<String, Object> written = sql.written(cells.get(insert.first()));
       if (keys.isEmpty()) {
-        sql.writing(written, () -> database.update(insert.sql()));
+        sql.writing(written, () -> database.update(sql.statement(insert, false)));
         out.addAll(Collections.nCopies(insert.rows(), null));
         continue;
       }
@@ -91,11 +91,8 @@ final class SqlStore extends RowStore {
 
   @Override
   List<Object[]> pick(Map<String, Object> filter, List<Sorting.Key> order, Long limit) {
-    String after =
-        SqlRows.orderBy(table, order)
-            + (limit == null ? "" : " LIMIT " + limit)
-            + table.dialect().locked();
-    return database.select(sql.select(keys, filter, after), keys);
+    return database.select(
+        sql.select(keys, filter, SqlRows.orderBy(table, order), limit, true), keys);
   }
 
   @Override
@@ -123,7 +120,6 @@ final class SqlStore extends RowStore {
   @Override
   List<Object[]> find(
       List<AtColumn> columns, Map<String, Object> filter, boolean one, boolean locked) {
-    String after = (one ? " LIMIT 1" : "") + (locked ? table.dialect().locked() : "");
-    return database.select(sql.select(columns, filter, after), columns);
+    return database.select(sql.select(columns, filter, "", one ? 1L : null, locked), columns);
   }
 }

@@ -126,14 +126,11 @@ final class SqlRows extends RowSource {
     List<AtColumn> columns = with(shown, with(keys, near.ties()));
     StringBuilder nearest = new StringBuilder(Ranking.ORDER);
     near.ties().forEach(tie -> nearest.append(", ").append(Sql.quote(tie.name())).append(" ASC"));
-    Sql page = near.select(names(columns) + ", ", rowsOf((Sql) where)).then(nearest + " LIMIT ?");
+    Sql page = near.select(names(columns) + ", ", rowsOf((Sql) where));
     List<Object> params = new ArrayList<>(page.params());
-    params.add(limit);
-    if (skip != null) {
-      params.add(skip);
-    }
-    String text = "SELECT *" + page.text() + (skip == null ? "" : " OFFSET ?");
-    Found found = found(shown, columns, new Sql(text, params), List.of(Ranking.COLUMN));
+    StringBuilder text = new StringBuilder("SELECT *").append(page.text()).append(nearest);
+    table.dialect().page(text, params, true, limit, skip);
+    Found found = found(shown, columns, new Sql(text.toString(), params), List.of(Ranking.COLUMN));
     for (int i = 0; i < found.rows().size(); i++) {
       near.tell(found.rows().get(i), found.cells().get(i)[columns.size()]);
     }
@@ -158,14 +155,7 @@ final class SqlRows extends RowSource {
     List<Object> params = new ArrayList<>(rows.joined.params());
     params.addAll(rows.where.params());
     params.addAll(rows.order.params());
-    if (limit != null) {
-      text.append(" LIMIT ?");
-      params.add(limit);
-    }
-    if (skip != null) {
-      text.append(" OFFSET ?");
-      params.add(skip);
-    }
+    table.dialect().page(text, params, !rows.order.text().isEmpty(), limit, skip);
     return new Sql(text.toString(), params);
   }
 
@@ -177,7 +167,7 @@ final class SqlRows extends RowSource {
     List<AtColumn> columns = with(shown, keys);
     String text =
         "SELECT * FROM (" + select(columns) + ", ROW_NUMBER() OVER (PARTITION BY " + names(by)
-            + orderBy(order) + ") AS " + NUMBER + from + where.text() + ") AS \"__atscript_p\" WHERE "
+            + table.dialect().numberedBy(orderBy(order)) + ") AS " + NUMBER + from + where.text() + ") AS \"__atscript_p\" WHERE "
             + NUMBER + " > ?";
     List<Object> params = new ArrayList<>(where.params());
     long after = skip == null ? 0 : skip;
@@ -234,7 +224,7 @@ final class SqlRows extends RowSource {
             (Sql) where,
             filter -> FilterSql.condition(table, filter));
     if (outer != null) {
-      Sql rows = sql.rows();
+      Sql rows = sql.inner();
       sql =
           new TotalsSql(
               table.dialect(),

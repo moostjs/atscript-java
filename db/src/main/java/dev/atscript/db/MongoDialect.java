@@ -59,7 +59,7 @@ final class MongoDialect extends Dialect {
   }
 
   @Override
-  Sql matches(String text, String source, String flags) {
+  Sql matches(AtColumn column, String text, String source, String flags) {
     throw none();
   }
 

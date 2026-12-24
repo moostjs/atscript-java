@@ -211,7 +211,7 @@ export interface TSeriesLayout {
 export interface TTableLayout {
   node: number
   /** The database the table is in; PostgreSQL where nothing is said. */
-  dialect?: 'sqlite' | 'mysql' | 'mongodb'
+  dialect?: 'sqlite' | 'mysql' | 'mssql' | 'mongodb'
   name: string
   schema?: string
   view?: 1
@@ -286,8 +286,12 @@ export async function configRuntime(
   const { createAdapter } = await load(adapter)
   // (nothing is asked of the database: one that needs an address gets any)
   const address =
-    { 'db-sqlite': ':memory:', 'db-mysql': 'mysql://localhost/none', 'db-mongo': 'mongodb://localhost/none' }[adapter.split('/').pop()!] ??
-    'postgresql://localhost/none'
+    {
+      'db-sqlite': ':memory:',
+      'db-mysql': 'mysql://localhost/none',
+      'db-mongo': 'mongodb://localhost/none',
+      'db-mssql': 'mssql://localhost/none',
+    }[adapter.split('/').pop()!] ?? 'postgresql://localhost/none'
   return { db, rel, space: createAdapter(address, options) }
 }
 
@@ -479,6 +483,7 @@ function dialectOf(table: any): TTableLayout['dialect'] {
     if (at.constructor.name === 'PostgresAdapter') return undefined
     if (at.constructor.name === 'SqliteAdapter') return 'sqlite'
     if (at.constructor.name === 'MysqlAdapter') return 'mysql'
+    if (at.constructor.name === 'MssqlAdapter') return 'mssql'
     if (at.constructor.name === 'MongoAdapter') return 'mongodb'
   }
   throw new Error(`"${table.tableName}" is in a database Java cannot read: ${table.dbAdapter.constructor.name}`)
@@ -688,13 +693,14 @@ function writesOf(table: any, db: any, space: any, nodeOf: (type: TAtscriptAnnot
     })
   const documents = dialectOf(table) === 'mongodb'
   const everything: any[] = [...space._allTables]
-  const tables = documents ? everything : []
+  // (what goes with a row: MongoDB knows no foreign keys, SQL Server does nothing about them)
+  const tables = documents || dialectOf(table) === 'mssql' ? everything : []
   const foreignKeys = [...meta.foreignKeys.values()].map((fk: any) => ({
     fields: [...fk.fields],
     columns: [...(fk.physicalFields ?? fk.fields)],
     target: fk.targetTable,
-    // (SQLite does not tell which key leads nowhere: it is asked for the row of each)
-    ...(dialectOf(table) === 'sqlite' ? { to: [...(fk.physicalTargetFields ?? fk.targetFields)] } : {}),
+    // (these do not tell which key leads nowhere: they are asked for the row of each)
+    ...(['sqlite', 'mssql'].includes(dialectOf(table) ?? '') ? { to: [...(fk.physicalTargetFields ?? fk.targetFields)] } : {}),
     refers: [...fk.targetFields],
     ...targetOf(fk, everything, nodeOf),
   }))

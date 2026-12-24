@@ -133,7 +133,7 @@ public final class JdbcDatabase implements Database {
     Sql none =
         new Sql(
             "SELECT " + Sql.quote(column.name()) + " FROM " + from + Sql.quote(table.name())
-                + " LIMIT 0",
+                + " WHERE 1=0",
             List.of());
     return run(none, result -> result.getMetaData().getColumnTypeName(1));
   }

@@ -83,6 +83,15 @@ final class TotalsSql {
 
   /** One row for each group. */
   Sql rows() {
+    return rows(false);
+  }
+
+  /** The same for a query around it. */
+  Sql inner() {
+    return rows(!dialect.ordersInside() && level.limit == null && level.skip == null);
+  }
+
+  private Sql rows(boolean unordered) {
     List<String> columns = new ArrayList<>();
     level.plain.forEach(column -> columns.add(Sql.quote(column.name())));
     columns.addAll(bucketColumns());
@@ -94,17 +103,11 @@ final class TotalsSql {
     text.append(groups()).append(having.text());
     List<Object> params = new ArrayList<>(source.params());
     params.addAll(having.params());
-    if (!level.sort.isEmpty()) {
+    boolean ordered = !level.sort.isEmpty() && !unordered;
+    if (ordered) {
       text.append(" ORDER BY ").append(order(level.sort, false, this::value));
     }
-    if (level.limit != null) {
-      text.append(" LIMIT ?");
-      params.add(level.limit);
-    }
-    if (level.skip != null) {
-      text.append(level.limit == null ? dialect.unlimited() : "").append(" OFFSET ?");
-      params.add(level.skip);
-    }
+    dialect.page(text, params, ordered, level.limit, level.skip);
     return new Sql(text.toString(), params);
   }
 
@@ -122,8 +125,8 @@ final class TotalsSql {
     List<String> buckets = bucketColumns();
     String inner =
         level.groupBy.isEmpty()
-            ? "COUNT(*)"
-            : buckets.isEmpty() ? "1" : String.join(", ", buckets);
+            ? dialect.unnamed("COUNT(*)")
+            : buckets.isEmpty() ? dialect.unnamed("1") : String.join(", ", buckets);
     List<Object> params = new ArrayList<>(source.params());
     params.addAll(having.params());
     return new Sql(
@@ -150,8 +153,7 @@ final class TotalsSql {
       for (Computed one : some) {
         if (one.where() != null) {
           columns.add(
-              Sql.join(
-                  List.of(conditions.apply(one.where())), "", "(", ") AS " + flags.get(one.alias())));
+              dialect.flag(conditions.apply(one.where())).then(" AS " + flags.get(one.alias())));
         }
       }
     }
@@ -279,7 +281,9 @@ final class TotalsSql {
   /** What a function is of, where it can have no condition: nothing for the rows left out. */
   private String gated(Computed one, String of) {
     String flag = flags.get(one.alias());
-    return flag == null || dialect.filters() ? of : "CASE WHEN " + flag + " THEN " + of + " END";
+    return flag == null || dialect.filters()
+        ? of
+        : "CASE WHEN " + dialect.isSet(flag) + " THEN " + of + " END";
   }
 
   private String every(Computed one) {
@@ -296,8 +300,8 @@ final class TotalsSql {
           of.size() == 1
               ? "COUNT(DISTINCT " + of.get(0) + ")"
               : dialect.countDistinct(of);
-      case "sum" -> "SUM(" + of.get(0) + ")";
-      case "avg" -> "AVG(" + of.get(0) + ")";
+      case "sum" -> dialect.total("SUM", one.of().get(0), of.get(0));
+      case "avg" -> dialect.total("AVG", one.of().get(0), of.get(0));
       default -> {
         boolean least = one.fn().equals("min");
         AtColumn held = level.computed.get(one.alias()).held();

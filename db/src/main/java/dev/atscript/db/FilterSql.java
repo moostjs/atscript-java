@@ -275,17 +275,9 @@ final class FilterSql implements FilterVisitor<FilterSql.Part> {
     }
     boolean mergeable = !not && !params.contains(null);
     return new Part(
-        inList(column, name, params, not ? " NOT IN (" : " IN ("),
+        dialect.in(column, name, params, not),
         mergeable ? column : null,
         name);
-  }
-
-  private static Sql inList(AtColumn column, String name, List<Object> params, String open) {
-    StringBuilder text = new StringBuilder(name).append(open);
-    for (int i = 0; i < params.size(); i++) {
-      text.append(i > 0 ? ", " : "").append(column.placeholder(params.get(i)));
-    }
-    return new Sql(text.append(")").toString(), params);
   }
 
   private Sql regex(AtColumn column, String name, Object value) {
@@ -301,7 +293,7 @@ final class FilterSql implements FilterVisitor<FilterSql.Part> {
       flags = delimited ? parts.group(2) : "";
     }
     String text = column.kinds().integerText() ? dialect.digits(name) : name;
-    return dialect.matches(text, source, flags);
+    return dialect.matches(column, text, source, flags);
   }
 
   /** An object kept as columns is null when all of them are. */
@@ -367,7 +359,7 @@ final class FilterSql implements FilterVisitor<FilterSql.Part> {
         out.add(
             all.isEmpty()
                 ? part
-                : new Part(inList(part.column, part.name, all, " IN ("), part.column, part.name));
+                : new Part(dialect.in(part.column, part.name, all, false), part.column, part.name));
       }
     }
     return out;

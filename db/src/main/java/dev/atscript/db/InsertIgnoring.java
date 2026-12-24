@@ -95,7 +95,7 @@ final class InsertIgnoring {
           sql.writing(
               sql.written(batch.get(0)),
               () ->
-                  table.dialect().returnsRows()
+                  table.dialect().ignoresTaken()
                       ? insert(insert.sql(), batch)
                       : tried(insert, batch, true));
       for (int i = 0; i < ids.size(); i++) {
@@ -201,8 +201,9 @@ final class InsertIgnoring {
           values.add(key.stream().map(column -> sql.given(row, column)).toList());
         }
       }
-      for (int from = 0; from < values.size(); from += MAX_KEYS) {
-        Sql found = sql.stored(key, values.subList(from, Math.min(values.size(), from + MAX_KEYS)));
+      int most = Math.min(MAX_KEYS, table.dialect().maxParams() / key.size());
+      for (int from = 0; from < values.size(); from += most) {
+        Sql found = sql.stored(key, values.subList(from, Math.min(values.size(), from + most)));
         for (Object[] cells : database.select(found, key)) {
           out.addAll(wanted.getOrDefault(text(key, c -> cells[key.indexOf(c)]), List.of()));
         }

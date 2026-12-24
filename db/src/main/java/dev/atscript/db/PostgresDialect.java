@@ -76,7 +76,7 @@ final class PostgresDialect extends Dialect {
   }
 
   @Override
-  Sql matches(String text, String source, String flags) {
+  Sql matches(AtColumn column, String text, String source, String flags) {
     return new Sql(text + (flags.contains("i") ? " ~* ?" : " ~ ?"), List.of(source));
   }
 
