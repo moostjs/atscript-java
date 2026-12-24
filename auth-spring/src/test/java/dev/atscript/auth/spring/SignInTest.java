@@ -566,6 +566,25 @@ class SignInTest {
     assertThat(sessions.of(ann)).isEmpty();
   }
 
+  /** Where the address was typed it is the name of the account, whatever its verified address. */
+  @Test
+  void aLinkForAForgottenPasswordIsForTheAddressTheUserHas() throws Exception {
+    app.recovery = RecoveryWay.LINK;
+    send("trigger", begin("trigger", "auth/recovery/flow"), Map.of("email", "ann@example.com"));
+    users.update(ann, Map.of("email", "ann@new.example"));
+    open(link());
+    assertThat(message(send("trigger", link(), Map.of())))
+        .isEqualTo("This link is invalid or has expired. Please request a new one.");
+    assertThat(users.get(ann).verifiedEmail()).isNull();
+    users.update(ann, Map.of("email", "ann@example.com"));
+    users.setVerifiedEmail(ann, "ann@other.example");
+    Thread.sleep(5);
+    app.sent.clear();
+    send("trigger", begin("trigger", "auth/recovery/flow"), Map.of("email", "ann@example.com"));
+    open(link());
+    assertThat(form(send("trigger", link(), Map.of()))).isEqualTo("SetPasswordForm");
+  }
+
   @Test
   void nobodyLearnsWhoHasAnAccount() throws Exception {
     assertThat(askForLink("nobody")).isEqualTo(SENT);
