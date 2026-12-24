@@ -18,13 +18,6 @@ List<Order> full = orders.find(Map.of("status", "open"), Take.ALL.with("customer
 long late = orders.count(Map.of("dueAt", Map.of("$lt", now)));
 ```
 
-Values are written as the records have them: a `BigDecimal` for a `decimal`, a `long` for a `long`, a constant of a generated enum. The text clients send (`"12.50"`, `"open"`) works too. A `double` for a `decimal` is refused, as it is not exact.
-
-```java
-orders.insert(Map.of("status", Order.Status.OPEN, "total", new BigDecimal("12.50")));
-orders.find(Map.of("total", Map.of("$gte", new BigDecimal("500"))));
-```
-
 Filters are those of the query language as maps: `$gt`, `$in`, `$or`, and `$some` for related rows. Related rows are loaded only when `Take.with` names their relation. `Rows.of` also takes a view, for reading only.
 
 `filterOf("id", text)` gives the filter for an id that comes as a text, from a URL or a token; it is empty when the text can be no value of that field.
