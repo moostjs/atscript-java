@@ -145,6 +145,9 @@ final class SignInFlows<T extends AtModel> {
               }
               forms.put(form, type(own.node()));
             });
+    if (forms.containsKey(SignInForm.SIGN_UP)) {
+      forms.putIfAbsent(SignInForm.SIGN_UP_USERNAME, forms.get(SignInForm.SIGN_UP));
+    }
     for (SignInForm form : SignInForm.values()) {
       forms.computeIfAbsent(form, one -> type(one.bundled()));
     }

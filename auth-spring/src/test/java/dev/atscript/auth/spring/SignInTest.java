@@ -177,6 +177,7 @@ class SignInTest {
     RuntimeException sendsNothing;
     final BlockingQueue<Thread> senders = new LinkedBlockingQueue<>();
     final List<SignInMessage> sent = new ArrayList<>();
+    final List<String> newUsers = new ArrayList<>();
 
     @Override
     protected void deliver(SignInMessage message) {
@@ -224,6 +225,17 @@ class SignInTest {
     @Override
     protected boolean invitesAgain(SignInState state, Session by, User<AppUser> invited, boolean same) {
       return again;
+    }
+
+    @Override
+    protected boolean signsUpWithUsername(SignInState state) {
+      return chooses;
+    }
+
+    @Override
+    protected Map<String, Object> newUser(SignInState state) {
+      newUsers.add(state.email() + " is " + state.username());
+      return Map.of();
     }
 
     @Override
@@ -310,6 +322,7 @@ class SignInTest {
     app.sendsNothing = null;
     app.senders.clear();
     app.sent.clear();
+    app.newUsers.clear();
     users.findByHandle("bea@example.com").map(User::id).ifPresent(users::remove);
     users.findByHandle("ann").map(User::id).ifPresent(users::remove);
     ann = users.create("ann", "right", Map.of("email", "ann@example.com")).id();
@@ -749,6 +762,22 @@ class SignInTest {
     asked = send("add-mfa", asked, Map.of("address", "ann@example.com"));
     assertThat(send("add-mfa", asked, Map.of("code", app.sent.get(0).code())))
         .containsEntry("data", Map.of("added", true, "method", "email"));
+  }
+
+  /** (for @aooth/auth-moost the app has to keep the address itself) */
+  @Test
+  void whoSignsUpWithANameSignsInWithTheirAddressToo() throws Exception {
+    app.takesSignUps = app.chooses = true;
+    Map<String, Object> asked = begin("trigger", "auth/signup/flow");
+    assertThat(form(asked)).isEqualTo("SignupUsernameForm");
+    asked = send("trigger", asked, Map.of("email", "bea@example.com", "username", " bea "));
+    asked = send("trigger", asked, code(app.sent.get(0).code()));
+    send("trigger", asked, PASSWORDS);
+    assertThat(app.newUsers).containsExactly("bea@example.com is bea");
+    User<AppUser> bea = users.findByHandle("bea@example.com").orElseThrow();
+    assertThat(bea.username()).isEqualTo("bea");
+    assertThat(bea.active()).isTrue();
+    assertThat(users.emailOf(bea)).isEqualTo("bea@example.com");
   }
 
   @Test

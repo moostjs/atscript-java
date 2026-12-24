@@ -154,7 +154,12 @@ public final class User<T extends AtModel> {
     return Values.maps(values.get(list));
   }
 
-  boolean unfinishedSignup() {
+  /** Whether the user has signed up, and did not come to the end: they have no password yet. */
+  public boolean unfinishedSignup() {
+    return pendingSignup() && !active() && !locked();
+  }
+
+  boolean pendingSignup() {
     return Values.is(account.get("pendingSignup"));
   }
 

@@ -27,9 +27,11 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.regex.Pattern;
 
 /** The steps for those who have no password: they have forgotten it, sign up, or are invited. */
 final class AccountFlows<T extends AtModel> {
+  private static final Pattern NUMBER = Pattern.compile("\\+[0-9().-]+");
   private static final String EMAIL = SecondFactor.EMAIL;
   private static final String SMS = SecondFactor.SMS;
   private static final String LINKS = "atscript-auth-link";
@@ -601,34 +603,97 @@ final class AccountFlows<T extends AtModel> {
       step.finish(Finish.done().message(Finish.Level.INFO, flows.text("SIGNUP_DISABLED")));
       return null;
     }
-    FormInput<SignInFlows.Values> in = flows.read(step, SignInForm.SIGN_UP);
+    state.namesThemselves = app.signsUpWithUsername(state);
+    SignInForm form = state.namesThemselves ? SignInForm.SIGN_UP_USERNAME : SignInForm.SIGN_UP;
+    FormInput<SignInFlows.Values> in = flows.read(step, form);
     if (in.action() != null) {
       if (!in.action().equals("backToLogin")) {
-        return flows.ask(step, SignInForm.SIGN_UP);
+        return flows.ask(step, form);
       }
       step.finish(Finish.done().go(Go.to(set.loginUrl(), "goto-login")));
       return null;
     }
-    state.typed = in.value().text("email");
+    String email = in.value().text("email");
+    if (state.namesThemselves) {
+      Pause wrong = takeUsername(step, form, in, email);
+      if (wrong != null) {
+        return wrong;
+      }
+      if (state.username != null && isOthersUsername(state.username)) {
+        return flows.wrong(step, form, "username", flows.text("CHOOSE_USERNAME_TAKEN"));
+      }
+    }
+    state.typed = email;
     state.proven = true;
     flows.once(step);
+    return null;
+  }
+
+  /**
+   * Whether a name is taken, as far as anyone may know. Until the code shows the address to be theirs, nobody
+   * learns that it is an address or number of someone, or of a sign-up that did not come to its end: that
+   * would tell whose it is.
+   */
+  private boolean isOthersUsername(String name) {
+    User<T> there = users.findByHandle(name).orElse(null);
+    return there != null && there.username().equalsIgnoreCase(name) && !there.unfinishedSignup();
+  }
+
+  /** @return what is wrong with it, or null */
+  private Pause takeUsername(
+      StepRun<SignInState> step, SignInForm form, FormInput<SignInFlows.Values> in, String email) {
+    String name = username(in);
+    if (name.equalsIgnoreCase(normal(email))) {
+      step.context().username = null;
+      return null;
+    }
+    if (name.isEmpty()) {
+      return flows.wrong(step, form, "username", flows.text("AOOTH_ADDRESS_REQUIRED"));
+    }
+    if (!isUsername(name, email)) {
+      return flows.wrong(step, form, "username", flows.text("USERNAME_NOT_ALLOWED"));
+    }
+    step.context().username = name;
+    return null;
+  }
+
+  private Pause registered(StepRun<SignInState> step) {
+    step.finish(
+        Finish.done()
+            .message(Finish.Level.INFO, flows.text("AOOTH_ALREADY_HAVE_ACCOUNT"))
+            .go(Go.to(set.loginUrl(), "already-registered")));
     return null;
   }
 
   /** (only now, with the code, someone learns that there is an account already: it is theirs) */
   private Pause newUser(StepRun<SignInState> step) {
     SignInState state = step.context();
+    if (state.usernameTaken) {
+      if (!users.maySignUp(state.typed)) {
+        return registered(step);
+      }
+      FormInput<SignInFlows.Values> in = flows.read(step, SignInForm.USERNAME);
+      if (in.action() != null) {
+        return flows.ask(step, SignInForm.USERNAME);
+      }
+      Pause wrong = takeUsername(step, SignInForm.USERNAME, in, state.typed);
+      if (wrong != null) {
+        return wrong;
+      }
+      state.usernameTaken = false;
+    }
+    String name = !state.namesThemselves ? null : state.username == null ? state.typed : state.username;
     try {
-      state.userId = users.signUp(state.typed, app.newUser(state)).id();
+      state.userId = users.signUp(state.typed, name, () -> app.newUser(state)).id();
     } catch (UserException e) {
+      if (e.type() == UserException.Type.USERNAME_TAKEN) {
+        state.usernameTaken = true;
+        return flows.wrong(step, SignInForm.USERNAME, "username", flows.text("CHOOSE_USERNAME_TAKEN"));
+      }
       if (e.type() != UserException.Type.ALREADY_EXISTS) {
         throw e.answer();
       }
-      step.finish(
-          Finish.done()
-              .message(Finish.Level.INFO, flows.text("AOOTH_ALREADY_HAVE_ACCOUNT"))
-              .go(Go.to(set.loginUrl(), "already-registered")));
-      return null;
+      return registered(step);
     }
     state.newPassword = true;
     state.passwordReason = "INITIAL";
@@ -841,6 +906,23 @@ final class AccountFlows<T extends AtModel> {
     }
   }
 
+  private static String normal(String name) {
+    return Normalizer.normalize(name, Normalizer.Form.NFKC).strip();
+  }
+
+  private static String username(FormInput<SignInFlows.Values> in) {
+    return in.values().get("username") instanceof String name ? normal(name) : "";
+  }
+
+  /** Whether someone with this address may choose the name: not when it looks like an address or number of others. */
+  private static boolean isUsername(String name, String email) {
+    return !name.isEmpty()
+        && name.length() <= 256
+        && name.chars().noneMatch(c -> c <= ' ' || c == 127 || Character.isWhitespace(c) || Character.isSpaceChar(c))
+        && (!name.contains("@") || name.equalsIgnoreCase(email))
+        && !NUMBER.matcher(name).matches();
+  }
+
   private Pause username(StepRun<SignInState> step) {
     SignInState state = step.context();
     SignInForm form = SignInForm.USERNAME;
@@ -848,12 +930,9 @@ final class AccountFlows<T extends AtModel> {
     if (in.action() != null) {
       return flows.ask(step, form);
     }
-    String name = Normalizer.normalize(in.value().text("username"), Normalizer.Form.NFKC).strip();
+    String name = username(in);
     stillOpen(state);
-    if (name.isEmpty()
-        || name.length() > 256
-        || name.chars().anyMatch(c -> c <= ' ' || c == 127 || Character.isWhitespace(c) || Character.isSpaceChar(c))
-        || name.contains("@") && !name.equalsIgnoreCase(state.typed)) {
+    if (!isUsername(name, state.typed)) {
       return flows.wrong(step, form, "username", flows.text("USERNAME_NOT_ALLOWED"));
     }
     Optional<User<T>> there = users.findByHandle(name);

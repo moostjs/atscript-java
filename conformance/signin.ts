@@ -99,13 +99,14 @@ interface TPolicy {
   again: boolean
   returnsLink: boolean
   choosesName: boolean
+  namesThemselves: boolean
   signsInInvited: boolean
   mayInvite: boolean
 }
 const settings = [
   { lockouts: 'ALIKE', attempts: 3, time: 60_000, minLength: 4, maxAge: 86_400_000, minAge: null as number | null, issuer: 'The App', sameBrowser: false },
   { lockouts: 'HIDDEN', attempts: 2, time: 0, minLength: 0, maxAge: 0, minAge: 600_000, issuer: 'Shop & co', sameBrowser: true },
-  { lockouts: 'TOLD', attempts: 0, time: 0, minLength: 6, maxAge: 0, minAge: null, issuer: 'App', sameBrowser: false },
+  { lockouts: 'TOLD', attempts: 0, time: 0, minLength: 6, maxAge: 0, minAge: null, issuer: 'App', sameBrowser: false, ownForm: true },
 ]
 const CODES = { length: 6, time: 300_000, resendAfter: 60_000, attempts: 3, wrong: 5, wrongOverall: 8, sent: 4, window: 3_600_000 }
 const SECRET = 'the secret of the devices, long enough'
@@ -156,6 +157,7 @@ const consents = new Consents()
 class SignIn extends AuthWorkflow {
   constructor(set = settings[0]!) {
     super({
+      ...('ownForm' in set && { forms: { signup: types.get('OwnSignUpForm') as never } }),
       loginUrl: '/login', totpIssuer: set.issuer, lockoutDisclosure: ({ ALIKE: 'uniform', HIDDEN: 'generic', TOLD: 'reveal' } as const)[set.lockouts as 'ALIKE'],
       lockoutShadowStore: new RateLimitStoreMemory({ clock: { now: () => Date.now() } } as never),
       mfa: {
@@ -225,7 +227,7 @@ class SignIn extends AuthWorkflow {
     return { mode: !ctx.recoveryDelivery ? 'temporary' : policy.unlocks ? 'self-service' : 'admin-only' } as const
   }
   override resolveSignupPolicy() {
-    return { allowSignup: policy.signUps, collectUsername: false } as never
+    return { allowSignup: policy.signUps, collectUsername: policy.namesThemselves } as never
   }
   override prepareUser() {
     return policy.newUser
@@ -350,6 +352,7 @@ function named(value: unknown, key = ''): unknown {
 
 // (what others extend is no form)
 const formNames = new Map([...forms].filter(([name]) => name !== 'WithInlineConsentForm').map(([name, type]) => [Object.keys((serializeAnnotatedType(type as never) as any).type.props).join(), name]))
+formNames.set(Object.keys((serializeAnnotatedType(types.get('OwnSignUpForm') as never) as any).type.props).join(), 'OwnSignUpForm')
 const payloads = new Map<string, number>()
 const PASSWORDS = ['pass1', 'pass22', 'word 333', 'abc', 'abcdefgh', 'longer99']
 
@@ -371,7 +374,7 @@ const policyOf = (person: TPerson): TPolicy => {
     recoveryUrl: chance(0.7) ? '/recover' : null, signupUrl: chance(0.5) ? '/signup' : null,
     link: chance(0.5), recovery: pick(['CODE', 'CODE', 'LINK', 'CHOICE']), byFactor: chance(0.25), unlocks: chance(0.4), signsInRecovered: chance(0.5), signUps: chance(0.9),
     newUser: chance(0.3) ? { phone: person.phone.replace('+31', '+32') } : {}, roles: pick([[], ['editor'], ['admin', 'editor']]), again: chance(0.7), returnsLink: chance(0.25),
-    choosesName: chance(0.35), signsInInvited: chance(0.7), mayInvite: chance(0.95),
+    choosesName: chance(0.35), namesThemselves: chance(0.5), signsInInvited: chance(0.7), mayInvite: chance(0.95),
   }
 }
 
@@ -425,8 +428,15 @@ async function input(form: string, context: any, person: TPerson, other: TPerson
     case 'RecoveryModeSelectForm':
       return send({ mode: pick(['magicLink', 'magicLink', 'otp', 'otp', 'other']) })
     case 'SignupForm':
+    case 'SignupUsernameForm':
+    case 'OwnSignUpForm': {
       if (chance(0.04)) return act('backToLogin')
-      return send({ email: chance(0.8) ? other.email : pick([person.email, 'not one', other.email.toUpperCase()]) })
+      const email = chance(0.8) ? other.email : pick([person.email, 'not one', other.email.toUpperCase()])
+      if (form === 'SignupForm') return send({ email })
+      const username = chance(0.65) ? `chosen.${person.name}`
+        : pick([person.name, person.name.toUpperCase(), 'a b', 'x@y.example', email, email.toUpperCase(), '  ', '+31612345678', person.phone.slice(1), `\uFF21na.${person.name} `])
+      return send({ email, username })
+    }
     case 'InviteForm': {
       const formData = {
         email: chance(0.85) ? other.email : pick([person.email, 'not one', other.email.toUpperCase()]),
@@ -435,7 +445,7 @@ async function input(form: string, context: any, person: TPerson, other: TPerson
       return chance(0.2) ? act('resend', formData) : send(formData)
     }
     case 'InviteChooseUsernameForm':
-      return send({ username: chance(0.7) ? `chosen.${person.name}` : pick([person.name, 'a b', 'x@y.example', other.email, '  ', `\uFF21na.${person.name} `]) })
+      return send({ username: chance(0.7) ? `chosen.${person.name.split('@')[0]}` : pick([person.name, 'a b', 'x@y.example', other.email, '  ', `\uFF21na.${person.name} `]) })
     case 'LoginCredentialsForm': {
       if (told.altActions?.magicLink && chance(0.25)) return act('magicLink')
       const username = chance(0.04) ? pick(['nobody', 'Nobody ', 'someone']) : pick([person.name, person.name, person.email, ` ${person.name.toUpperCase()} `])
@@ -494,8 +504,8 @@ async function input(form: string, context: any, person: TPerson, other: TPerson
 }
 
 /** The second user of a case has an id of its own once there. */
-async function meet(other: TPerson) {
-  const row = ((other.id && (await userTable.findOne({ filter: { id: other.id } } as never))) || (await userTable.findOne({ filter: { username: { $in: [other.name, other.name.toUpperCase()] } } } as never))) as any
+async function meet(person: TPerson, other: TPerson) {
+  const row = ((other.id && (await userTable.findOne({ filter: { id: other.id } } as never))) || (await userTable.findOne({ filter: { id: { $ne: person.id }, $or: [{ username: { $in: [other.name, other.name.toUpperCase()] } }, { email: { $in: [other.name, other.name.toUpperCase()] } }] } } as never))) as any
   other.id = row?.id ?? ''
   if (row) met(row.id, 'user')
 }
@@ -540,9 +550,11 @@ for (let i = 0; i < Number(args.count); i++) {
   if (chance(0.25)) factors.push({ name: 'sms', confirmed: chance(0.9), value: person.phone })
   const confirmed = factors.filter(one => one.confirmed)
   await users.createUser(person.name, chance(0.93) ? person.password : undefined, {
-    id, ...(chance(0.8) && { email: person.email }), ...(chance(0.08) && { phone: `+3160000${i}` }),
+    id, ...(chance(0.8) && { email: person.email }), ...(chance(0.08) && { phone: chance(0.5) ? `+3160000${i}` : person.phone.slice(1) }),
   })
-  if (chance(0.93)) await users.activateAccount(id)
+  // (or they signed up, and did not come to the end)
+  if (chance(0.9)) await users.activateAccount(id)
+  else if (chance(0.7)) await users.update(id, { account: { pendingSignup: true } } as never)
   await users.update(id, {
     mfa: { methods: factors, defaultMethod: confirmed.length > 0 && chance(0.6) ? pick(confirmed).name : '', autoSend: false },
     ...(chance(0.5) && { account: { lastLogin: now - 1000 } }),
@@ -555,9 +567,9 @@ for (let i = 0; i < Number(args.count); i++) {
   let used: { token: string; where: string; browser: number } | undefined
   const links: { token: string; kind: string; to: string; at: number }[] = []
   // (what most of the workflows are)
-  const focus = pick(['login', 'login', 'login', 'recovery', 'recovery', 'signup', 'invite', 'invite', 'invite'])
+  const focus = pick(['login', 'login', 'login', 'recovery', 'recovery', 'signup', 'signup', 'signup', 'invite', 'invite', 'invite'])
   // (there, the app has to keep the address)
-  if (policy.choosesName) policy.newUser = { ...policy.newUser, email: other.email }
+  if (policy.choosesName || policy.namesThemselves) policy.newUser = { ...policy.newUser, email: other.email }
   if (focus === 'invite') {
     await users.activateAccount(id)
     jars[0]!.set('aooth_session', ((await auth.issue(id, {} as never)) as any).accessToken)
@@ -589,7 +601,16 @@ for (let i = 0; i < Number(args.count); i++) {
         await users.setPassword(target.id, 'pass77').then(() => (target.password = 'pass77'), () => undefined)
       }
       steps.push([now, i, op, who, ...given])
-      await meet(other)
+      await meet(person, other)
+    }
+    // (someone else has the name before the code is typed)
+    if (state?.form === 'PincodeForm' && flow.includes('signup') && policy.namesThemselves && !person.name.startsWith('chosen.') && chance(0.2)) {
+      const name = `chosen.${person.name}`
+      if (!(await userTable.findOne({ filter: { username: name } } as never))) {
+        await users.update(id, { username: name } as never)
+        steps.push([now, i, 'rename', 0, name])
+        person.name = name
+      }
     }
     if (focus === 'invite' && chance(0.9) && !(await signedInAs(jars[0]!))) {
       jars[0]!.set('aooth_session', ((await auth.issue(id, {} as never)) as any).accessToken)
@@ -650,7 +671,7 @@ for (let i = 0; i < Number(args.count); i++) {
       for (let n = links.length - 1; n >= 0; n--) if (link === links[n] || links[n]!.token === (real(body) as any).wfs) links.splice(n, 1)
     }
     const answer = JSON.parse((await response.text()) || 'null')
-    await meet(other)
+    await meet(person, other)
     // (there, who was invited and is not any more learns it one step later)
     if (revoked && !other.id && answer?.inputRequired?.payload.type.props.confirmPassword === undefined && answer?.inputRequired?.context?.public?.mfaEnroll?.secret) break
     for (const one of events as any[]) {

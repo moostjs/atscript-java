@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
 import dev.atscript.auth.Recorded.Row;
 import dev.atscript.auth.Recorded.Time;
@@ -177,6 +178,65 @@ class AccountsTest {
     // (it would be a session like any other)
     assertThrows(
         IllegalStateException.class, () -> plain.start("u", new Sessions.Grant().kind("pat").noRefresh()));
+  }
+
+  /** What a sign-up finds when someone else is faster by a moment. */
+  @Test
+  void aSignUpTellsWhoseTheNameIs() {
+    Users<Row> users = users(Recorded.database("empty.db"), new Lockout(3, MINUTE));
+    String mail = "sue@example.com";
+    assertEquals(
+        UserException.Type.USERNAME_TAKEN,
+        refused(
+            () ->
+                users.signUp(
+                    mail,
+                    "sue",
+                    () -> {
+                      users.create("sue", null, Map.of());
+                      return Map.of();
+                    })));
+    // (the name is taken now: the app is not asked for its fields)
+    assertEquals(
+        UserException.Type.USERNAME_TAKEN,
+        refused(() -> users.signUp(mail, "sue", () -> fail("asked for fields"))));
+    User<Row> sue = users.signUp(mail, "sue2", Map::of);
+    assertEquals("sue2", sue.username());
+    assertEquals(mail, sue.values().get("email"));
+    assertTrue(sue.unfinishedSignup());
+    // (she comes back, and wants another name)
+    assertEquals(
+        UserException.Type.USERNAME_TAKEN,
+        refused(
+            () ->
+                users.signUp(
+                    mail,
+                    "sue3",
+                    () -> {
+                      users.create("sue3", null, Map.of());
+                      return Map.of();
+                    })));
+    assertEquals("sue4", users.signUp(mail, "sue4", Map::of).username());
+    assertEquals(mail, users.signUp(mail, mail, Map::of).username());
+    assertEquals(sue.id(), users.findByHandle(mail).orElseThrow().id());
+    assertTrue(users.maySignUp(mail));
+    users.activate(sue.id());
+    assertFalse(users.maySignUp(mail));
+    assertEquals(
+        UserException.Type.ALREADY_EXISTS,
+        refused(() -> users.signUp(mail, "sue5", () -> fail("asked for fields"))));
+    assertEquals(
+        UserException.Type.ALREADY_EXISTS,
+        refused(
+            () ->
+                users.signUp(
+                    "tom@example.com",
+                    "tom",
+                    () -> {
+                      users.create("thomas", null, Map.of("email", "tom@example.com"));
+                      return Map.of();
+                    })));
+    assertTrue(users.findByHandle("tom").isEmpty());
   }
 
   private static Users<Row> users(JdbcDatabase database, Lockout lockout) {

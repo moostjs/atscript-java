@@ -74,6 +74,11 @@ public final class SignInState {
   long linkUntil;
   boolean linkOpened;
 
+  // Someone who signs up
+  boolean namesThemselves;
+  String username;
+  boolean usernameTaken;
+
   // An invitation
   boolean invited;
   List<String> rolesToGive;
@@ -189,6 +194,11 @@ public final class SignInState {
   /** The address that was typed of someone who signs up, is invited or has forgotten their password; or null. */
   public String email() {
     return linkUser != null && recovery == null ? null : typed;
+  }
+
+  /** The name someone signs up with, or null: then it is their address. */
+  public String username() {
+    return username;
   }
 
   /** The roles whoever invites someone has chosen for them. */

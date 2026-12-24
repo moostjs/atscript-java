@@ -10,6 +10,7 @@ public final class UserException extends RuntimeException {
   public enum Type {
     NOT_FOUND("NOT_FOUND", "Not found"),
     ALREADY_EXISTS("AOOTH_USER_ALREADY_EXISTS", "User already exists"),
+    USERNAME_TAKEN("CHOOSE_USERNAME_TAKEN", "This username is taken"),
     LOCKED("AOOTH_USER_LOCKED", "Account is locked"),
     INACTIVE("AOOTH_USER_INACTIVE", "Account is not active"),
     INVALID_CREDENTIALS("INVALID_CREDENTIALS", "Invalid credentials"),
@@ -73,7 +74,7 @@ public final class UserException extends RuntimeException {
     int status =
         switch (type) {
           case NOT_FOUND -> 404;
-          case ALREADY_EXISTS, BUSY -> 409;
+          case ALREADY_EXISTS, USERNAME_TAKEN, BUSY -> 409;
           case INACTIVE, LOCKED -> 403;
           case POLICY_VIOLATION -> 422;
           default -> 400;
@@ -92,6 +93,7 @@ public final class UserException extends RuntimeException {
     }
     String field =
         switch (type) {
+          case USERNAME_TAKEN -> "username";
           case INVALID_CREDENTIALS -> "currentPassword";
           case POLICY_VIOLATION, PASSWORD_IN_HISTORY -> "newPassword";
           default -> null;

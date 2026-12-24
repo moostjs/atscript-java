@@ -337,9 +337,15 @@ public abstract class AtSignIn<T extends AtModel> implements WorkflowSource {
     return false;
   }
 
+  /** Whether someone who signs up chooses a name to sign in with; else that is their address. */
+  protected boolean signsUpWithUsername(SignInState state) {
+    return false;
+  }
+
   /**
    * The fields of the app of someone who signs up or is invited: {@link SignInState#email} is their address,
-   * {@link SignInState#roles} what whoever invites them has chosen.
+   * {@link SignInState#username} the name they sign up with, {@link SignInState#roles} what whoever invites
+   * them has chosen.
    */
   protected Map<String, Object> newUser(SignInState state) {
     return Map.of();

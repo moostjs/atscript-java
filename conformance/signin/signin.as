@@ -1,4 +1,4 @@
-import { LoginCredentialsForm } from '@aooth/auth-moost/atscript/models.as'
+import { LoginCredentialsForm, SignupForm } from '@aooth/auth-moost/atscript/models.as'
 import { AoothUserCredentials } from '@aooth/user/atscript-db/model.as'
 import { AoothAuthCredential, AoothCredentialMetadataBase } from '@aooth/auth/atscript-db/model.as'
 import { AsWfStateRecord } from '@atscript/java/workflow-states.as'
@@ -33,5 +33,10 @@ export interface AppState extends AsWfStateRecord {
 // (brings the forms of the package into the graph)
 export interface OwnLoginForm extends LoginCredentialsForm {
     @meta.label 'Company code'
+    company?: string
+}
+
+export interface OwnSignUpForm extends SignupForm {
+    username?: string
     company?: string
 }

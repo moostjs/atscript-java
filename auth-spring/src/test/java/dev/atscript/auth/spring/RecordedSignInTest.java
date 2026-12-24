@@ -114,6 +114,14 @@ class RecordedSignInTest {
 
   record Row(Map<String, Object> toMap) implements AtModel {}
 
+  public record OwnSignUpForm(Map<String, Object> toMap) implements AtModel {
+    public static final AtType<OwnSignUpForm> TYPE =
+        new AtType<>(
+            OwnSignUpForm.class,
+            GRAPH.type("signin.as", "OwnSignUpForm"),
+            row -> new OwnSignUpForm(map(row)));
+  }
+
   private static AtType<Row> type(String name) {
     return new AtType<>(Row.class, GRAPH.type("signin.as", name), row -> new Row(map(row)));
   }
@@ -227,6 +235,17 @@ class RecordedSignInTest {
     @Override
     protected boolean takesSignUps(SignInState state) {
       return is("signUps");
+    }
+
+    @Override
+    protected boolean signsUpWithUsername(SignInState state) {
+      return is("namesThemselves");
+    }
+
+    @Override
+    protected Map<SignInForm, Class<?>> forms() {
+      Map<?, ?> set = map(((List<?>) CASES.get("settings")).get(Integer.getInteger("signin.set")));
+      return set.containsKey("ownForm") ? Map.of(SignInForm.SIGN_UP, OwnSignUpForm.class) : Map.of();
     }
 
     @Override
@@ -670,7 +689,7 @@ class RecordedSignInTest {
         String invited = "new" + at + "@example.com";
         if (!op.equals("request")) {
           change(app, op, which == 0 ? id : other, step);
-          other = met(app, other, invited);
+          other = met(app, id, other, invited);
           continue;
         }
         Map<String, String> jar = jars.get(which);
@@ -678,7 +697,7 @@ class RecordedSignInTest {
         MockHttpServletResponse response = ask(app.web, step, jar);
         String what = AtJson.write(step.subList(3, 7)) + " " + AtJson.write(policy);
         compare(i, "status of " + what, step.get(7), (long) response.getStatus());
-        other = met(app, other, invited);
+        other = met(app, id, other, invited);
         List<Object> cookies = new ArrayList<>();
         align(step.get(10), EVENTS);
         List<Object> events = named();
@@ -745,10 +764,13 @@ class RecordedSignInTest {
   }
 
   /** The id of the second user of a case, once there. */
-  private String met(Running app, String id, String name) {
+  private String met(Running app, String first, String id, String name) {
     List<Row> found = id == null ? List.of() : app.rows.find(Map.of("id", id));
     if (found.isEmpty()) {
-      found = app.rows.find(Map.of("username", Map.of("$in", List.of(name, name.toUpperCase(Locale.ROOT)))));
+      Object either = Map.of("$in", List.of(name, name.toUpperCase(Locale.ROOT)));
+      found =
+          app.rows.find(
+              Map.of("id", Map.of("$ne", first), "$or", List.of(Map.of("username", either), Map.of("email", either))));
     }
     if (found.isEmpty()) {
       return null;
@@ -770,6 +792,7 @@ class RecordedSignInTest {
           users.addFactor(
               id, new SecondFactor((String) step.get(4), true, (String) step.get(5)));
       case "revokeInvitation" -> users.revokeInvitation(id);
+      case "rename" -> users.update(id, Map.of("username", step.get(4)));
       case "endSessions" -> app.context.getBean(Sessions.class).revokeAll(id);
       default -> {
         try {

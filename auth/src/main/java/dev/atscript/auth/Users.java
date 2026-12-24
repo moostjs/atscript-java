@@ -24,6 +24,7 @@ import java.util.OptionalLong;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.function.Predicate;
+import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
 
 /**
@@ -303,14 +304,62 @@ public final class Users<T extends AtModel> {
    * @throws UserException {@code ALREADY_EXISTS}
    */
   public User<T> signUp(String email, Map<String, Object> fields) {
-    User<T> user = findByHandle(email).orElse(null);
-    if (user == null) {
-      return create(email, null, fields, Map.of("pendingSignup", true));
-    }
-    if (!user.unfinishedSignup() || user.active() || user.locked() || storedHandle(user, email) == null) {
+    return signUp(email, null, () -> fields);
+  }
+
+  /**
+   * The same for someone who has chosen a name to sign in with. The address goes to the field with
+   * {@code @aooth.user.email}, if there is one and the app does not fill it. Who goes on with the same user
+   * has the name they have chosen now.
+   *
+   * @param username the address itself for someone who wants no other name
+   * @param fields those of the app; only asked for when there will be a user
+   * @throws UserException {@code ALREADY_EXISTS}, or {@code USERNAME_TAKEN} when only the name is in the way
+   */
+  public User<T> signUp(String email, String username, Supplier<Map<String, Object>> fields) {
+    User<T> before = findByHandle(email).orElse(null);
+    if (!maySignUp(before, email)) {
       throw new UserException(Type.ALREADY_EXISTS);
     }
-    return fields.isEmpty() ? user : update(user.id(), fields);
+    String name = email.equals(username) ? null : username;
+    if (isTaken(name, before)) {
+      throw new UserException(Type.USERNAME_TAKEN);
+    }
+    Map<String, Object> row = new LinkedHashMap<>(fields.get());
+    if (name != null
+        && emailField != null
+        && (before == null || before.values().get(emailField) == null)) {
+      row.putIfAbsent(emailField, email);
+    }
+    try {
+      if (before == null) {
+        return create(name == null ? email : name, null, row, Map.of("pendingSignup", true));
+      }
+      if (username != null) {
+        row.putIfAbsent("username", username);
+      }
+      return row.isEmpty() ? before : update(before.id(), row);
+    } catch (UserException e) {
+      // (someone else may have been faster)
+      throw e.type() == Type.ALREADY_EXISTS && isTaken(name, before)
+          ? new UserException(Type.USERNAME_TAKEN)
+          : e;
+    }
+  }
+
+  /** Whether {@link #signUp} takes someone with this address: nobody has it, or who has did not finish. */
+  public boolean maySignUp(String email) {
+    return maySignUp(findByHandle(email).orElse(null), email);
+  }
+
+  private boolean maySignUp(User<T> before, String email) {
+    return before == null
+        || before.unfinishedSignup() && storedHandle(before, email) != null;
+  }
+
+  private boolean isTaken(String name, User<T> by) {
+    return name != null
+        && findByHandle(name).filter(one -> by == null || !one.id().equals(by.id())).isPresent();
   }
 
   private static Map<String, Object> noFactors() {
@@ -640,7 +689,7 @@ public final class Users<T extends AtModel> {
     if (verifiedEmail != null) {
       account.put("verifiedEmail", verifiedEmail);
     }
-    if (get(id).unfinishedSignup()) {
+    if (get(id).pendingSignup()) {
       account.put("pendingSignup", null);
     }
     must(write(id, null, Map.of("account", account)));

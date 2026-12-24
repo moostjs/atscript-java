@@ -78,6 +78,27 @@ Someone types an address, gets a code there, and chooses a password. Their name 
 
 The new user is signed in at once. If `factors` requires a second factor, they are sent to the sign-in page instead, and set it up there. `firstLogin` can ask for more, and `afterSignUp` is called at the end.
 
+### Signing up with a username
+
+```java
+@Override
+protected boolean signsUpWithUsername(SignInState state) {
+  return true;
+}
+```
+
+The form then asks for a username too, and the account gets that name. The address goes to the field with `@aooth.user.email`, so the user can sign in with either. In `newUser`, `state.username()` is the name, or null when it is the address itself.
+
+- A name has no spaces, and is neither the email address of someone else nor a phone number that starts with `+`.
+- A name that is taken is refused in the form. The form says nothing about addresses: who types their own address as the name is not told that it has an account.
+- If someone else takes the name before the code is typed, the user is asked for another one and goes on.
+- A sign-up that was not finished goes on with the same account, and the name chosen last.
+- A form of the app's own for `SignInForm.SIGN_UP` is used here too. It needs a field `username`.
+
+::: tip
+Give the model a field with `@aooth.user.email`. Without one, the user cannot sign in with their address or recover their password with it, and can sign up again with the same address.
+:::
+
 ## Invitations
 
 ```java

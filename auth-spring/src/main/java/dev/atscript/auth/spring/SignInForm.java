@@ -28,6 +28,9 @@ public enum SignInForm {
   LINK("MagicLinkRequestForm"),
   LINK_OPENED("MagicLinkConfirmForm"),
   SIGN_UP("SignupForm"),
+
+  /** For {@link AtSignIn#signsUpWithUsername}. An app's own {@link #SIGN_UP} is used here too. */
+  SIGN_UP_USERNAME("SignupUsernameForm"),
   INVITATION("InviteForm"),
   USERNAME("InviteChooseUsernameForm");
 
