@@ -40,6 +40,14 @@ final class SameSchema {
       names.addAll(right.keySet());
       for (String name : names) {
         String here = at + "/" + name;
+        // (branches without a name have an address at the root of a schema only: Java has all types in
+        // one, and says nothing of them)
+        if (name.equals("mapping")
+            && !right.containsKey(name)
+            && ((Map<?, ?>) left.get(name))
+                .values().stream().allMatch(to -> to.toString().startsWith("#/oneOf/"))) {
+          continue;
+        }
         if (!left.containsKey(name) || !right.containsKey(name)) {
           return here + " only in " + (left.containsKey(name) ? "TypeScript" : "Java");
         }
