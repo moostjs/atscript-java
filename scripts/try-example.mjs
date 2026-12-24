@@ -42,20 +42,22 @@ const [generator] = globSync('atscript-java-*.tgz', { cwd: dir })
 const version = /^atscriptJavaVersion=(.*)$/m.exec(readFileSync(path.join(root, 'gradle.properties'), 'utf8'))[1]
 const central = `file://${root}/build/central`
 
-const app = path.join(dir, 'shop')
-cpSync(path.join(root, 'example'), app, { recursive: true })
-edit(path.join(app, 'package.json'), text => text.replace(/("@atscript\/java": )"[^"]+"/, `$1"file:../${generator}"`))
-for (const file of ['build.gradle.kts', 'pom.xml']) {
-  edit(path.join(app, file), text => text.replaceAll(/(dev\.atscript"\) version "|starter:|<atscript\.version>)0\.1\.0/g, `$1${version}`))
+/** A copy of the example that takes what is to be published. Its build fetches Node, npm packages and creates the tables. */
+function copy(name) {
+  const app = path.join(dir, name)
+  cpSync(path.join(root, 'example'), app, { recursive: true })
+  edit(path.join(app, 'package.json'), text => text.replace(/("@atscript\/java": )"[^"]+"/, `$1"file:../${generator}"`))
+  for (const file of ['build.gradle.kts', 'pom.xml']) {
+    edit(path.join(app, file), text => text.replaceAll(/(dev\.atscript"\) version "|starter:|<atscript\.version>)0\.1\.0/g, `$1${version}`))
+  }
+  return app
 }
-await run(app, 'npm', 'install', '--no-audit', '--no-fund', '--loglevel=error')
-await run(app, 'npm', 'run', 'sync')
 
 const PORT = 8093
 const SERVER = `http://localhost:${PORT}`
 /** What the application answers, from adding a product to a saved preset. */
-async function check(jar) {
-  const server = spawn(path.join(process.env.JAVA_HOME, 'bin/java'), ['-jar', jar, `--server.port=${PORT}`, '--logging.level.root=warn'], { cwd: app, stdio: 'inherit' })
+async function check(app, jar) {
+  const server = spawn(path.join(process.env.JAVA_HOME, 'bin/java'), ['-jar', path.join(app, jar), `--server.port=${PORT}`, '--logging.level.root=warn'], { cwd: app, stdio: 'inherit' })
   try {
     for (let i = 0; !(await fetch(`${SERVER}/api/products/meta`).then(r => r.ok, () => false)); i++) {
       assert(i < 100 && server.exitCode === null, 'the server did not start')
@@ -84,6 +86,7 @@ async function check(jar) {
 
 const builds = []
 if (wants('gradle')) {
+  const app = copy('shop-gradle')
   const init = path.join(dir, 'staged.init.gradle.kts')
   const repository = `maven { url = uri("${central}") }`
   writeFileSync(
@@ -91,9 +94,10 @@ if (wants('gradle')) {
     `beforeSettings { pluginManagement { repositories { ${repository}; mavenCentral(); gradlePluginPortal() } } }\n` +
       `allprojects { repositories { ${repository} } }\n`
   )
-  builds.push(run(app, path.join(root, 'gradlew'), '--quiet', '--init-script', init, '-p', app, 'bootJar'))
+  builds.push(run(app, path.join(root, 'gradlew'), '--quiet', '--init-script', init, '-p', app, 'syncDatabase', 'bootJar'))
 }
 if (wants('maven')) {
+  const app = copy('shop-maven')
   const settings = path.join(dir, 'settings.xml')
   const repository = name => `<${name}><id>staged</id><url>${central}</url><snapshots><enabled>true</enabled></snapshots></${name}>`
   writeFileSync(
@@ -103,14 +107,15 @@ if (wants('maven')) {
       '<activeProfiles><activeProfile>staged</activeProfile></activeProfiles></settings>\n'
   )
   const local = process.env.MAVEN_LOCAL ? [`-Dmaven.repo.local=${process.env.MAVEN_LOCAL}`] : []
-  builds.push(run(app, process.env.MVN ?? 'mvn', '-q', '-B', '-U', '-s', settings, ...local, 'package'))
+  const mvn = (...goals) => run(app, process.env.MVN ?? 'mvn', '-q', '-B', '-U', '-s', settings, ...local, ...goals)
+  builds.push(mvn('package').then(() => mvn('frontend:npx@sync-database')))
 }
 await Promise.all(builds)
 if (wants('gradle')) {
-  await check(path.join(app, 'build/libs/shop.jar'))
+  await check(path.join(dir, 'shop-gradle'), 'build/libs/shop.jar')
   console.log('built with Gradle, and answers')
 }
 if (wants('maven')) {
-  await check(path.join(app, 'target/shop-1.0.0.jar'))
+  await check(path.join(dir, 'shop-maven'), 'target/shop-1.0.0.jar')
   console.log('built with Maven, and answers')
 }

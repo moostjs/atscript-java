@@ -13,6 +13,7 @@ const sidebar = [
     items: [
       { text: 'Overview', link: '/guide/' },
       { text: 'Quick Start', link: '/guide/quick-start' },
+      { text: 'Node and npm for Java Developers', link: '/guide/node' },
       { text: 'Setup', link: '/guide/setup' },
     ],
   },

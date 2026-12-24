@@ -40,12 +40,49 @@
 
   <build>
     <plugins>
+      <!-- Node, for the Atscript tools: fetched into .node/ by the build, nothing has to be installed. -->
+      <plugin>
+        <groupId>com.github.eirslett</groupId>
+        <artifactId>frontend-maven-plugin</artifactId>
+        <version>2.0.2</version>
+        <configuration>
+          <nodeVersion>v24.24.0</nodeVersion>
+          <installDirectory>${project.basedir}/.node</installDirectory>
+        </configuration>
+        <executions>
+          <execution>
+            <id>fetch-node</id>
+            <phase>initialize</phase>
+            <goals><goal>install-node-and-npm</goal></goals>
+          </execution>
+          <execution>
+            <id>fetch-tools</id>
+            <phase>initialize</phase>
+            <goals><goal>npm</goal></goals>
+          </execution>
+          <!-- mvn frontend:npx@sync-database: creates the tables, and changes them later -->
+          <execution>
+            <id>sync-database</id>
+            <phase>none</phase>
+            <goals><goal>npx</goal></goals>
+            <configuration><arguments>asc db sync --yes</arguments></configuration>
+          </execution>
+          <!-- mvn frontend:npm@client: shows the web page, in a second terminal beside spring-boot:run -->
+          <execution>
+            <id>client</id>
+            <phase>none</phase>
+            <goals><goal>npm</goal></goals>
+            <configuration><arguments>run client</arguments></configuration>
+          </execution>
+        </executions>
+      </plugin>
       <plugin>
         <groupId>dev.atscript</groupId>
         <artifactId>atscript-maven-plugin</artifactId>
         <version>${atscript.version}</version>
         <configuration>
           <packageName>com.example.shop.models</packageName>
+          <node>${project.basedir}/.node/node/node</node>
         </configuration>
         <executions>
           <execution>

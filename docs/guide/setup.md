@@ -8,7 +8,7 @@ A project has three parts that belong together: the models, an `atscript.config`
 
 ## atscript.config
 
-The generator reads the same config as every Atscript tool, from the project folder or one around it.
+The settings of the Atscript tools: where the models are, what they may use, and which database they are for. The build plugin and `asc db sync` both read it, from the project folder or one around it. It is a JavaScript file; what stands behind `import` has to be [installed with npm](/guide/node).
 
 ```js
 // atscript.config.mjs
@@ -93,7 +93,7 @@ Models outside the project have to be named, or a change of them goes unnoticed:
 
 ## Building where there is no Node
 
-The generator is installed with `npm install`, so a build server needs Node and that step before the Java build. Where that is not possible, generate the classes elsewhere and add them to the sources:
+The build can [fetch Node by itself](/guide/node#getting-node). Where even that is not allowed, generate the classes elsewhere and add them to the sources:
 
 ```bash
 npx atscript-java --package com.acme.models --out src/main/java --resources src/main/resources
@@ -130,4 +130,5 @@ The query language uses characters such as `{`, `}`, `^` and `|` in URLs, and ke
 ## See also
 
 - [Quick Start](/guide/quick-start)
+- [Node and npm for Java Developers](/guide/node)
 - [Table Controllers](/tables/controllers)

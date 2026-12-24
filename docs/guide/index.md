@@ -4,14 +4,17 @@ outline: deep
 
 # Overview
 
-[Atscript](https://atscript.dev) describes data once, in `.as` files: its shape, its labels, its limits, and how it is stored. Atscript for Java brings such models to Spring Boot. The browser side stays as it is: `@atscript/db-client` and the [Atscript UI](https://ui.atscript.dev) tables and forms work with a Java server as they do with a TypeScript one.
+In a usual Spring Boot application the same thing is written down many times: an entity, a DTO, Bean Validation annotations, a controller, an OpenAPI description, and then once more in the browser, as form fields and table columns. Each change has to reach all of them.
 
-## How it works
+With [Atscript](https://atscript.dev) you write it once, in an `.as` file: the fields, their labels, their limits, and how they are stored. From that file a Spring Boot application gets:
 
-1. You write models in `.as` files.
-2. The build generates Java records from them, with a Gradle or a Maven plugin.
-3. `asc db sync` creates the tables, and changes them when the models change.
-4. A controller of a few lines serves a table. The UI asks it for `/meta` and knows the rest.
+- **Java records** that check themselves when a request is read,
+- **REST endpoints** that read, filter, sort, search and write a table, from a controller of a few lines,
+- **tables and forms in the browser**, which ask the server for the labels, columns and rules. This part is optional; any other client can use the endpoints.
+
+## A first look
+
+The model is a text file beside your Java code:
 
 ```atscript
 @db.table 'products'
@@ -26,6 +29,8 @@ export interface Product {
 }
 ```
 
+The build makes the record `Product` of it, and this class serves the table:
+
 ```java
 @RestController
 @RequestMapping("/api/products")
@@ -36,34 +41,47 @@ class ProductController extends AtTableController<Product> {
 }
 ```
 
+A client can now ask for `/api/products/query?name~=/^as/i&$sort=name`, post a new product, and get a readable answer when its name is too short.
+
+## How it works
+
+1. You write models in `.as` files, in `src/main/atscript`.
+2. A Gradle or Maven plugin generates Java records from them before your code is compiled, as it is done for Protocol Buffers or OpenAPI.
+3. A command creates the tables in the database, and changes them when the models change. It does what you would use Flyway or Liquibase for, without scripts for each step.
+4. Your application runs as any other Spring Boot application, from one jar.
+
+## What you need
+
+- Java 17 or later, and Spring Boot 4 with Spring MVC.
+- PostgreSQL, MySQL, SQLite or MongoDB.
+
+That is all you have to install. The tools that read `.as` files run on Node, a program for JavaScript. The build can fetch it into the project folder by itself, and the finished application does not need it. [Node and npm for Java Developers](/guide/node) explains the little there is to know.
+
 ## What there is
+
+The libraries are in Maven Central:
 
 | Artifact | For |
 | --- | --- |
 | `dev.atscript:atscript-spring-boot-starter` | controllers, validation, actions, JSON Schema and OpenAPI |
 | `dev.atscript:atscript-arbac-spring-boot-starter` | [roles](/access/) that decide what each user may see and do |
 | `dev.atscript:atscript-workflow-spring-boot-starter` | [workflows](/workflows/), as forms in several steps |
+| `dev.atscript:atscript-auth-spring-boot-starter` | [users who sign in](/users/), with passwords, second factors and invitations |
 | `dev.atscript:atscript-db` | tables without Spring |
 | `dev.atscript:atscript-runtime` | types, validation and JSON alone |
 | `dev.atscript` for Gradle, `atscript-maven-plugin` | [generating the classes](/guide/setup) |
 
-## What you need
-
-- Java 17 or later, and Spring Boot 4 with Spring MVC.
-- Node 22 or later for the build. The running application needs no Node.
-
-## What stays in Node
-
-- **Generating the classes** is a step of the build.
-- **Creating and changing tables**: `asc db sync` works from the same `atscript.config`. The Java application never changes a schema.
+The tools for the build are in npm, the package registry of Node: `@atscript/java` generates the classes, and [a few more](/guide/node#the-packages) read the models and create the tables.
 
 ## What each part covers
 
 - [Quick Start](/guide/quick-start): from an empty folder to a table in the browser.
+- [Node and npm for Java Developers](/guide/node): what the build uses them for, and what to commit.
 - [Setup](/guide/setup): the config, Gradle, Maven, models from npm packages.
 - [Models](/models/): generated records, validation, metadata, translations; [JSON Schema and OpenAPI](/models/openapi).
 - [Tables](/tables/): controllers, actions, presets, your own code, databases.
 - [Workflows](/workflows/): forms in several steps, and links that go on with them.
+- [Users and Sign-In](/users/): passwords, second factors, sign-up, invitations.
 - [Access Control](/access/): roles, scopes, rules by hand, signing in.
 
-The language itself, with all its types and annotations, is described at [atscript.dev](https://atscript.dev); what the `@db.*` annotations mean at [db.atscript.dev](https://db.atscript.dev).
+The language itself, with all its types and annotations, is described at [atscript.dev](https://atscript.dev); what the `@db.*` annotations mean at [db.atscript.dev](https://db.atscript.dev). A server in TypeScript answers in the same way, so both can share models, a database and the browser side.

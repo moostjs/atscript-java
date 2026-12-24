@@ -41,7 +41,7 @@ That controller reads, filters, sorts, searches, inserts, changes and removes pr
 | `dev.atscript` (Gradle), `dev.atscript:atscript-maven-plugin` | generating the Java classes from the models |
 | `@atscript/java` (npm) | the generator the two plugins run |
 
-It needs Java 17, Spring Boot 4 and, for the build, Node 22. Tables can be in PostgreSQL, MySQL, SQLite or MongoDB; `asc db sync` creates and changes them.
+It needs Java 17, Spring Boot 4 and, for the build, Node 22, which the build can fetch by itself. Tables can be in PostgreSQL, MySQL, SQLite or MongoDB; `asc db sync` creates and changes them.
 
 ## Start
 
@@ -49,11 +49,10 @@ It needs Java 17, Spring Boot 4 and, for the build, Node 22. Tables can be in Po
 
 ```sh
 cd example
-npm install
-npm run sync            # creates the tables
-gradle bootRun          # or: mvn spring-boot:run
-npm run client          # in another terminal: http://localhost:5173
+gradle syncDatabase bootRun    # with Maven: mvn package frontend:npx@sync-database spring-boot:run
 ```
+
+You need a JDK and Gradle or Maven. The build fetches Node, on which the Atscript tools run, by itself. For the web page, run `gradle client` (`mvn frontend:npm@client`) in a second terminal and open http://localhost:5173.
 
 The documentation is at [java.atscript.dev](https://java.atscript.dev).
 

@@ -13,7 +13,7 @@ If a TypeScript app of yours has the users already, let them [sign in there](/ac
 Users, their sessions and the forms they are in the middle of are three tables. Their models extend those of the npm packages, which are needed only when classes are generated:
 
 ```bash
-pnpm add -D @aooth/user @aooth/auth @aooth/arbac-moost
+npm install --save-dev @aooth/user @aooth/auth @aooth/arbac-moost
 ```
 
 The last one has the plugin that knows the annotations `@aooth.*`:
@@ -118,7 +118,7 @@ What the sign-in asks for is decided by methods of `AtSignIn`. [Signing in](/use
 The forms are shown by `<AsWfForm>` of `@atscript/vue-wf`. For fields as the list of consents there are components in `@atscript/vue-aooth`:
 
 ```bash
-pnpm add @atscript/vue-wf @atscript/vue-form @atscript/vue-aooth @atscript/ui-fns qrcode
+npm install @atscript/vue-wf @atscript/vue-form @atscript/vue-aooth @atscript/ui-fns qrcode
 ```
 
 ```ts

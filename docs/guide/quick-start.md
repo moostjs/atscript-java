@@ -6,63 +6,35 @@ outline: deep
 
 A small shop: a table of products in SQLite, served by Spring Boot and shown in the browser, with one action and saved presets. The finished application is [`example/`](https://github.com/moostjs/atscript-java/tree/main/example) in the repository.
 
-You need a JDK (17 or later) and Node 22 or later.
+## Before you start
 
-## 1. The packages for the build
+You need two things, and you most likely have them:
 
-In an empty folder:
+- a JDK, 17 or later,
+- Gradle or Maven.
 
-```bash
-npm init -y
-npm install --save-dev @atscript/java @atscript/core @atscript/typescript \
-  @atscript/db @atscript/db-sqlite better-sqlite3 @atscript/ui
+::: tip Never used Node or npm?
+That's fine. The tools that read Atscript models run on Node, and the build below fetches it into the project folder by itself. You install nothing, and no step on this page needs an npm command. The finished application is plain Java.
+
+Curious what happens there, or have Node already? See [Node and npm for Java Developers](/guide/node).
+:::
+
+The project looks like any Spring Boot project, with a folder for the models and two files for the tools:
+
+```
+shop/
+├── build.gradle.kts, settings.gradle.kts   or pom.xml
+├── atscript.config.mjs                     settings of the Atscript tools
+├── package.json                            the Atscript tools and their versions
+└── src/main/
+    ├── atscript/product.as                 the model
+    ├── java/com/example/shop/…             your code
+    └── resources/application.properties
 ```
 
-`@atscript/java` generates the Java classes. The others read the models and create the tables.
+## 1. The build file
 
-## 2. The model
-
-```atscript [src/main/atscript/product.as] example=src/main/atscript/product.as
-@db.table 'products'
-@db.http.path '/api/products'
-export interface Product {
-    @meta.id
-    @db.default.increment
-    @meta.label 'No.'
-    id: number.int
-
-    @meta.label 'Name'
-    @expect.minLength 2, 'Give at least two letters'
-    @db.index.unique
-    name: string.required
-
-    @meta.label 'Price'
-    price: decimal
-
-    @meta.label 'Kind'
-    kind: 'tea' | 'coffee' | 'other'
-
-    @meta.label 'In stock'
-    @expect.min 0
-    stock: number.int
-}
-```
-
-And where the tools find it:
-
-```js [atscript.config.mjs] example=atscript.config.mjs
-import dbPlugin from '@atscript/db/plugin'
-import ui from '@atscript/ui/plugin'
-
-export default {
-  rootDir: 'src/main/atscript',
-  plugins: [dbPlugin(), ui()],
-  // The tables are created here by `asc db sync`, and the Java classes are made for the same database.
-  db: { adapter: '@atscript/db-sqlite', connection: 'shop.db' },
-}
-```
-
-## 3. The build
+It is that of a Spring Boot application, with the Atscript starter, the plugin that generates the classes, and a plugin that fetches Node:
 
 ::: code-group
 
@@ -71,6 +43,7 @@ plugins {
   java
   id("org.springframework.boot") version "4.2.1"
   id("dev.atscript") version "0.1.0"
+  id("com.github.node-gradle.node") version "7.1.0"
 }
 
 repositories { mavenCentral() }
@@ -84,6 +57,31 @@ dependencies {
   implementation("dev.atscript:atscript-spring-boot-starter:0.1.0")
   implementation("org.springframework.boot:spring-boot-starter-jdbc")
   runtimeOnly("org.xerial:sqlite-jdbc:3.55.0.0")
+}
+
+// Node, for the Atscript tools: fetched into .gradle/ by the build, nothing has to be installed.
+node {
+  download = true
+  version = "24.24.0"
+}
+
+val fetchedNode = tasks.nodeSetup.flatMap { it.nodeDir }.map { dir ->
+  dir.file(if (System.getProperty("os.name").startsWith("Windows")) "node.exe" else "bin/node").asFile.path
+}
+atscript { node = fetchedNode }
+tasks.generateAtscript { dependsOn(tasks.npmInstall) }
+
+// gradle syncDatabase: creates the tables, and changes them after a change of the models.
+tasks.register<com.github.gradle.node.npm.task.NpxTask>("syncDatabase") {
+  dependsOn(tasks.npmInstall)
+  command = "asc"
+  args = listOf("db", "sync", "--yes")
+}
+
+// gradle client: shows the web page, in a second terminal beside bootRun.
+tasks.register<com.github.gradle.node.npm.task.NpmTask>("client") {
+  dependsOn(tasks.npmInstall)
+  args = listOf("run", "client")
 }
 ```
 
@@ -141,12 +139,49 @@ rootProject.name = "shop"
 
   <build>
     <plugins>
+      <!-- Node, for the Atscript tools: fetched into .node/ by the build, nothing has to be installed. -->
+      <plugin>
+        <groupId>com.github.eirslett</groupId>
+        <artifactId>frontend-maven-plugin</artifactId>
+        <version>2.0.2</version>
+        <configuration>
+          <nodeVersion>v24.24.0</nodeVersion>
+          <installDirectory>${project.basedir}/.node</installDirectory>
+        </configuration>
+        <executions>
+          <execution>
+            <id>fetch-node</id>
+            <phase>initialize</phase>
+            <goals><goal>install-node-and-npm</goal></goals>
+          </execution>
+          <execution>
+            <id>fetch-tools</id>
+            <phase>initialize</phase>
+            <goals><goal>npm</goal></goals>
+          </execution>
+          <!-- mvn frontend:npx@sync-database: creates the tables, and changes them later -->
+          <execution>
+            <id>sync-database</id>
+            <phase>none</phase>
+            <goals><goal>npx</goal></goals>
+            <configuration><arguments>asc db sync --yes</arguments></configuration>
+          </execution>
+          <!-- mvn frontend:npm@client: shows the web page, in a second terminal beside spring-boot:run -->
+          <execution>
+            <id>client</id>
+            <phase>none</phase>
+            <goals><goal>npm</goal></goals>
+            <configuration><arguments>run client</arguments></configuration>
+          </execution>
+        </executions>
+      </plugin>
       <plugin>
         <groupId>dev.atscript</groupId>
         <artifactId>atscript-maven-plugin</artifactId>
         <version>${atscript.version}</version>
         <configuration>
           <packageName>com.example.shop.models</packageName>
+          <node>${project.basedir}/.node/node/node</node>
         </configuration>
         <executions>
           <execution>
@@ -169,6 +204,72 @@ The database, in `src/main/resources/application.properties`:
 
 ```properties [application.properties] example=src/main/resources/application.properties
 spring.datasource.url=jdbc:sqlite:shop.db?foreign_keys=true&transaction_mode=IMMEDIATE
+```
+
+## 2. The model
+
+What a product is, once for Java, the database and the browser:
+
+```atscript [src/main/atscript/product.as] example=src/main/atscript/product.as
+@db.table 'products'
+@db.http.path '/api/products'
+export interface Product {
+    @meta.id
+    @db.default.increment
+    @meta.label 'No.'
+    id: number.int
+
+    @meta.label 'Name'
+    @expect.minLength 2, 'Give at least two letters'
+    @db.index.unique
+    name: string.required
+
+    @meta.label 'Price'
+    price: decimal
+
+    @meta.label 'Kind'
+    kind: 'tea' | 'coffee' | 'other'
+
+    @meta.label 'In stock'
+    @expect.min 0
+    stock: number.int
+}
+```
+
+The names before `:` are the fields, what follows is the type. A line with `@` says more about the field below it: a label for people, a limit, how it is stored.
+
+## 3. The tools
+
+Two small files. `package.json` lists the Atscript tools and their versions, as the `dependencies` of a build file do. The build reads it and fetches them:
+
+```json [package.json]
+{
+  "name": "shop",
+  "private": true,
+  "devDependencies": {
+    "@atscript/core": "^0.2.54",
+    "@atscript/db": "^0.1.244",
+    "@atscript/db-sqlite": "^0.1.244",
+    "@atscript/java": "^0.1.0",
+    "@atscript/typescript": "^0.2.54",
+    "@atscript/ui": "^0.1.242",
+    "better-sqlite3": "^12.11.1"
+  }
+}
+```
+
+The other one tells them where the models are, and which database they are for:
+
+```js [atscript.config.mjs] example=atscript.config.mjs
+import dbPlugin from '@atscript/db/plugin'
+import ui from '@atscript/ui/plugin'
+
+export default {
+  rootDir: 'src/main/atscript',
+  plugins: [dbPlugin(), ui()],
+  // The tables are created here by `asc db sync`, and the Java classes are made for the same database.
+  db: { adapter: '@atscript/db-sqlite', connection: 'shop.db' },
+}
 ```
 
 ## 4. The server
@@ -232,18 +333,23 @@ class ProductController extends AtTableController<Product> {
 ::: code-group
 
 ```bash [Gradle]
-npx asc db sync
+gradle syncDatabase
 gradle bootRun
 ```
 
 ```bash [Maven]
-npx asc db sync
+mvn package
+mvn frontend:npx@sync-database
 mvn spring-boot:run
 ```
 
 :::
 
-`asc db sync` shows what it is going to create and asks before it does.
+`syncDatabase` compares the models with the database and creates what is missing. The first build takes a little longer, because it fetches Node and the tools; later ones have them.
+
+Before your code is compiled, the plugin has made `Product` and its types. Your IDE finds them in `build/generated` or `target/generated-sources` once the project was built.
+
+Add a product, and ask for all teas:
 
 ```bash
 curl -X POST localhost:8080/api/products -H 'content-type: application/json' \
@@ -254,6 +360,8 @@ curl 'localhost:8080/api/products/query?kind=tea'
 A name of one letter is refused with 400 and `Give at least two letters`: the limits of the model hold on the server, whoever sends the request.
 
 ## 6. The table in the browser
+
+You can stop here if your clients are not in a browser, or have a UI of their own. To get a table with filters, sorting and forms, use the Atscript components for [Vue](https://vuejs.org), a library for web pages. This is the one step in the world of the browser.
 
 `/api/products/meta` tells the UI everything it has to know, so the page names only the address:
 
@@ -279,17 +387,17 @@ const preset = { url: '/api/presets', app: 'shop', tableKey: 'products' }
 </template>
 ```
 
-The packages it needs and the setup of Vite are in [`example/client`](https://github.com/moostjs/atscript-java/tree/main/example/client) and in its `package.json`. How the tables are used and styled is described at [ui.atscript.dev](https://ui.atscript.dev).
+The packages it needs and the setup of Vite are in [`example/client`](https://github.com/moostjs/atscript-java/tree/main/example/client) and in the `package.json` of the example. There, `gradle client` or `mvn frontend:npm@client` shows the page at `http://localhost:5173`, in a second terminal beside the server. How the tables are used and styled is described at [ui.atscript.dev](https://ui.atscript.dev).
 
 The preset picker needs a second table and controller: see [Saved Table Presets](/tables/presets). Leave `:preset` and `<AsPresetPicker />` out to go without.
 
 ## After a change of the model
 
 - The build generates the classes again by itself.
-- Run `npx asc db sync` when the change concerns a table.
+- Create or change the tables again, with `gradle syncDatabase` or `mvn frontend:npx@sync-database`. A field that left the model leaves the table too, with its data: before you do this to a database that matters, [look at the plan first](/guide/node#the-commands).
 
 ## Next
 
-- [Setup](/guide/setup) for other databases and models from npm packages.
+- [Setup](/guide/setup) for other databases, build servers and models from packages.
 - [Table Controllers](/tables/controllers) for everything a controller answers.
 - [Access Control](/access/) before the application goes online: until then everyone may read and write all products.
