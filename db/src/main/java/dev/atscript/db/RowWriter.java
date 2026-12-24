@@ -22,6 +22,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Predicate;
+import java.util.stream.Collectors;
 
 /**
  * Writes rows of one table, with the related rows given inside them. A write has two steps: rows are
@@ -45,13 +46,45 @@ final class RowWriter {
     String owner;
     /** It was there when the request was checked: it is a conflict when it is gone. */
     boolean strict;
-    /** The outermost fields that are left as they are stored. */
+    /** The fields that are left as they are stored. */
     Set<String> left = Set.of();
 
-    /** Leaves fields as they are stored unless the row has them. */
+    /**
+     * Leaves fields as they are stored unless the row has them; an object as a whole that the row does
+     * not have. (null is a value: nothing in it is left)
+     */
     void leave(Set<String> fields) {
-      left = new HashSet<>(fields);
-      left.removeAll(row.keySet());
+      left = new HashSet<>();
+      for (String path : fields) {
+        String missing = missing(path);
+        if (missing != null) {
+          left.add(missing);
+        }
+      }
+    }
+
+    /** The outermost part of a path that the row does not have, or null. */
+    private String missing(String path) {
+      Map<?, ?> at = row;
+      for (int from = 0; ; ) {
+        int dot = path.indexOf('.', from);
+        String name = dot < 0 ? path.substring(from) : path.substring(from, dot);
+        if (!at.containsKey(name)) {
+          return dot < 0 ? path : path.substring(0, dot);
+        }
+        if (dot < 0 || !(at.get(name) instanceof Map<?, ?> inner)) {
+          return null;
+        }
+        at = inner;
+        from = dot + 1;
+      }
+    }
+
+    /** Those still left: a row it refers to may have set one. */
+    Set<String> stays() {
+      return left.stream().anyMatch(path -> Values.has(row, path))
+          ? left.stream().filter(path -> !Values.has(row, path)).collect(Collectors.toSet())
+          : left;
     }
 
     /** The same with a row of its own. */
@@ -248,12 +281,8 @@ final class RowWriter {
     for (Item item : items) {
       dropCreateOnly(item, level.reads());
       values.fillIn(item.row, level.now(), true);
-      // (what the server sets by itself is no write of the client)
-      if (!item.left.isEmpty()) {
-        item.left.removeAll(layout.now);
-        item.left.removeAll(layout.count);
-        item.row.keySet().removeAll(item.left);
-      }
+      // (nor is a field that stays filled in)
+      item.left.forEach(path -> Values.remove(item.row, path));
       values.stamp(item.row, level.now());
       layout.now.forEach(
           path -> {
@@ -276,7 +305,7 @@ final class RowWriter {
   Changed replace(List<Item> items, Level level, boolean returnKeys) {
     return errors.writing(
         () -> {
-          Statement statement = item -> store.replace(item.row, item.left);
+          Statement statement = item -> store.replace(item.row, item.stays());
           List<Map<String, Object>> rows = rowsOf(items);
           if (!checks.in(rows)) {
             return change(items, true, returnKeys, null, statement);

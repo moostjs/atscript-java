@@ -669,9 +669,12 @@ final class SignInFlows<T extends AtModel> {
     if (set.lockouts() == AuthProperties.Lockouts.HIDDEN) {
       return false;
     }
-    Lockout lockout = users.lockout();
-    if (set.lockouts() == AuthProperties.Lockouts.TOLD || lockout.attempts() == 0) {
+    if (set.lockouts() == AuthProperties.Lockouts.TOLD) {
       return locked;
+    }
+    Lockout lockout = users.lockout();
+    if (lockout.attempts() == 0) {
+      return false;
     }
     String lock = "locked:" + tries(name);
     String tried = MemoryCounters.CHEAP + tries(name);

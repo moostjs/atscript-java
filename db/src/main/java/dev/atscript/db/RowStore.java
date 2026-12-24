@@ -44,7 +44,7 @@ abstract class RowStore {
    */
   abstract List<Object> insert(List<Map<String, Object>> rows, boolean ignore);
 
-  /** A row in place of the stored one, but for the outermost fields that are {@code left}. */
+  /** A row in place of the stored one, but for the fields that are {@code left}. */
   abstract Change replace(Map<String, Object> row, Set<String> left);
 
   /** The changes of a patch; {@code arrays} are the lists its operators came to. */

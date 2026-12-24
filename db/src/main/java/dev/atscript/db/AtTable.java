@@ -455,6 +455,67 @@ public final class AtTable {
     return writes.merge.contains(path);
   }
 
+  /**
+   * The names of the fields right in the object at {@code path} if they are stored one by one, so that
+   * a write can leave some of them as they are; none for a value that is stored as a whole.
+   */
+  public List<String> partsOf(String path) {
+    AtNode at = type;
+    for (String name : path.split("\\.")) {
+      at = TypeShape.part(at, name);
+      if (at == null) {
+        return List.of();
+      }
+    }
+    return TypeShape.parts(at);
+  }
+
+  /**
+   * The outermost of some fields, each as it can be left by a replace: for one inside a value that is
+   * stored as a whole that value. Without those a replace never takes from clients or keeps anyway.
+   */
+  Set<String> kept(Set<String> paths) {
+    Set<String> whole = new HashSet<>();
+    for (String path : paths) {
+      int end = path.indexOf('.');
+      String top = end < 0 ? path : path.substring(0, end);
+      if (primaryKey().contains(top)
+          || writes.insertOnly.contains(top)
+          || writes.now.contains(top)
+          || writes.count.contains(top)
+          || top.equals(versionColumn())
+          || relation(top) != null) {
+        continue;
+      }
+      AtNode at = type;
+      int from = 0;
+      while (true) {
+        int dot = path.indexOf('.', from);
+        AtNode next = TypeShape.part(at, dot < 0 ? path.substring(from) : path.substring(from, dot));
+        if (next == null && from == 0) {
+          throw new IllegalArgumentException(
+              "kept: \"" + path + "\" is no field of " + name());
+        }
+        if (next == null || dot < 0) {
+          whole.add(next == null ? path.substring(0, from - 1) : path);
+          break;
+        }
+        at = next;
+        from = dot + 1;
+      }
+    }
+    Set<String> out = new HashSet<>(whole);
+    for (String path : whole) {
+      for (int dot = path.indexOf('.'); dot > 0; dot = path.indexOf('.', dot + 1)) {
+        if (whole.contains(path.substring(0, dot))) {
+          out.remove(path);
+          break;
+        }
+      }
+    }
+    return out;
+  }
+
   /** The fields by which rows refer to others, for each foreign key. */
   public List<List<String>> foreignKeys() {
     return writes.foreignKeys.stream().map(WriteLayout.ForeignKey::fields).toList();

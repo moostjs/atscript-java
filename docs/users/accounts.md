@@ -20,7 +20,7 @@ atscript.auth.links:
 ```
 
 - Only the pages in use are needed. Without one, asking for such a link fails with an exception that names the property.
-- A user gets at most 10 links to sign in with an hour, and as many for a forgotten password (`atscript.auth.links.sent`).
+- A user gets 10 links to sign in with an hour, and as many for a forgotten password (`atscript.auth.links.sent`); up to three times as many when they are asked for from different places.
 - Opening a link does not use it up, as mail programs open links to check them. The button on the page does, or for an invitation the new password.
 
 ## A forgotten password

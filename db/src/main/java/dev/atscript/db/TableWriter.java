@@ -126,7 +126,8 @@ public final class TableWriter {
     List<RowWriter.Item> items = items(body, rows(body, WriteAction.REPLACE, reads, writes));
     Set<String> kept = writes.kept();
     if (!kept.isEmpty()) {
-      items.forEach(item -> item.leave(kept));
+      Set<String> fields = table.kept(kept);
+      items.forEach(item -> item.leave(fields));
     }
     Level level = new Level(reads, 0, clock.millis());
     writer.prepareReplace(items, level);

@@ -39,18 +39,24 @@ public final class Differences {
       // with something else.
       String told = String.valueOf(now.get("message"));
       return told.equals("it excludes every field") && url.matches(".*\\$with=.*\\(.*\\$select=-.*")
-          || url.contains("$from=") && told.startsWith("Invalid filter value for ");
+          || url.contains("$from=") && told.startsWith("Invalid filter value for ")
+          // Of a view the rules show nothing but a field computed from hidden ones: TypeScript then
+          // gives all the others.
+          || told.equals("it excludes every field")
+              && table.view()
+              && table.primaryKey().isEmpty()
+              && !url.contains("$select=");
     }
     if (at.equals("/meta")) {
       // Without a bean that makes vectors, Java does not offer to search by them.
       String told = expected.replace("\"vector\",\"threshold\",", "");
       // Who may do nothing with the rows is told all fields, those the application computes too.
       // Of the others those are left out that the rule for /meta itself hides.
+      // Nor does it offer the places a search found something at to who may not search.
       return told.equals(got)
-          || told.contains("\"crud\":{}")
-              && (told.length() < got.length()
-                  ? table.host().names().size() > 0
-                  : fields(before).containsAll(fields(now)));
+          || got.contains("\"searchable\":false") && told.replace("\"snippet\",", "").equals(got)
+          || told.matches("(?s).*\"crud\":\\{(\"remove\":\\[\\])?\\}.*")
+              && (fields(before).containsAll(fields(now)) || table.host().names().size() > 0);
     }
     if (method.equals("GET") && was.equals("200") && is.equals("200")) {
       // The field related rows are joined by, which the client leaves out: where the rules name the
@@ -67,6 +73,10 @@ public final class Differences {
               .equals(AtJson.write(without(out, AtJson.parse(got.substring(4)), 0)));
     }
     if (method.equals("GET") && was.equals("400")) {
+      if (is.equals("200") && said.equals("it names no readable field")) {
+        // Which fields to give does not matter where no row is given.
+        return url.contains("$limit=0") || url.contains("$count");
+      }
       if ("UNKNOWN_FIELD".equals(code) && (error(now).equals("NAVIGATION_PATH") || error(now).equals("RELATION_NOT_FILTERABLE"))) {
         // A relation the client may see, in a place where only fields can be: TypeScript tells how it is
         // used only if the request loads it too. (A hidden one is unknown in both: that it is not told
@@ -93,17 +103,25 @@ public final class Differences {
     }
     if (method.equals("GET") && was.equals("403")) {
       // A $with that is too deep as well.
+      // Or one that names a relation the user cannot see, as well as one that is refused.
       return said.contains("$with")
-          && String.valueOf(now.get("message")).startsWith("$with nests at most ");
+          && (String.valueOf(now.get("message")).startsWith("$with nests at most ")
+              || "UNKNOWN_RELATION".equals(now.get("code")));
     }
     if (method.equals("PATCH") || method.equals("PUT")) {
       if (method.equals("PATCH") && is.equals("400") && "NOT_FOUND".equals(now.get("code"))) {
         // A patch that does not say which row it is about.
         return String.valueOf(now.get("message")).startsWith("Missing primary key field ");
       }
+      if (REFERENCE.equals(code) && code.equals(now.get("code"))) {
+        // Of two references to rows out of reach, the other one is named.
+        return true;
+      }
       if (was.equals("404") || REFERENCE.equals(code)) {
         // A row there is not, or that is or refers to one out of reach, that also lacks a field the user may not set.
-        return is.equals("400") && String.valueOf(now.get("message")).contains("got undefined");
+        // Or whose related row does not say which one it is.
+        String told = String.valueOf(now.get("message"));
+        return is.equals("400") && (told.contains("got undefined") || told.contains(" must carry "));
       }
       // Both refuse a key that is null or to be counted up; TypeScript drops another part of the row.
       return was.equals("400") && is.equals("400") && said.contains("Expected ")
@@ -128,7 +146,11 @@ public final class Differences {
       }
       // A row out of reach whose key is taken: where TypeScript cannot check a row before the write,
       // it tells of the key. (That Java refuses no row wrongly is seen where the key is free.)
-      return was.equals("409") && OUTSIDE.equals(now.get("code"));
+      return (was.equals("409")
+              || at.contains("$onConflict=ignore")
+                  && before.get("insertedCount") instanceof Number stored
+                  && stored.intValue() == 0)
+          && OUTSIDE.equals(now.get("code"));
     }
     return false;
   }

@@ -43,7 +43,7 @@ A Java server and one with `@aooth/auth-moost` can share the tables of users and
 
 Some things are stricter in Java:
 
-| | Java | `@aooth/auth-moost` 0.2.74 |
+| | Java | `@aooth/auth-moost` 0.2.75 |
 | --- | --- | --- |
 | A trusted browser when `stepUp` has a reason | a factor is asked for | is enough |
 | Removing the last factor that is needed, in two windows | refused in the second | possible |
@@ -52,6 +52,7 @@ Some things are stricter in Java:
 | The token of a form after a code or password was right | a new one; a copy of the old one is worth nothing | stays the same |
 | Adding the first second factor | needs the password | needs the session |
 | A second factor that is required, for who has just signed up | is set up first | is asked for the next time |
+| A new account that is locked, or gets another password, before the sign-up or the invitation is finished | the user has to sign in | is signed in |
 | Inviting others | off until `mayInvite` | for every signed-in user, without roles |
 | Tries with a wrong password | counted for every name, so a lock tells nobody which exist | counted by name only for those that do not |
 | A link after the address of the user has changed | is good no more | is good until its time is over |

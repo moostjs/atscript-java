@@ -56,6 +56,24 @@ final class TypeShape {
     return value.type().kind() == Kind.OBJECT ? value : null;
   }
 
+  /**
+   * The names of the fields right in a value whose fields are stored one by one, so that a write can
+   * leave some as they are. None for one that is stored as a whole: a list, {@code @db.json}, a union
+   * of several objects.
+   */
+  static List<String> parts(AtNode type) {
+    if (type.metadata().containsKey("db.json") || type.metadata().containsKey("db.encrypted")) {
+      return List.of();
+    }
+    AtNode object = objectOf(type);
+    return object == null ? List.of() : List.copyOf(object.type().propNames());
+  }
+
+  /** The type of a field inside such a value, or null. */
+  static AtNode part(AtNode type, String name) {
+    return parts(type).contains(name) ? objectOf(type).prop(name) : null;
+  }
+
   /** The paths of write-only fields below a type, and of the objects holding one. */
   static Set<String> writeOnly(AtNode root) {
     Set<String> known = WRITE_ONLY.get(root);

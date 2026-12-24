@@ -97,9 +97,12 @@ public interface WriteRules {
   }
 
   /**
-   * The outermost fields a replace leaves as they are stored, because clients may not write them. What
-   * {@link #incoming} still returns of one is stored; if it returns nothing the field may be missing,
-   * also a required one.
+   * The fields a replace leaves as they are stored, because clients may not write them: {@code
+   * "salary"}, or {@code "address.zip"} for one inside an object. What {@link #incoming} still returns
+   * of one is stored; if it returns nothing the field may be missing, also a required one. An object
+   * that is missing altogether stays as it is if one of its fields does.
+   *
+   * <p>Called once for all rows of a request, after {@link #incoming}.
    */
   default Set<String> kept() {
     return Set.of();

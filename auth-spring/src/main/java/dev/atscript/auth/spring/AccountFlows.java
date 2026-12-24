@@ -262,8 +262,8 @@ final class AccountFlows<T extends AtModel> {
     String who = state.linkUser.isEmpty() ? state.typed.toLowerCase(Locale.ROOT) : state.linkUser;
     boolean bound = login && set.links().sameBrowser();
     String key = SignInCodes.sha256((login ? "login|" : "recovery|") + who);
-    // (a link for one browser only: who asks elsewhere does not take it from the user)
-    String here = bound ? key + ":" + SignInCodes.sha256(SignInFlows.ip()) : key;
+    // (who asks elsewhere does not keep the user from asking)
+    String here = key + ":" + SignInCodes.sha256(SignInFlows.ip());
     boolean first =
         counters.hit("link:" + here, set.codes().resendAfter()) == 1
             && state.linkAddress != null

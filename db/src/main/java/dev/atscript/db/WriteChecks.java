@@ -34,7 +34,7 @@ final class WriteChecks implements ValidatorPlugin {
       Set<String> ambiguous,
       Map<String, Integer> depths,
       Set<String> left) {
-    /** {@code left}: the outermost fields that may be missing. */
+    /** {@code left}: the fields that may be missing. */
     Pass(WriteMode mode, String at, boolean outermost, Set<String> left) {
       this(mode, at, new HashSet<>(), outermost ? new HashMap<>() : null, left);
     }

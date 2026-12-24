@@ -232,6 +232,33 @@ class MongoTest {
   }
 
   @Test
+  void leavesAPartOfAnObjectInAReplace() {
+    int id = FIRST + 21;
+    Map<String, Object> row = author(id, "old");
+    row.put("address", new LinkedHashMap<>(Map.of("city", "Bath", "street", "High St")));
+    insert(row);
+    WriteRules rules =
+        new WriteRules() {
+          @Override
+          public Set<String> kept() {
+            return Set.of("address.street");
+          }
+        };
+    TableWriter writer = new TableWriter(authors, database);
+    Map<String, Object> change = author(id, "new");
+    change.put("address", new LinkedHashMap<>(Map.of("city", "$Rome")));
+    writer.replace(change, ReadRules.ALL, rules);
+    assertEquals(Map.of("city", "$Rome", "street", "High St"), read(id).get("address"));
+
+    // (one that is not sent is left as a whole, and null is a value)
+    writer.replace(author(id, "new"), ReadRules.ALL, rules);
+    assertEquals(Map.of("city", "$Rome", "street", "High St"), read(id).get("address"));
+    change.put("address", null);
+    writer.replace(change, ReadRules.ALL, rules);
+    assertEquals(null, read(id).get("address"));
+  }
+
+  @Test
   void takesBackWhatFails() {
     int id = FIRST + 4;
     assertThrows(

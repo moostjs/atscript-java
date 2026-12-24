@@ -31,7 +31,7 @@ Role<Staff> agent = Role.<Staff>named("agent")
 | `Scope.where(filter)`, `.and(filter)` | the rows there are. Nothing can be stored outside of it either |
 | `.check(filter)`, `.unchecked()` | what can be stored, if that is something else |
 | `.only(fields)`, `.without(fields)` | the fields there are. The fields that identify a row always are |
-| `.writes(fields)` | the fields that can be written; others a client sends are left out |
+| `.writes(fields)` | the fields that can be written, `"address.city"` for one inside an object; others a client sends are left out |
 | `.set(field, value)` | a value the server gives to written rows |
 | `.related(relation, scope)` | the rows a relation leads to |
 | `.nestedWrites(relations)` | the relations through which rows can be written inside a row |
@@ -42,7 +42,30 @@ Role<Staff> agent = Role.<Staff>named("agent")
 - Hiding a foreign key (`authorId`) does not hide the relation (`author`), and the related row tells the same. To keep it from someone, hide both.
 - With `.only`, related rows carry their id where it is named, where the request asks for it, or where it is what they are joined by.
 - Without `.related`, a relation shows what the user may read of the other table. Without a right to read that one, the relation does not exist.
-- Rows written inside another row follow the scope of the outer one alone. None are allowed unless `nestedWrites` names the relation.
+
+### What a write changes
+
+A write never changes a field the user may not write:
+
+- **POST and PATCH** leave out what `.writes` does not name. So does a PATCH with an object that `.writes` names only in part, unless the model has `@db.patch.strategy 'merge'` on it: a patch replaces other objects whole.
+- **PUT** keeps those fields as they are stored. Of an object that `.writes` names in part (`"address.city"`), the other fields stay. If the client leaves the object out or sends null, the whole object stays; an empty object `{}` clears the fields it may write.
+- A PUT of several rows is refused with 400 `ARBAC_MIXED_REPLACE` if `.set` puts a value into an object that some rows leave out, while others send it without a field the user may write. Send them in separate requests.
+
+### Rows inside rows
+
+Rows written inside another row follow the scope of the outer one alone. They are refused with 403 `ARBAC_NESTED_WRITE_NOT_ALLOWED` unless `.nestedWrites` names the relation:
+
+```java
+Scope.ALL
+    .writes("name", "address.city")
+    .nestedWrites("books", "books.editor");
+```
+
+- Each step needs a name of its own: with `"books"` alone, a book can be written inside an author, but not an editor inside that book.
+- `.writes` need not name the relation. If it names a part of one (`"author.name"`), POST and PATCH write that part, and PUT refuses such rows.
+- A PUT that carries a list removes the related rows it leaves out.
+- POST and PUT refuse the row this one refers to if the user may not write the field it refers by (`authorId`), or if `.set` gives that field a value.
+- `.checkRefs`, `.check` and the filter also apply to a reference that a nested row sets.
 
 ## Actions on rows
 

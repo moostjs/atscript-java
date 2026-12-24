@@ -605,6 +605,7 @@ for (let i = 0; i < Number(args.count); i++) {
   cases.push({ set: at, policy, user: await userTable.findOne({ filter: { id } } as never) })
   const language = chance(0.25) ? 'de' : null
   let agent = pick(AGENTS)
+  const began = now
   let state: { token: string; form: string | null; context: any; where: string; browser: number; who: TPerson; owner?: string } | undefined
   let used: { token: string; where: string; browser: number } | undefined
   const links: { token: string; kind: string; to: string; at: number }[] = []
@@ -623,11 +624,15 @@ for (let i = 0; i < Number(args.count); i++) {
   let flows = 0
   let failed = 0
   let flow = ''
+  /** A new password since the flow began. */
+  let renewed = false
   let seen = ''
   for (let k = 0; k < 45 && flows < 6; k++) {
     now += Math.floor(next() * 8000)
     if (chance(0.08)) now += 61_000
     if (chance(0.01)) now += 301_000
+    // (there, a session whose access token is over does not count for a limit)
+    if (policy.limit && now - began > 800_000) break
     // (there, a workflow of a user goes on for whoever is signed in by now)
     if (state?.owner && (await signedInAs(jars[state.browser]!)) !== state.owner) state = undefined
     // (there, a user who changes their factors has those they had at first; in Java those of now)
@@ -647,6 +652,7 @@ for (let i = 0; i < Number(args.count); i++) {
       if (op === 'endSessions') await auth.revokeAllForUser(target.id)
       if (op === 'revokeInvitation') await users.revokeInvitation(target.id)
       if (op === 'setPassword') {
+        renewed = true
         await users.setPassword(target.id, 'pass77').then(() => (target.password = 'pass77'), () => undefined)
       }
       steps.push([now, i, op, who, ...given])
@@ -687,6 +693,7 @@ for (let i = 0; i < Number(args.count); i++) {
         : chance(0.02) ? 'add-mfa' : chance(0.6) && focus !== 'invite' ? focus : 'login'
       where = wanted === 'change-password' || wanted === 'add-mfa' ? wanted : 'trigger'
       if (wanted === 'recovery' && chance(0.2)) where += `?username=${pick(['', encodeURIComponent(`${person.name} & co`)])}`
+      renewed = false
       body.wfid = flow = wanted === 'invite' ? 'auth/invite/start' : `auth/${wanted}/flow`
       if (chance(0.05)) agent = pick(AGENTS)
       if (chance(0.05) && focus !== 'invite') {
@@ -711,12 +718,12 @@ for (let i = 0; i < Number(args.count); i++) {
     // (in Java the token is still good then)
     if (response.status === 429) {
       used = undefined
-      for (let n = links.length - 1; n >= 0; n--) if (link === links[n]) links.splice(n, 1)
+      for (let n = links.length - 1; n >= 0; n--) if (link === links[n] || links[n]!.token === (real(body) as any).wfs) links.splice(n, 1)
     }
     const answer = JSON.parse((await response.text()) || 'null')
     await meet(other)
-    // (there, a new user is signed in although the account was locked meanwhile)
-    if (answer?.data?.accessExpiresAt && locked(await users.getUser(answer.data.userId))) break
+    // (there, a new user is signed in although the account was locked or got another password meanwhile)
+    if (answer?.data?.accessExpiresAt && ((renewed && flow !== 'auth/login/flow') || locked(await users.getUser(answer.data.userId)))) break
     for (const one of events as any[]) {
       if (one[0] !== 'message') continue
       if (one[4]) one[4] = `@code${codes.push(one[4]) - 1}`

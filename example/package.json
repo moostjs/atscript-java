@@ -8,9 +8,9 @@
   },
   "devDependencies": {
     "@atscript/core": "^0.2.52",
-    "@atscript/db": "^0.1.242",
-    "@atscript/db-client": "^0.1.242",
-    "@atscript/db-sqlite": "^0.1.242",
+    "@atscript/db": "^0.1.243",
+    "@atscript/db-client": "^0.1.243",
+    "@atscript/db-sqlite": "^0.1.243",
     "@atscript/java": "^0.1.0",
     "@atscript/typescript": "^0.2.52",
     "@atscript/ui": "^0.1.240",

@@ -165,10 +165,24 @@ function scope(name: string, depth = 0): TDbScope {
     const hidable = paths.filter(p => !layout.primaryKey.includes(p) && !layout.preferredId.includes(p))
     out.projection = Object.fromEntries((shown ? some(chance(0.2) ? paths : paths.filter(p => !names.includes(p)), 8) : some(hidable, 3)).map(p => [p, shown]))
   }
-  if (chance(0.3)) out.allowedFields = some(paths, 6)
+  /** The columns and relations of the rows a relation leads to. */
+  const behind = (relation: string) => {
+    const target = graph.tables[byNode.get(relations.find(one => one.name === relation)!.target)!]!
+    return { columns: target.columns.map(c => c.path), names: (target.relations ?? []).map(r => r.name) }
+  }
+  if (chance(0.3)) {
+    const written = some(paths, 6)
+    out.allowedFields = written
+    if (names.length > 0 && chance(0.15)) {
+      const relation = pick(names)
+      written.push(`${relation}.${pick(behind(relation).columns)}`)
+    }
+  }
   if (chance(0.2)) {
     const field = pick(layout.columns.filter(c => VALUES[c.design] && !c.key))
-    if (field) out.set = { [field.path]: pick(VALUES[field.design]!) }
+    const inside = layout.columns.filter(c => VALUES[c.design] && !c.key && c.path.includes('.'))
+    const another = inside.length > 0 && chance(0.4) ? pick(inside) : undefined
+    if (field) out.set = { [field.path]: pick(VALUES[field.design]!), ...(another && { [another.path]: pick(VALUES[another.design]!) }) }
   }
   if (chance(0.3)) {
     const controls: Record<string, boolean | string[]> = {}
@@ -176,7 +190,11 @@ function scope(name: string, depth = 0): TDbScope {
       controls[c] = c === '$groupBy' && chance(0.6) ? some(columns, 5) : c === '$with' && names.length > 0 && chance(0.6) ? some(names, 2) : false
     out.controls = controls
   }
-  if (names.length > 0 && chance(0.4)) out.nestedWrites = some(names, 2)
+  if (names.length > 0 && chance(0.4)) {
+    const nested = some(names, 2)
+    out.nestedWrites = nested
+    for (const name of [...nested]) nested.push(...some(behind(name).names, 1).filter(() => chance(0.6)).map(next => `${name}.${next}`))
+  }
   const fields = (layout.writes?.foreignKeys ?? []).flatMap(fk => fk.fields)
   if (fields.length > 0 && chance(0.3)) out.checkRefs = chance(0.5) ? true : some(fields, 2)
   if (depth < 2 && names.length > 0 && chance(0.35)) {
@@ -265,6 +283,41 @@ function own(name: string): Array<[string, string, unknown?]> {
   return out
 }
 
+/** Tables with objects whose fields are columns of their own, and with a value the server puts into one. */
+const PARTLY = TABLES.filter(name => !graph.tables[name]!.view && graph.tables[name]!.columns.some(c => c.path.includes('.') && !c.key))
+function partlyWritten(name: string): TDbScope {
+  const columns = graph.tables[name]!.columns.filter(c => !c.key)
+  const inside = columns.filter(c => c.path.includes('.'))
+  const top = pick(inside).path.split('.')[0]!
+  const below = inside.filter(c => c.path.startsWith(`${top}.`))
+  const settable = below.filter(c => VALUES[c.design])
+  const pinned = settable.length > 0 && chance(0.7) ? pick(settable) : undefined
+  return {
+    allowedFields: [...new Set([...some(columns.map(c => c.path), 4), pick(below).path, ...(chance(0.4) ? [pick(below).path.split('.').slice(0, -1).join('.')] : [])])],
+    ...(pinned && { set: { [pinned.path]: pick(VALUES[pinned.design]!) } }),
+  }
+}
+/** Rows whose objects are left out, null, empty, sent in part or whole, alone and together. */
+function partlySent(name: string): Array<[string, string, unknown?]> {
+  const layout = graph.tables[name]!
+  const rows = nestedTables.get(layout.node)!.rows
+  const objects = [...new Set(layout.columns.filter(c => c.path.includes('.')).map(c => c.path.split('.')[0]!))]
+  const sent = () => {
+    const other = structuredClone(pick(rows))
+    const row: TRow = { ...other, ...Object.fromEntries(layout.primaryKey.map(at => [at, pick(rows)[at]])) }
+    for (const at of objects) {
+      const value = row[at] as TRow | null | undefined
+      const how = next()
+      if (how < 0.25) delete row[at]
+      else if (how < 0.35) row[at] = null
+      else if (how < 0.45) row[at] = {}
+      else if (how < 0.8 && value) for (const key of some(Object.keys(value), 2)) delete value[key]
+    }
+    return row
+  }
+  return Array.from({ length: 24 }, (_, i) => (i % 6 === 5 ? ['PATCH', '/', sent()] : ['PUT', '/', i % 2 ? sent() : [sent(), sent()]]))
+}
+
 const quoted = (layout: TTableLayout) => `${layout.schema ? `"${layout.schema}".` : ''}"${layout.name}"`
 /** All rows of the tables, but for what the database fills in by itself. */
 const dump = `${TABLES.map(name => graph.tables[name]!)
@@ -284,13 +337,19 @@ const textAt = (text: string) => texts.get(text) ?? (texts.set(text, texts.size)
 let requests = 0
 const tally: Record<number, number> = {}
 const cases = []
-for (let n = 0; n < Number(args.cases); n++) {
-  const asked = some(TABLES, 3)
+for (let n = 0; n < Number(args.cases) * 1.25; n++) {
+  const partly = n >= Number(args.cases) ? pick(PARTLY) : undefined
+  const asked = partly ? [partly] : some(TABLES, 3)
   // (what the tables around them allow matters as well)
   const near = [...new Set(asked.flatMap(name => [name, ...(graph.tables[name]!.relations ?? []).map(r => byNode.get(r.target)!)]))].filter(name => TABLES.includes(name))
   const roles = Array.from({ length: 1 + Math.floor(next() * 3) }, (_, i) => ({ id: `r${i}`, rules: near.flatMap(name => (i === 0 || chance(0.5) ? rulesOf(name) : [])) }))
-  user = { roles: chance(0.8) ? roles.map(r => r.id) : some(roles, 2).map(r => r.id), attrs: { group: pick(['a', 'b']) } }
-  claims = chance(0.25)
+  if (partly) roles.splice(0, 9, { id: 'r0', rules: [...TABLE_WRITE_ACTIONS].map(action => ({ resource: mounts.get(partly)!, action, scope: undefined as TDbScope | undefined })) })
+  if (partly) {
+    const one = partlyWritten(partly)
+    for (const rule of roles[0]!.rules) rule.scope = one
+  }
+  user = { roles: partly || chance(0.8) ? roles.map(r => r.id) : some(roles, 2).map(r => r.id), attrs: { group: pick(['a', 'b']) } }
+  claims = !partly && chance(0.25)
     ? { ...(chance(0.7) ? { roles: some(roles, 2).map(r => r.id) } : {}), ...(chance(0.5) ? { attrs: { group: pick(['a', 'b']) } } : {}), ...(chance(0.3) ? { allowUnheldRoles: true } : {}) }
     : undefined
   arbac = new MoostArbac()
@@ -315,7 +374,7 @@ for (let n = 0; n < Number(args.cases); n++) {
     answers.push(await ask(name, 'GET', '/meta'))
     for (const at of [...plain(name), ...some(reads.get(name)!, 25)]) answers.push(await ask(name, 'GET', `/${at}`))
     if (!writes.has(name)) continue
-    for (const [method, at, body] of [...own(name), ...some(writes.get(name)!, 20)]) {
+    for (const [method, at, body] of partly ? partlySent(name) : [...own(name), ...some(writes.get(name)!, 20)]) {
       try {
         await adapter.withTransaction(async () => {
           await driver.all('UPDATE sqlite_sequence SET seq = 1000 RETURNING name')

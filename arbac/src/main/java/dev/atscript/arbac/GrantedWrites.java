@@ -8,6 +8,7 @@ import dev.atscript.db.WriteRules;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -26,6 +27,14 @@ final class GrantedWrites implements WriteRules {
 
   /** Relations to one row whose key a row inside the written ones sets, where it is to be checked. */
   private final Set<String> linked = ConcurrentHashMap.newKeySet();
+
+  /**
+   * Of objects a value of {@link Scope#set} is written into, the fields the client may write but did
+   * not send: those to keep, as it left out the object, and those that are to be gone.
+   */
+  private final Set<String> unsent = new LinkedHashSet<>();
+
+  private final Set<String> cleared = new HashSet<>();
 
   /** Whether the application says what is written: the grant is about which rows only. */
   private final boolean own;
@@ -55,10 +64,13 @@ final class GrantedWrites implements WriteRules {
   public Map<String, Object> incoming(WriteAction action, Map<String, Object> row) {
     nested(table, "", row);
     if (action != WriteAction.UPDATE) {
-      links(row);
+      links(action, row);
     }
     if (own) {
       return row;
+    }
+    if (action == WriteAction.REPLACE) {
+      unsent(row);
     }
     Map<String, Object> out = row;
     if (grant.writes() != null) {
@@ -126,15 +138,27 @@ final class GrantedWrites implements WriteRules {
   }
 
   /** A row that a new or a replaced one refers to writes the field it is referred to by. */
-  private void links(Map<String, Object> row) {
+  private void links(WriteAction action, Map<String, Object> row) {
+    Set<String> writes = own ? null : grant.writes();
+    if (writes != null && action == WriteAction.REPLACE) {
+      // (the related rows are replaced too: what may not be written of them would be lost)
+      for (AtTable.Relation relation : table.relations()) {
+        if (row.containsKey(relation.name()) && !writes.contains(relation.name())) {
+          throw refused(relation.name());
+        }
+      }
+    }
     for (AtTable.Relation relation : table.relations()) {
-      if (!relation.direction().equals("to") || row.get(relation.name()) == null) {
+      if (!relation.direction().equals("to") || !(row.get(relation.name()) instanceof Map)) {
         continue;
       }
       for (String field : relation.local()) {
         if (!own
             && (Projection.covers(grant.set().keySet(), field)
-                || grant.writes() != null && !Projection.covers(grant.writes(), field))) {
+                || writes != null
+                    && !Projection.covers(writes, field)
+                    && !(action == WriteAction.INSERT
+                        && Permissions.identifiers(table).contains(field)))) {
           throw refused(relation.name());
         }
       }
@@ -144,23 +168,100 @@ final class GrantedWrites implements WriteRules {
     }
   }
 
-  /** (an object that may be written in part stays as a whole: what was left out would be lost) */
+  /** What may not be written, and has no value of its own: of an object the fields that may not. */
   @Override
   public Set<String> kept() {
     if (own || grant.writes() == null) {
       return Set.of();
     }
-    Set<String> out = new HashSet<>();
+    for (String path : unsent) {
+      if (cleared.contains(path)) {
+        throw RequestException.refused(
+            400,
+            "Bad Request",
+            "Some rows leave out the whole object around \"" + path + "\", others only \"" + path
+                + "\": send them in separate requests",
+            "ARBAC_MIXED_REPLACE",
+            Map.of("params", Map.of("field", path)));
+      }
+    }
+    Set<String> written = new HashSet<>(grant.writes());
+    written.addAll(grant.set().keySet());
+    Set<String> tops = new HashSet<>();
     for (String path : table.columns().keySet()) {
       int dot = path.indexOf('.');
-      out.add(dot < 0 ? path : path.substring(0, dot));
+      tops.add(dot < 0 ? path : path.substring(0, dot));
     }
-    out.removeIf(
-        name ->
-            name.equals(table.versionColumn())
-                || Projection.covers(grant.writes(), name)
-                || grant.set().containsKey(name));
+    Set<String> out = new HashSet<>(unsent);
+    tops.forEach(name -> kept(name, written, out));
     return out;
+  }
+
+  private void kept(String path, Set<String> written, Set<String> out) {
+    if (Projection.covers(written, path)) {
+      return;
+    }
+    List<String> parts =
+        written.stream().anyMatch(one -> Projection.inside(one, path))
+            ? table.partsOf(path)
+            : List.of();
+    if (parts.isEmpty()) {
+      out.add(path);
+    } else {
+      parts.forEach(name -> kept(path + "." + name, written, out));
+    }
+  }
+
+  /**
+   * An object the client leaves out is kept, also one a value is written into; the fields it may write
+   * have to be named then, as the object is in the row.
+   */
+  private void unsent(Map<String, Object> row) {
+    if (grant.writes() == null) {
+      return;
+    }
+    Set<String> never = table.neverSet(WriteAction.REPLACE);
+    Set<String> values = new HashSet<>();
+    Set<String> tops = new LinkedHashSet<>();
+    for (String path : grant.set().keySet()) {
+      int dot = path.indexOf('.');
+      if (dot > 0 && !Projection.covers(never, path)) {
+        values.add(path);
+        tops.add(path.substring(0, dot));
+      }
+    }
+    tops.forEach(name -> unsent(name, values, row.containsKey(name), row.get(name), false));
+  }
+
+  private void unsent(String path, Set<String> values, boolean there, Object value, boolean out) {
+    if (values.contains(path)) {
+      return;
+    }
+    boolean may = Projection.covers(grant.writes(), path);
+    if (values.stream().noneMatch(one -> Projection.inside(one, path))) {
+      if ((may ? !there : !(value instanceof Map)) && writes(path)) {
+        (out ? unsent : cleared).add(path);
+      }
+      return;
+    }
+    for (String name : table.partsOf(path)) {
+      Map<?, ?> sent = value instanceof Map<?, ?> object ? object : Map.of();
+      unsent(
+          path + "." + name,
+          values,
+          sent.containsKey(name),
+          sent.get(name),
+          out || !may && !(value instanceof Map));
+    }
+  }
+
+  /** Whether all of a field may be written. */
+  private boolean writes(String path) {
+    if (Projection.covers(grant.writes(), path)) {
+      return true;
+    }
+    List<String> parts = table.partsOf(path);
+    return !parts.isEmpty() && parts.stream().allMatch(name -> writes(path + "." + name));
   }
 
   /** The fields that say which row a body is about, as the writer reads it. */
@@ -191,8 +292,8 @@ final class GrantedWrites implements WriteRules {
   }
 
   /**
-   * A row with some of its fields. Of an object that is replaced as a whole nothing is kept unless all
-   * of it may be written: the rest would be lost.
+   * A row with some of its fields. Of an object that is stored as a whole nothing is kept unless all of
+   * it may be written: the rest would be lost.
    */
   private Map<String, Object> only(
       Map<String, Object> row, Set<String> kept, String prefix, WriteAction action) {
@@ -207,7 +308,8 @@ final class GrantedWrites implements WriteRules {
               && inPart(path, action)) {
             Map<String, Object> inside =
                 only(GrantedReads.object(value), kept, path + ".", action);
-            if (!inside.isEmpty()) {
+            // (an empty object in a replaced row clears what may be written of it)
+            if (!inside.isEmpty() || action == WriteAction.REPLACE) {
               out.put(name, inside);
             }
           }
@@ -217,7 +319,18 @@ final class GrantedWrites implements WriteRules {
 
   /** Whether some fields of an object can be written, and the others stay. */
   private boolean inPart(String path, WriteAction action) {
-    return action == WriteAction.INSERT || action == WriteAction.UPDATE && table.merges(path);
+    return switch (action) {
+      case INSERT -> true;
+      case UPDATE -> table.merges(path) || related(path);
+      default ->
+          grant.writes() == null
+              || Projection.covers(grant.writes(), path)
+              || !table.partsOf(path).isEmpty();
+    };
+  }
+
+  private boolean related(String path) {
+    return path.indexOf('.') < 0 && table.relation(path) != null;
   }
 
   /** A row with a value of the server at {@code path}. */
@@ -232,9 +345,7 @@ final class GrantedWrites implements WriteRules {
     out.remove(path);
     String name = path.substring(0, dot);
     boolean object = row.get(name) instanceof Map;
-    if (!object
-        && !inPart(prefix + name, action)
-        && (action == WriteAction.UPDATE || kept().contains(name))) {
+    if (!object && !inPart(prefix + name, action)) {
       return out;
     }
     out.put(

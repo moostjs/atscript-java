@@ -300,7 +300,9 @@ final class GrantedMeta {
 
   private Map<String, Object> relation(String name, Map<String, Object> prop, Level level) {
     if (!visible(name, level)) {
-      return level.own && written(name) ? marked(prop, "db.writeOnly") : null;
+      return level.own && written(name)
+          ? marked(listed(prop, name), "db.writeOnly")
+          : null;
     }
     AtTable.Relation relation = level.table.relation(name);
     if (level.reads == null || relation == null) {
@@ -310,6 +312,39 @@ final class GrantedMeta {
         new Level(
             level.table.related(relation), level.reads.relation(relation), false, true);
     return prune(prop, inside, "", false);
+  }
+
+  /** Rows that can be written, without the relations of theirs that cannot. */
+  private Map<String, Object> listed(Map<String, Object> node, String at) {
+    Map<String, Object> type = object(node.get("type"));
+    if (type.get("of") != null) {
+      return with(node, "type", with(type, "of", listed(object(type.get("of")), at)));
+    }
+    if (type.get("items") != null) {
+      return with(
+          node,
+          "type",
+          with(
+              type,
+              "items",
+              objects(type.get("items")).stream().map(item -> listed(item, at)).toList()));
+    }
+    if (type.get("props") == null) {
+      return node;
+    }
+    Map<String, Object> props = new LinkedHashMap<>();
+    object(type.get("props"))
+        .forEach(
+            (name, raw) -> {
+              Map<String, Object> prop = object(raw);
+              String path = at + "." + name;
+              if (RELATED.stream().noneMatch(object(prop.get("metadata"))::containsKey)) {
+                props.put(name, prop);
+              } else if (nested.contains(path)) {
+                props.put(name, listed(prop, path));
+              }
+            });
+    return with(node, "type", with(type, "props", props));
   }
 
   private Map<String, Object> field(

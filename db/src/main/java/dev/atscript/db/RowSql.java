@@ -393,7 +393,7 @@ final class RowSql {
   /**
    * Every column anew: what the row leaves out is back at its default, or null.
    *
-   * @param left the outermost fields that stay as they are
+   * @param left the fields that stay as they are, or objects
    */
   Update replace(Object[] cells, Set<String> left) {
     Update out = new Update();
@@ -403,7 +403,7 @@ final class RowSql {
       AtColumn column = stored.get(i);
       if (column.path().equals(table.versionColumn())
           || layout.insertOnly.contains(topName(column))
-          || left.contains(topName(column))
+          || !left.isEmpty() && left(left, column.path())
           || cells[i] == ABSENT && column.key()) {
         continue;
       }
@@ -433,6 +433,15 @@ final class RowSql {
       }
     }
     return out;
+  }
+
+  private static boolean left(Set<String> left, String path) {
+    for (int dot = path.indexOf('.'); dot > 0; dot = path.indexOf('.', dot + 1)) {
+      if (left.contains(path.substring(0, dot))) {
+        return true;
+      }
+    }
+    return left.contains(path);
   }
 
   private static String topName(AtColumn column) {

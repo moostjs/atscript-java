@@ -44,12 +44,38 @@ public final class Grant {
                 Map.of()));
     this.projection = Projection.union(each(scope -> scope.projection, null));
     this.controls = Controls.union(each(scope -> scope.controls, null));
-    this.writes = union(scope -> scope.writes);
+    this.writes = union(Grant::written);
     Map<String, Object> set = new LinkedHashMap<>();
     this.scopes.forEach(scope -> set.putAll(scope.set));
     this.set = Collections.unmodifiableMap(set);
     Set<String> nested = union(scope -> scope.nestedWrites);
     this.nestedWrites = nested == null ? Set.of() : nested;
+  }
+
+  /** The fields a scope lets one write, and the relations it lets one write through. */
+  private static Set<String> written(Scope scope) {
+    if (scope.writes == null || scope.nestedWrites == null || scope.nestedWrites.isEmpty()) {
+      return scope.writes;
+    }
+    Set<String> out = new LinkedHashSet<>(scope.writes);
+    Set<String> named = tops(scope.writes);
+    for (String relation : scope.nestedWrites) {
+      if (relation.indexOf('.') < 0 && !named.contains(relation)) {
+        out.add(relation);
+      }
+    }
+    return out;
+  }
+
+  private static Set<String> tops(Set<String> paths) {
+    Set<String> out = new HashSet<>();
+    paths.forEach(path -> out.add(top(path)));
+    return out;
+  }
+
+  private static String top(String path) {
+    int dot = path.indexOf('.');
+    return dot < 0 ? path : path.substring(0, dot);
   }
 
   private <T> List<T> each(Function<Scope, T> part, T missing) {
@@ -108,7 +134,7 @@ public final class Grant {
     return projection;
   }
 
-  /** The fields that can be written, or null for all. */
+  /** The fields that can be written, and the relations rows can be written through; null for all. */
   public Set<String> writes() {
     return writes;
   }
@@ -221,6 +247,10 @@ public final class Grant {
     }
     Set<String> nested = new TreeSet<>(nestedWrites);
     nested.retainAll(other.nestedWrites);
+    if (written != null) {
+      Set<String> named = tops(written);
+      nested.removeIf(relation -> !named.contains(top(relation)));
+    }
     Map<String, Object> values = new LinkedHashMap<>(other.set);
     values.putAll(set);
     Map<String, Scope> both = new LinkedHashMap<>();

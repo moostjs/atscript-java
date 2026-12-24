@@ -447,8 +447,43 @@ final class MongoStore extends RowStore {
       if (kept == null) {
         return List.of(new Document("$set", out));
       }
-      kept.forEach(name -> out.put(name, "$" + name));
+      Map<String, List<String>> inside = new LinkedHashMap<>();
+      for (String name : kept) {
+        int dot = name.indexOf('.');
+        if (dot < 0) {
+          out.put(name, "$" + name);
+        } else {
+          inside.computeIfAbsent(name.substring(0, dot), top -> new ArrayList<>())
+              .add(name.substring(dot + 1));
+        }
+      }
+      inside.forEach((name, below) -> out.put(name, with(set.get(name), "$" + name, below)));
       return List.of(new Document("$replaceWith", out));
+    }
+
+    /** The object of a document with some of its fields as they are stored at {@code at}. */
+    private static Document with(Object value, String at, List<String> kept) {
+      Document out = new Document();
+      Map<String, List<String>> inside = new LinkedHashMap<>();
+      if (value instanceof Document object) {
+        object.forEach((name, one) -> out.put(name, new Document("$literal", one)));
+      }
+      for (String name : kept) {
+        int dot = name.indexOf('.');
+        if (dot < 0) {
+          // (none where there is none)
+          out.put(name, at + "." + name);
+        } else {
+          inside.computeIfAbsent(name.substring(0, dot), top -> new ArrayList<>())
+              .add(name.substring(dot + 1));
+        }
+      }
+      inside.forEach(
+          (name, below) ->
+              out.put(
+                  name,
+                  with(((Document) value).get(name), at + "." + name, below)));
+      return out;
     }
 
     private static void operations(Document of, String operator, Document out) {

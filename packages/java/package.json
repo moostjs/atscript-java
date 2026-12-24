@@ -50,13 +50,13 @@
   },
   "devDependencies": {
     "@atscript/core": "0.2.52",
-    "@atscript/db": "0.1.242",
+    "@atscript/db": "0.1.243",
     "@atscript/typescript": "0.2.52"
   },
   "peerDependencies": {
     "@atscript/core": "^0.2.52",
     "@atscript/typescript": "^0.2.52",
-    "@atscript/db": "^0.1.242"
+    "@atscript/db": "^0.1.243"
   },
   "peerDependenciesMeta": {
     "@atscript/db": {

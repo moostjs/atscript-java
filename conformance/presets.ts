@@ -82,7 +82,7 @@ let made = 0
 /** Who made the rows there are. */
 const owners = new Map<string, string>()
 
-// (never empty: 0.1.242 reads an empty object inside a `@db.json` value back as null, 0.1.244 will not)
+// (never empty: 0.1.243 reads an empty object inside a `@db.json` value back as null, 0.1.244 will not)
 const content = () => ({
   itemsPerPage: pick([10, 50]),
   ...(chance(0.6) ? { columns: { columnNames: ['id', pick(['name', 'address.city'])], ...(chance(0.3) ? { columnWidths: [{ field: 'id', width: '80px' }] } : {}) } } : {}),

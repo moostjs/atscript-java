@@ -101,6 +101,14 @@ final class Values {
         && map.containsKey(path.substring(dot + 1));
   }
 
+  /** Takes the field at a path out of its object. */
+  static void remove(Map<String, Object> row, String path) {
+    int dot = path.lastIndexOf('.');
+    if ((dot < 0 ? row : at(row, path.substring(0, dot))) instanceof Map<?, ?> map) {
+      map.remove(path.substring(dot + 1));
+    }
+  }
+
   /** The text two keys share when they are the same key. */
   static String keyText(Object value) {
     return JsValues.string(value);
