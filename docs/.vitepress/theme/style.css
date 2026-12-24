@@ -2,7 +2,21 @@
  * Customize default theme styling
  */
 
+/* Archivo (variable width, SIL OFL): display type for the titles of the landing page. */
+@font-face {
+  font-family: "Archivo";
+  font-style: normal;
+  font-weight: 100 900;
+  font-stretch: 62% 125%;
+  font-display: swap;
+  src: url("/fonts/archivo-var-latin.woff2") format("woff2");
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329,
+    U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
 :root {
+  --font-display: "Archivo", var(--vp-font-family-base);
   --vp-c-brand-1: #471aec;
   --vp-c-brand-2: #6240dd;
   --vp-c-brand-3: #8163ed;
@@ -57,4 +71,9 @@ html:not(.dark) .shiki .support.type.primitive.extended.atscript {
 .dark .shiki .support.type.primitive.extended.atscript {
   color: #ff79c6 !important;
   font-style: italic;
+}
+
+/* The last band of the landing page goes down to the footer. */
+.VPHome {
+  margin-bottom: 0 !important;
 }

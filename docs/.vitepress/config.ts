@@ -1,6 +1,7 @@
 import { defineConfig } from 'vitepress'
 import llmstxtPlugin from 'vitepress-plugin-llmstxt'
 
+import { codeParts } from './code-parts'
 import { atscriptGrammar } from './grammar'
 
 const TITLE = 'Atscript for Java'
@@ -88,6 +89,7 @@ export default defineConfig({
   ],
   markdown: {
     theme: { light: 'github-light', dark: 'github-dark' },
+    codeTransformers: [codeParts],
     languages: ['java', 'kotlin', 'xml', 'typescript', 'javascript', 'vue', 'json', 'yaml', 'bash', atscriptGrammar as any],
   },
   themeConfig: {
