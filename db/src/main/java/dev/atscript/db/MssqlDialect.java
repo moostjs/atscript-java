@@ -716,7 +716,7 @@ final class MssqlDialect extends Dialect {
       case 1222 -> RequestException.busy("LOCK_TIMEOUT", message);
       case 3960 -> RequestException.busy("DEADLOCK", message);
       case 220, 232, 8115 -> RequestException.invalidQuery("", RequestException.OUT_OF_RANGE);
-      case 2628, 8152 -> RequestException.invalidQuery("", "Value too long: " + message);
+      case 1946, 2628, 8152 -> RequestException.invalidQuery("", "Value too long: " + message);
       case 241, 242 -> RequestException.invalidQuery("", "Invalid date or time: " + message);
       case 8003 ->
           RequestException.invalidQuery("", "Too many values for one query of SQL Server");
