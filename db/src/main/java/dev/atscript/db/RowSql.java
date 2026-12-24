@@ -322,7 +322,11 @@ final class RowSql {
       text.append(r > 0 ? ", (" : "(");
       for (int i = 0; i < used.size(); i++) {
         Object value = rows.get(r)[used.get(i)];
-        text.append(i > 0 ? ", " : "").append(value == ABSENT ? "DEFAULT" : "?");
+        text.append(i > 0 ? ", " : "")
+            .append(
+                value == ABSENT
+                    ? "DEFAULT"
+                    : rows.size() > 1 ? table.dialect().listed(stored.get(used.get(i))) : "?");
         if (value != ABSENT) {
           params.add(value);
         }
@@ -408,10 +412,10 @@ final class RowSql {
   private boolean leads(WriteLayout.ForeignKey key, List<Object> values) {
     String where =
         String.join(" AND ", key.to().stream().map(to -> Sql.quote(to) + " = ?").toList());
+    String target =
+        key.type() == null ? Sql.quote(key.target()) : table.linked(key.type()).quoted();
     return database.count(
-            new Sql(
-                "SELECT COUNT(*) FROM " + Sql.quote(key.target()) + " WHERE " + where,
-                values))
+            new Sql("SELECT COUNT(*) FROM " + target + " WHERE " + where, values))
         > 0;
   }
 
@@ -504,7 +508,7 @@ final class RowSql {
       if (column.path().equals(table.versionColumn())
           || layout.insertOnly.contains(topName(column))
           || !left.isEmpty() && left(left, column.path())
-          || cells[i] == ABSENT && column.key()) {
+          || column.key() && (cells[i] == ABSENT || column == guarded)) {
         continue;
       }
       if (layout.count.contains(column.path())) {

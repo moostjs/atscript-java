@@ -166,7 +166,8 @@ final class TotalsSql {
       columns.add(
           new Sql(
               "FIRST_VALUE(" + Sql.quote(one.of().get(0).name()) + ") OVER (" + partition
-                  + "ORDER BY " + order(level.rowOrder, one.fn().equals("last"), null) + ") AS " + pick(i),
+                  + "ORDER BY " + order(level.rowOrder, one.fn().equals("last"), null) + dialect.frame()
+                  + ") AS " + pick(i),
               List.of()));
     }
     Sql rows = Sql.join(List.of(from, where), " WHERE ", " FROM ", ") AS \"__as_rows\"");

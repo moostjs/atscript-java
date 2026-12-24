@@ -127,6 +127,10 @@ final class MssqlDialect extends Dialect {
     if (value instanceof Number time && dated(column)) {
       return date(time.doubleValue());
     }
+    if (value instanceof Number n && textual(column)) {
+      // (the database would write six digits of it)
+      return JsValues.number(n.doubleValue());
+    }
     return switch (column.design()) {
       case "long" -> {
         String exact = Numbers.longText(value);
@@ -135,6 +139,10 @@ final class MssqlDialect extends Dialect {
       case "decimal" -> exact(value);
       default -> value;
     };
+  }
+
+  private static boolean textual(AtColumn column) {
+    return type(column).endsWith("CHAR");
   }
 
   private static boolean dated(AtColumn column) {
@@ -277,10 +285,15 @@ final class MssqlDialect extends Dialect {
     if (limit == null && skip == null) {
       return;
     }
-    // (a page is part of an order, and may not have no row at all)
+    if (limit != null && limit == 0) {
+      // (a page has one row at least)
+      text.insert(text.indexOf("SELECT") + "SELECT".length(), " TOP (0)");
+      return;
+    }
+    // (a page is a part of an order)
     text.append(ordered ? "" : " ORDER BY (SELECT NULL)").append(" OFFSET ? ROWS");
-    params.add(limit != null && limit == 0 ? Long.valueOf(Long.MAX_VALUE) : skip == null ? 0L : skip);
-    if (limit != null && limit > 0) {
+    params.add(skip == null ? 0L : skip);
+    if (limit != null) {
       text.append(" FETCH NEXT ? ROWS ONLY");
       params.add(limit);
     }
@@ -300,6 +313,12 @@ final class MssqlDialect extends Dialect {
   @Override
   String numberedBy(String orderBy) {
     return orderBy.isEmpty() ? " ORDER BY (SELECT NULL)" : orderBy;
+  }
+
+  /** (without it, it orders by no text of any length) */
+  @Override
+  String frame() {
+    return " ROWS UNBOUNDED PRECEDING";
   }
 
   @Override
@@ -328,13 +347,16 @@ final class MssqlDialect extends Dialect {
   @Override
   String total(String function, AtColumn column, String of) {
     String type = column == null ? "" : type(column);
-    if (type.equals("BIGINT")) {
-      return function + "(CAST(" + of + " AS DECIMAL(38, 0)))";
-    }
-    if (!WHOLE.contains(type)) {
+    boolean large = type.equals("BIGINT");
+    if (!large && !WHOLE.contains(type)) {
       return super.total(function, column, of);
     }
-    return function + "(CAST(" + of + " AS " + (function.equals("AVG") ? "FLOAT" : "BIGINT") + "))";
+    // (an average that is exact has six decimals)
+    String as =
+        function.equals("AVG") && !column.design().equals("long")
+            ? "FLOAT"
+            : large ? "DECIMAL(38, 0)" : "BIGINT";
+    return function + "(CAST(" + of + " AS " + as + "))";
   }
 
   private static String type(AtColumn column) {
@@ -484,13 +506,12 @@ final class MssqlDialect extends Dialect {
   }
 
   /**
-   * The rows of a list have one type for each column, which would not be that of the column here.
-   * (Not said of texts: one that is too long would be cut off instead of being refused.)
+   * The rows of a list have one type for each column, which would not be that of the column here:
+   * 12.5 beside 5 would be 13. (A text that is too long for its column is to be refused, not cut.)
    */
   @Override
   String listed(AtColumn column) {
-    String type = type(column);
-    return type.endsWith("CHAR") ? "?" : "CAST(? AS " + valueType(column) + ")";
+    return "CAST(? AS " + (textual(column) ? "NVARCHAR(MAX)" : valueType(column)) + ")";
   }
 
   @Override
@@ -565,7 +586,8 @@ final class MssqlDialect extends Dialect {
   @Override
   void bind(PreparedStatement statement, int at, Object param) throws SQLException {
     if (param == null) {
-      statement.setNull(at, Types.NULL);
+      // (without a type it would be a binary one, which is nothing for a date)
+      statement.setNull(at, Types.NVARCHAR);
     } else if (param instanceof BigInteger n) {
       if (n.bitLength() < Long.SIZE) {
         statement.setLong(at, n.longValue());
@@ -668,11 +690,26 @@ final class MssqlDialect extends Dialect {
   @Override
   RuntimeException refused(Sql sql, SQLException e) {
     String message = String.valueOf(e.getMessage());
-    return switch (e.getErrorCode()) {
+    int code = e.getErrorCode();
+    if (sql.text().contains("REGEXP_LIKE(")) {
+      if (code == 195) {
+        return RequestException.invalidQuery(
+            "", "This pattern ($regex) needs SQL Server 2025: before, only what LIKE can say is there");
+      }
+      if (code >= 19300 && code < 19400) {
+        return RequestException.invalidQuery("", "Invalid pattern ($regex): " + message);
+      }
+    }
+    return switch (code) {
       case 2601, 2627 -> {
         Matcher name = UNIQUE.matcher(message);
+        // (the server makes up a name for a primary key that has none)
+        String key =
+            message.contains("PRIMARY KEY constraint")
+                ? "PRIMARY"
+                : name.find() ? name.group(1) : null;
         yield new ConstraintViolation(
-            ConstraintViolation.Kind.UNIQUE, name.find() ? name.group(1) : null, List.of(), null, e);
+            ConstraintViolation.Kind.UNIQUE, key, List.of(), null, e);
       }
       case 547 -> foreign(sql, message, e);
       case 1205 -> RequestException.busy("DEADLOCK", message);
@@ -681,12 +718,10 @@ final class MssqlDialect extends Dialect {
       case 220, 232, 8115 -> RequestException.invalidQuery("", RequestException.OUT_OF_RANGE);
       case 2628, 8152 -> RequestException.invalidQuery("", "Value too long: " + message);
       case 241, 242 -> RequestException.invalidQuery("", "Invalid date or time: " + message);
+      case 8003 ->
+          RequestException.invalidQuery("", "Too many values for one query of SQL Server");
+      case 8102 -> RequestException.invalidQuery("", message);
       case 245, 8114 -> RequestException.invalidQuery("", "Invalid value: " + message);
-      // (REGEXP_LIKE is unknown before SQL Server 2025)
-      case 195, 19300, 19301, 19302, 19303, 19304 ->
-          sql.text().contains("REGEXP_LIKE(")
-              ? RequestException.invalidQuery("", "Invalid pattern ($regex): " + message)
-              : new DatabaseException(sql, e);
       default -> new DatabaseException(sql, e);
     };
   }

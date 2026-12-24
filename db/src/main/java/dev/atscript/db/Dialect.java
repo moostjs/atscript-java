@@ -191,6 +191,11 @@ abstract class Dialect {
     return orderBy;
   }
 
+  /** What a window for the first value says after its order. */
+  String frame() {
+    return "";
+  }
+
   /** Whether a query inside another one may have an order that limits nothing. */
   boolean ordersInside() {
     return true;
@@ -302,7 +307,7 @@ abstract class Dialect {
     return false;
   }
 
-  /** A value of a column in a list of rows that is a table itself. */
+  /** A value of a column in a list of rows. */
   String listed(AtColumn column) {
     return "?";
   }
