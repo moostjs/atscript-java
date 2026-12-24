@@ -97,14 +97,19 @@ export default defineConfig({
     siteTitle: TITLE,
     nav: [
       { text: 'Guide', link: '/guide/' },
-      { text: 'Demo', link: '/guide/demo' },
       { text: 'Tables', link: '/tables/' },
       { text: 'Workflows', link: '/workflows/' },
-      { text: 'Sign-In', link: '/users/' },
-      { text: 'Access Control', link: '/access/' },
+      {
+        text: 'Users',
+        items: [
+          { text: 'Sign-In', link: '/users/' },
+          { text: 'Access Control', link: '/access/' },
+        ],
+      },
       {
         text: 'Ecosystem',
         items: [
+          { text: 'Demo Application', link: '/guide/demo' },
           { text: 'Atscript', link: 'https://atscript.dev' },
           { text: 'Atscript DB', link: 'https://db.atscript.dev' },
           { text: 'Atscript UI', link: 'https://ui.atscript.dev' },

@@ -77,3 +77,14 @@ html:not(.dark) .shiki .support.type.primitive.extended.atscript {
 .VPHome {
   margin-bottom: 0 !important;
 }
+
+/* The menu fits beside the name of the site on a tablet, too. */
+@media (min-width: 768px) and (max-width: 899px) {
+  .VPNavBar .VPNavBarMenuLink,
+  .VPNavBar .VPNavBarMenuGroup .button {
+    padding: 0 7px;
+  }
+  .VPNavBar .VPNavBarSearch {
+    padding-left: 12px;
+  }
+}
