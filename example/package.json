@@ -7,12 +7,12 @@
     "client": "vite client"
   },
   "devDependencies": {
-    "@atscript/core": "^0.2.51",
+    "@atscript/core": "^0.2.52",
     "@atscript/db": "^0.1.242",
     "@atscript/db-client": "^0.1.242",
     "@atscript/db-sqlite": "^0.1.242",
     "@atscript/java": "^0.1.0",
-    "@atscript/typescript": "^0.2.51",
+    "@atscript/typescript": "^0.2.52",
     "@atscript/ui": "^0.1.240",
     "@atscript/ui-fns": "^0.1.240",
     "@atscript/ui-styles": "^0.1.240",
