@@ -23,6 +23,9 @@ features:
   - title: Roles for rows and fields
     details: Say what a role may see and do. Rows, fields, buttons and filters follow, on the server and in the UI.
     link: /access/
+  - title: Forms in several steps
+    details: Sign-ups, orders and approvals that wait for an answer or for a link in an email. Each step is a Java method.
+    link: /workflows/
   - title: Four databases
     details: PostgreSQL, MySQL, SQLite and MongoDB, with the same models and the same answers.
     link: /tables/databases

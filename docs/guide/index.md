@@ -42,6 +42,7 @@ class ProductController extends AtTableController<Product> {
 | --- | --- |
 | `dev.atscript:atscript-spring-boot-starter` | controllers, validation, actions, JSON Schema and OpenAPI |
 | `dev.atscript:atscript-arbac-spring-boot-starter` | [roles](/access/) that decide what each user may see and do |
+| `dev.atscript:atscript-workflow-spring-boot-starter` | [workflows](/workflows/), as forms in several steps |
 | `dev.atscript:atscript-db` | tables without Spring |
 | `dev.atscript:atscript-runtime` | types, validation and JSON alone |
 | `dev.atscript` for Gradle, `atscript-maven-plugin` | [generating the classes](/guide/setup) |
@@ -62,6 +63,7 @@ class ProductController extends AtTableController<Product> {
 - [Setup](/guide/setup): the config, Gradle, Maven, models from npm packages.
 - [Models](/models/): generated records, validation, metadata, translations; [JSON Schema and OpenAPI](/models/openapi).
 - [Tables](/tables/): controllers, actions, presets, your own code, databases.
+- [Workflows](/workflows/): forms in several steps, and links that go on with them.
 - [Access Control](/access/): roles, scopes, rules by hand, signing in.
 
 The language itself, with all its types and annotations, is described at [atscript.dev](https://atscript.dev); what the `@db.*` annotations mean at [db.atscript.dev](https://db.atscript.dev).

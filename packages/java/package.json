@@ -34,6 +34,11 @@
       "types": "./dist/presets.d.ts",
       "default": "./dist/presets.js"
     },
+    "./workflow-states.as": {
+      "atscript": "./models/workflow-states.as",
+      "types": "./dist/workflow-states.d.ts",
+      "default": "./dist/workflow-states.js"
+    },
     "./package.json": "./package.json"
   },
   "publishConfig": {

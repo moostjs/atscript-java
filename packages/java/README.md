@@ -23,4 +23,6 @@ import { AsPresetEntry } from '@atscript/java/presets'
 export interface TablePreset extends AsPresetEntry {}
 ```
 
+`@atscript/java/workflow-states` has the one of workflows that wait, `AsWfStateRecord`.
+
 Documentation: [java.atscript.dev](https://java.atscript.dev)

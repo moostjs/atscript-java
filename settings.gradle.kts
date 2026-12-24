@@ -12,10 +12,14 @@ include("db")
 project(":db").name = "atscript-db"
 include("arbac")
 project(":arbac").name = "atscript-arbac"
+include("workflow")
+project(":workflow").name = "atscript-workflow"
 include("spring")
 project(":spring").name = "atscript-spring-boot-starter"
 include("arbac-spring")
 project(":arbac-spring").name = "atscript-arbac-spring-boot-starter"
+include("workflow-spring")
+project(":workflow-spring").name = "atscript-workflow-spring-boot-starter"
 include("maven-plugin")
 project(":maven-plugin").name = "atscript-maven-plugin"
 include("pilot")

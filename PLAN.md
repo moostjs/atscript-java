@@ -15,16 +15,16 @@ starter.
 
 Access control (ARBAC): the recorded answers of the TypeScript controllers match for every role.
 Search on MongoDB with Atlas Search and `$vectorSearch`. Saved table presets, for the unchanged Vue
-table.
+table. Workflows, for the unchanged Vue workflow form: random ones answer random requests as those of
+`@atscript/moost-wf` do.
 
 ## Next
 
 | | Stage | Why here | Done when |
 |---|---|---|---|
 | 1 | **First release** | Maven Central, java.atscript.dev, Gradle and Maven plugins | An application can start from the public documentation alone |
-| 2 | **Workflows** | Forms in several steps; the login flows run on them | The unchanged Vue workflow component runs against Java |
-| 3 | **Sign-in** (aooth): login, second factor, invitations, recovery, change of password, sign-up | The largest part, and the one where a mistake costs most | The browser tests of aooth pass against Java, and someone other than its author has reviewed it |
-| 4 | **OData** services as a table | Separate product with its own releases; its TypeScript version is still a preview | Decided when stage 3 is done and the TypeScript API is stable |
+| 2 | **Sign-in** (aooth): login, second factor, invitations, recovery, change of password, sign-up | The largest part, and the one where a mistake costs most | The browser tests of aooth pass against Java, and someone other than its author has reviewed it |
+| 3 | **OData** services as a table | Separate product with its own releases; its TypeScript version is still a preview | Decided when stage 2 is done and the TypeScript API is stable |
 
 Schema sync stays in Node (`asc db sync`): it is a build step, not part of a running application.
 
@@ -83,17 +83,7 @@ A scope can hold: `filter` and `check` for rows, a projection, `allowedFields` a
   compared.
 - The security regressions of aooth, ported case by case.
 
-## 2. Workflows
-
-A workflow is a list of steps with conditions and loops. It stops when it needs input and goes on
-with the next request. Its state is kept in an encrypted token or in a store. The form of a step is
-an Atscript type, so the same `.as` forms serve both languages. The envelope clients and servers
-exchange is that of `@atscript/moost-wf`.
-
-Only the state a client may see leaves the server unencrypted, a token works once where the step
-says so, and it expires.
-
-## 3. Sign-in
+## 2. Sign-in
 
 Built on Spring Security, not beside it.
 

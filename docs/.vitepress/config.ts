@@ -35,6 +35,14 @@ const sidebar = [
     ],
   },
   {
+    text: 'Workflows',
+    items: [
+      { text: 'Overview', link: '/workflows/' },
+      { text: 'Forms and Actions', link: '/workflows/forms' },
+      { text: 'States and Links', link: '/workflows/states' },
+    ],
+  },
+  {
     text: 'Access Control',
     items: [
       { text: 'Roles', link: '/access/' },
@@ -77,6 +85,7 @@ export default defineConfig({
     nav: [
       { text: 'Guide', link: '/guide/quick-start' },
       { text: 'Tables', link: '/tables/' },
+      { text: 'Workflows', link: '/workflows/' },
       { text: 'Access Control', link: '/access/' },
       {
         text: 'Ecosystem',

@@ -11,6 +11,8 @@ import { Client } from '@atscript/db-client'
 import { chromium } from 'playwright'
 import { createServer } from 'vite'
 
+import { stay as workflow } from './stay.mjs'
+
 const pilot = path.join(import.meta.dirname, '..')
 const PORT = 8092
 process.env.SERVER_URL = `http://localhost:${PORT}`
@@ -40,6 +42,11 @@ try {
   page.on('request', r => r.method() === 'POST' && posts.push(r.postData()))
   const shot = name =>
     process.env.SHOTS && page.screenshot({ path: path.join(process.env.SHOTS, `${name}.png`) })
+
+  await workflow(page, process.env.SERVER_URL, shot)
+  // (a link that was used is answered with 410: the browser tells of that as well)
+  assert.deepEqual(problems.filter(p => !/410/.test(p)), [])
+  problems.length = posts.length = 0
 
   await page.goto('http://localhost:5191/')
   await page.getByTestId('form').waitFor()

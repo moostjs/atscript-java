@@ -1,0 +1,102 @@
+---
+outline: deep
+---
+
+# Workflow Forms and Actions
+
+How a step gets its form, tells what is wrong with it, and handles buttons other than Submit. The [overview](/workflows/) has a whole workflow.
+
+## An error only the server knows
+
+The rules of the model are checked for you, in the browser and again on the server. For the rest, ask for the form again with an error:
+
+```java
+@AtStep("guest")
+void guest(Stay stay, @StepInput GuestForm form, StepRun<Stay> run) {
+  if (guests.exists(form.email())) {
+    throw run.ask(GuestForm.class).error("email", "This guest is known already");
+  }
+  stay.email = form.email();
+}
+```
+
+- `error(path, text)` puts the text at a field: `"address.city"` for one inside another. `error(text)` is about the form as a whole. Both can be called several times.
+- What the user has filled in stays in the form.
+- `throw` rolls a transaction of the step back, `return` lets it be stored. A step that returns it has the return type `Pause`.
+
+## What the client may know
+
+The context stays on the server. A form names the values its client gets:
+
+```atscript
+@wf.context.pass 'name'
+@ui.form.fn.title '(data, ctx) => `How long will ${ctx.name} stay?`'
+export interface NightsForm { … }
+```
+
+Only `name` is sent, and only if the context has it. A field that is null counts as one it does not have. Never name one that is a secret, such as a code the user is to enter.
+
+`@StepInput` asks for the form before the method begins. To set something for the form first, ask yourself:
+
+```java
+@AtStep("nights")
+void nights(Stay stay, StepRun<Stay> run) {
+  stay.step = 2;
+  NightsForm form = run.input(NightsForm.class);
+  stay.nights = form.nights();
+}
+```
+
+## Actions
+
+A form can have buttons beside Submit:
+
+```atscript
+export interface CodeForm {
+    code: string
+
+    // comes alone
+    @ui.form.action 'resend', 'Send a new code'
+    resend: ui.action
+
+    // brings what is filled in so far
+    @wf.action.withData 'save'
+    @ui.form.action 'save', 'Save for later'
+    save: ui.action
+}
+```
+
+The step takes a `FormInput` of the form, which tells what the user did:
+
+```java
+@AtStep("code")
+void code(SignUp signUp, @StepInput FormInput<CodeForm> form, StepRun<SignUp> run) {
+  if ("resend".equals(form.action())) {
+    sendCode(signUp);
+    throw run.ask(CodeForm.class);
+  }
+  if ("save".equals(form.action())) {
+    signUp.draft = form.values();
+    throw run.ask(CodeForm.class).error("Saved. You can go on later");
+  }
+  check(signUp, form.value().code());
+}
+```
+
+| Method | Submit | Action alone | Action with data |
+| --- | --- | --- | --- |
+| `action()` | null | its name | its name |
+| `value()` | the generated record | throws | throws |
+| `values()` | all values, as a map | null | those filled in so far, checked |
+
+An action the form does not have is refused. A step that takes the form itself, not a `FormInput`, refuses all of them: the user reads why in the form. A form with `@wf.action.withData` has to be taken as a `FormInput`, or the app does not start.
+
+## Other languages
+
+With a [`Translator`](/tables/controllers) bean, forms, errors and finish messages come in the language of the request. Texts are known by themselves: translate `"This guest is known already"`.
+
+## See also
+
+- [Workflows](/workflows/)
+- [States and links](/workflows/states)
+- [Form annotations](https://ui.atscript.dev/forms/)

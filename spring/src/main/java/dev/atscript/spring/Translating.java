@@ -18,7 +18,7 @@ import org.springframework.web.servlet.support.RequestContextUtils;
  * Finds the language of a request, for an app with a {@link Translator}: the one its {@link
  * LocaleResolver} tells, by default the best for the {@code Accept-Language} header.
  */
-final class Translating {
+public final class Translating {
   private static final String CURRENT = Translating.class.getName();
 
   private final Translator translator;
@@ -33,7 +33,7 @@ final class Translating {
   }
 
   /** The translation for the current request, or null where texts are told as they are written. */
-  Translation current() {
+  public Translation current() {
     if (translator == null
         || !(RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes now)) {
       return null;

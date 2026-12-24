@@ -3,6 +3,7 @@ package dev.atscript.db;
 import dev.atscript.AtJson;
 import dev.atscript.Messages;
 import dev.atscript.Translator;
+import dev.atscript.ValidationError;
 import dev.atscript.internal.UserTexts;
 import java.io.IOException;
 import java.io.InputStream;
@@ -28,11 +29,24 @@ public final class Translation {
 
   private final Translator translator;
   private final String language;
+  private final Map<String, String> templates;
   private volatile Map<String, String> messages;
 
   public Translation(Translator translator, String language) {
+    this(translator, language, TEMPLATES);
+  }
+
+  private Translation(Translator translator, String language, Map<String, String> templates) {
     this.translator = translator;
     this.language = language;
+    this.templates = templates;
+  }
+
+  /** This one with more messages: types take their translations along. */
+  public Translation and(Map<String, String> templates) {
+    Map<String, String> all = new LinkedHashMap<>(this.templates);
+    all.putAll(templates);
+    return new Translation(translator, language, all);
   }
 
   public String language() {
@@ -66,12 +80,24 @@ public final class Translation {
     return out == null ? text : out;
   }
 
+  /** A message of the app with values in it. */
+  public String text(String template, Map<String, Object> params) {
+    String out = translated(template, params);
+    return out == null ? Messages.format(template, params) : out;
+  }
+
+  /** What is wrong with a value. */
+  public String text(ValidationError error) {
+    boolean known = !error.custom() && error.code() != null && !error.code().isEmpty();
+    return message(known ? error.code() : error.message(), error.params(), error.message());
+  }
+
   /** The messages of the library that have a translation, with placeholders for their values. */
   private Map<String, String> messages() {
     Map<String, String> out = messages;
     if (out == null) {
       out = new LinkedHashMap<>();
-      for (Map.Entry<String, String> message : TEMPLATES.entrySet()) {
+      for (Map.Entry<String, String> message : templates.entrySet()) {
         Map<String, Object> params = new LinkedHashMap<>();
         Matcher names = PLACEHOLDER.matcher(message.getValue());
         while (names.find()) {

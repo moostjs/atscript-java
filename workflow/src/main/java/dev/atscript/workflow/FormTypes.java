@@ -1,0 +1,94 @@
+package dev.atscript.workflow;
+
+import dev.atscript.AtDef;
+import dev.atscript.AtNode;
+import dev.atscript.AtSerializer;
+import dev.atscript.SerializeOptions;
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+
+/** What is known about the types of forms. Decided once for each. */
+final class FormTypes {
+  private static final String PASS = "wf.context.pass";
+  private static final String WITH_DATA = "wf.action.withData";
+  private static final String ACTION = "ui.form.action";
+  private static final List<String> RELATIONS =
+      List.of("db.rel.to", "db.rel.from", "db.rel.via", "db.rel.store");
+  private static final SerializeOptions OPTIONS =
+      SerializeOptions.DEFAULT.refDepth(0.5).ignore(Set.of(PASS));
+
+  /**
+   * The actions a form offers beside being sent.
+   *
+   * @param plain those that come alone
+   * @param withData those that come with what is filled in so far
+   */
+  record Actions(Set<String> plain, Set<String> withData) {}
+
+  private final Map<AtNode, Map<String, Object>> types = new ConcurrentHashMap<>();
+  private final Map<AtNode, Actions> actions = new ConcurrentHashMap<>();
+
+  /** The type as clients get it. What is told of the context stays here. */
+  Map<String, Object> of(AtNode form) {
+    return types.computeIfAbsent(
+        form,
+        type -> {
+          Map<String, Object> out = AtSerializer.serialize(type, OPTIONS);
+          out.remove("ref");
+          return out;
+        });
+  }
+
+  /** What the client of a form may know of the context: the values the form names. */
+  Map<String, Object> told(AtNode form, Object context) {
+    Map<String, Object> out = new LinkedHashMap<>();
+    if (form.meta(PASS) instanceof List<?> names && context instanceof Map<?, ?> known) {
+      for (Object name : names) {
+        if (known.containsKey(name)) {
+          out.put((String) name, known.get(name));
+        }
+      }
+    }
+    return out;
+  }
+
+  Actions actions(AtNode form) {
+    return actions.computeIfAbsent(
+        form,
+        type -> {
+          Actions out = new Actions(new LinkedHashSet<>(), new LinkedHashSet<>());
+          collect(type, out, Collections.newSetFromMap(new IdentityHashMap<>()));
+          return out;
+        });
+  }
+
+  private static void collect(AtNode type, Actions out, Set<AtDef> seen) {
+    AtDef def = type.type();
+    if (def.kind() != AtDef.Kind.OBJECT || !seen.add(def)) {
+      return;
+    }
+    for (String name : def.propNames()) {
+      AtNode field = def.prop(name);
+      if (field.meta(WITH_DATA) instanceof String action && !action.isEmpty()) {
+        out.withData.add(action);
+        continue;
+      }
+      Object action = field.meta(ACTION);
+      if (action instanceof Map<?, ?> labelled) {
+        action = labelled.get("id");
+      }
+      if (action instanceof String id && !id.isEmpty()) {
+        out.plain.add(id);
+      } else if (RELATIONS.stream().noneMatch(field.metadata()::containsKey)) {
+        // (related rows are not the form's own fields)
+        collect(field, out, seen);
+      }
+    }
+  }
+}

@@ -11,6 +11,6 @@ const problems = [...(await repo.diagnostics()).values()].flat().filter(one => o
 if (problems.length > 0) throw new Error(problems.map(one => one.message).join('\n'))
 for (const format of ['js', 'dts']) {
   for (const { fileName, content } of await repo.generate({ outDir: '.', format })) {
-    if (/^presets\./.test(fileName)) writeFileSync(path.join(import.meta.dirname, 'dist', fileName.replace('.as.', '.')), content)
+    if (/^(presets|workflow-states)\./.test(fileName)) writeFileSync(path.join(import.meta.dirname, 'dist', fileName.replace('.as.', '.')), content)
   }
 }

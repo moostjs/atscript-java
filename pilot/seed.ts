@@ -12,9 +12,11 @@ const PLACES = [['Utrecht', 'NL'], ['Paris', 'FR'], ['Köln', 'DE'], ['Porto', '
 const space = createAdapter(config.db.connection)
 const models = await loadModels({ rootDir: `${import.meta.dirname}/${config.rootDir}`, plugins: config.plugins })
 const [Customer, Visit, VisitRow] = ['Customer', 'Visit', 'VisitRow'].map(name => models.get('customer.as')!.get(name)!) as [any, any, any]
+const WorkflowState = models.get('stay.as')!.get('WorkflowState')! as any
 const Preset = models.get('presets.as')!.get('TablePreset')! as any
-await syncSchema(space, [Customer, Visit, VisitRow, Preset])
+await syncSchema(space, [Customer, Visit, VisitRow, Preset, WorkflowState])
 await (space.getTable(Preset) as any).deleteMany({})
+await (space.getTable(WorkflowState) as any).deleteMany({})
 const customers = space.getTable(Customer) as any
 const visits = space.getTable(Visit) as any
 await visits.deleteMany({})
