@@ -122,6 +122,12 @@ class Fixtures {
         insert(LgItem.TYPE, given.get("items"));
         return json(Map.of("ids", ids(LgItem.TYPE, "label")));
       }
+      case "lw-docs" -> {
+        clear(LwDoc.TYPE, LwOwner.TYPE);
+        insert(
+            LwOwner.TYPE, List.of(Map.of("id", 1, "name", "Ann"), Map.of("id", 2, "name", "Ben")));
+        insert(LwDoc.TYPE, given.get("rows"));
+      }
       default -> {
         AtType<?> type = ONE.get(mount);
         if (type == null) {

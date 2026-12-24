@@ -515,18 +515,15 @@ final class MongoStore extends RowStore {
     out.kept = new ArrayList<>();
     out.set.putAll(document(row));
     for (AtColumn column : stored) {
-      if (column.path().indexOf('.') >= 0) {
-        continue;
-      }
-      if (layout.insertOnly.contains(column.path())) {
-        out.set.remove(column.name());
-        out.kept.add(column.name());
-      } else if (layout.count.contains(column.path())) {
+      if (column.path().indexOf('.') < 0 && layout.count.contains(column.path())) {
         out.set.remove(column.name());
         out.add.put(column.name(), 1);
       }
     }
-    for (String path : left) {
+    // (an object is no column of its own)
+    Set<String> stays = new HashSet<>(layout.insertOnly);
+    stays.addAll(left);
+    for (String path : stays) {
       AtColumn column = table.columns().get(path);
       String name = column == null ? objects.getOrDefault(path, path) : column.name();
       out.set.remove(name);

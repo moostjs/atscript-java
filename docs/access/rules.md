@@ -55,6 +55,7 @@ public String controls(QueryKind kind, Map<String, Object> controls) {
 
 - `allow(action)` runs first; throw an exception such as Spring Security's `AccessDeniedException` to refuse.
 - `incoming(action, row)` sees each row or patch before validation. It may set fields the client may not, for example the owner.
+- `kept()` names the fields a PUT leaves as they are stored: `"salary"`, or `"address.zip"` for one inside an object. Without it, a PUT sets what `incoming` took out to its default or to null.
 - `check()` returns a check of the stored rows inside the transaction, which is taken back when it throws:
 
 ```java

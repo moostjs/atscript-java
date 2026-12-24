@@ -24,6 +24,8 @@ export interface Task {
     @normalize.trim
     @normalize.uppercase
     ref: string
+    @db.writable.create
+    origin?: { channel: string, note?: string }
     @db.default 'open'
     status: 'open' | 'done'
     @db.default 3

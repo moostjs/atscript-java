@@ -21,9 +21,6 @@ export interface Expected {
 }
 
 export const EXPECTED: Expected[] = [
-  // ── Missing ───────────────────────────────────────────────────────────────
-  { kind: 'missing', on: 'mongodb', why: 'Atlas Search (`@db.mongo.search.*`)', tests: ['66.8'] },
-
   // ── On purpose ────────────────────────────────────────────────────────────
   {
     kind: 'differs',
