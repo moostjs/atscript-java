@@ -9,7 +9,7 @@
  */
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, openAsBlob, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, openAsBlob, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { userInfo } from 'node:os'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -76,17 +76,12 @@ export function check(dir, version) {
   return { files, artifacts, problems }
 }
 
-/** Puts the files into a ZIP: every JDK has `jar`. */
+/** Puts the files into a ZIP. */
 export async function pack(dir, files, out) {
-  const list = `${out}.files`
   rmSync(out, { force: true })
-  writeFileSync(list, files.map(file => `"${file}"`).join('\n'))
-  try {
-    const jar = process.env.JAVA_HOME ? path.join(process.env.JAVA_HOME, 'bin/jar') : 'jar'
-    await run(jar, ['--create', '--no-manifest', '--file', out, `@${list}`], { cwd: dir })
-  } finally {
-    rmSync(list, { force: true })
-  }
+  const zip = run('zip', ['-q', '-X', '-@', path.resolve(out)], { cwd: dir })
+  zip.child.stdin.end(`${files.join('\n')}\n`)
+  await zip
 }
 
 /**

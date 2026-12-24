@@ -90,8 +90,7 @@ const never = { read: () => assert.fail('the token was read'), fetch: () => asse
 
 test('uploads nothing and reads no token unless it is asked to', async () => {
   assert.equal(await main(['1.2.3'], { dir, out: dir, say, ...never }), 0)
-  const jar = process.env.JAVA_HOME ? path.join(process.env.JAVA_HOME, 'bin/jar') : 'jar'
-  const listed = execFileSync(jar, ['--list', '--file', path.join(dir, 'atscript-java-1.2.3.zip')], { encoding: 'utf8' })
+  const listed = execFileSync('unzip', ['-Z1', path.join(dir, 'atscript-java-1.2.3.zip')], { encoding: 'utf8' })
   assert.deepEqual(listed.trim().split('\n').sort(), check(dir, '1.2.3').files.sort())
   assert.deepEqual(readdirSync(dir).sort(), ['atscript-java-1.2.3.zip', 'dev'])
   assert.match(said.at(-1), /Nothing was uploaded/)
