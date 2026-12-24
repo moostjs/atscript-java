@@ -20,7 +20,8 @@ For maintainers. A version on Maven Central can never be changed or removed.
 3. Unlock the key: gpg asks for the passphrase and remembers it for ten minutes. Then sign the modules and collect them in `build/central`:
 
    ```sh
-   echo | GPG_TTY=$(tty) gpg --local-user <id> --sign --output /dev/null --yes
+   export GPG_TTY=$(tty)
+   echo | gpg --local-user <id> --sign --output /dev/null --yes
    SIGNING_KEY_ID=<id> ./gradlew publish
    ```
 
