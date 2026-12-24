@@ -86,6 +86,16 @@ test('tells what Central would refuse', () => {
   assert.equal(check(path.join(dir, 'none'), '1.2.3').problems.length, 1)
 })
 
+test('tells of a dependency without a version', () => {
+  const needs = (version, more = '') =>
+    POM.replace('</project>', `${more}<dependencies><dependency><artifactId>a</artifactId><version>1</version></dependency>
+      <dependency><artifactId>b</artifactId>${version}</dependency></dependencies></project>`)
+  const problems = pom => (put('atscript-db', 'atscript-db-1.2.3.pom', pom), check(dir, '1.2.3').problems)
+  assert.deepEqual(problems(needs('')), ['atscript-db-1.2.3.pom has no version for b'])
+  assert.deepEqual(problems(needs('<version>2</version>')), [])
+  assert.deepEqual(problems(needs('', '<dependencyManagement><dependencies/></dependencyManagement>')), [])
+})
+
 const never = { read: () => assert.fail('the token was read'), fetch: () => assert.fail('something was sent') }
 
 test('uploads nothing and reads no token unless it is asked to', async () => {

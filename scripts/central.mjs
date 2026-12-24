@@ -53,6 +53,12 @@ export function check(dir, version) {
         if (!new RegExp(`<${tag}>\\s*\\S`).test(pom)) problems.push(`${base}.pom has no <${tag}>`)
       }
       if (/-SNAPSHOT/.test(pom)) problems.push(`${base}.pom refers to a SNAPSHOT`)
+      // (Central looks for a version only in the file itself, or in what its dependencyManagement brings)
+      if (!pom.includes('<dependencyManagement>')) {
+        for (const [one] of pom.matchAll(/<dependency>[\s\S]*?<\/dependency>/g)) {
+          if (!/<version>\s*\S/.test(one)) problems.push(`${base}.pom has no version for ${/<artifactId>(.*?)</.exec(one)?.[1]}`)
+        }
+      }
     }
     // (that of a Gradle plugin's id only points to the plugin)
     const needed = /<packaging>pom<\/packaging>/.test(pom ?? '') ? [] : [`${base}.jar`, `${base}-sources.jar`, `${base}-javadoc.jar`]
