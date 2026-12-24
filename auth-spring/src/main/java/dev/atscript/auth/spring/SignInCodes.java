@@ -32,6 +32,9 @@ final class SignInCodes {
     }
   }
 
+  /** In place of a code: it is never right. */
+  static final String NONE = "\0";
+
   private static final SecureRandom RANDOM = new SecureRandom();
   private static final Duration GRACE = Duration.ofMinutes(1);
 
@@ -114,8 +117,22 @@ final class SignInCodes {
     }
     refuseTooMany(target, ip);
     String sent = "code-sent:" + target;
-    return counters.hit(mine(sent, ip), set.resendAfter()) == 1
-        && counters.hit(sent, set.window()) <= set.sent();
+    return counters.hit(mine(sent, ip), set.resendAfter()) == 1 && within(sent, ip, set.sent());
+  }
+
+  /**
+   * Whether there may be one more of what is counted within the window. When others have used it all up, who
+   * has not asked yet gets one all the same, up to three times as many: or it would be easy to keep a user
+   * from their messages.
+   */
+  boolean within(String key, String ip, int most) {
+    long before = counters.count(key);
+    boolean first = counters.hit(mine("first:" + key, ip), set.window()) == 1;
+    if (before >= (first ? 3L * most : most)) {
+      return false;
+    }
+    counters.hit(key, set.window());
+    return true;
   }
 
   /** Whether {@link #maySend} would say no, without counting. */
@@ -124,8 +141,12 @@ final class SignInCodes {
     return counters.count(mine(sent, ip)) > 0 || counters.count(sent) >= set.sent();
   }
 
-  /** Makes a code. The one before is good no more. */
-  String make(SignInState state, String binding) {
+  /**
+   * Makes a code. The one before is good no more.
+   *
+   * @param sent whether it is sent: nothing is right in place of one that is not
+   */
+  String make(SignInState state, String binding, boolean sent) {
     StringBuilder code = new StringBuilder();
     for (int i = 0; i < set.length(); i++) {
       code.append((char) ('0' + RANDOM.nextInt(10)));
@@ -133,7 +154,7 @@ final class SignInCodes {
     byte[] nonce = new byte[16];
     RANDOM.nextBytes(nonce);
     state.codeNonce = text(nonce);
-    state.codeDigest = digest(state.codeNonce, binding, code.toString());
+    state.codeDigest = digest(state.codeNonce, binding, sent ? code.toString() : NONE);
     state.codeUntil = clock.millis() + set.time().toMillis();
     return code.toString();
   }
@@ -154,8 +175,9 @@ final class SignInCodes {
     if (attempts > set.attempts()) {
       return Wrong.TOO_MANY;
     }
-    if (!MessageDigest.isEqual(
-        utf8(digest(state.codeNonce, binding, code)), utf8(state.codeDigest))) {
+    if (code.equals(NONE)
+        || !MessageDigest.isEqual(
+            utf8(digest(state.codeNonce, binding, code)), utf8(state.codeDigest))) {
       String wrong = "code-wrong:" + target;
       if (counters.hit(mine(wrong, ip), set.window()) > set.wrong()
           | counters.hit(wrong, set.window()) > set.wrongOverall()) {

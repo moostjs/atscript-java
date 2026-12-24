@@ -11,7 +11,8 @@ What an app has to look after itself when its users sign in with the [auth start
 1. **HTTPS.** The cookies are sent over nothing else (`atscript.auth.cookie.secure`). Chrome and Firefox make an exception for `localhost`; for Safari set it to `false` while you develop.
 2. **Limit requests.** Passwords, codes and messages are counted per account and address. A limit for each client belongs in the gateway or proxy: a limit of 30 requests a minute for `/auth/trigger` is a good start.
 3. **The address of the client.** Behind a proxy set `server.forward-headers-strategy: native`, and have the proxy replace the header `X-Forwarded-For`. Otherwise all users share one address and its limits.
-4. **Several servers.** Codes and tries are counted in the memory of each server. With more than one, declare a bean of type `Counters` that counts for all, as in Redis.
+   What counts for one address of a user can still be used up by someone with many addresses of their own: then the user gets no code or link for up to an hour.
+4. **Several servers.** Codes, links and tries are counted in the memory of each server. With more than one, declare a bean of type `Counters` that counts for all, as in Redis.
 5. **Remove what is over**, now and then:
 
 ```java
@@ -48,7 +49,11 @@ Some things are stricter in Java:
 | Removing the last factor that is needed, in two windows | refused in the second | possible |
 | A user at their session limit, with `refuses` | may go on once another session has ended | starts anew |
 | Changing a password or factor after someone else has signed in | 403 | goes on for the first user |
+| The token of a form after a code or password was right | a new one; a copy of the old one is worth nothing | stays the same |
+| Adding the first second factor | needs the password | needs the session |
+| A second factor that is required, for who has just signed up | is set up first | is asked for the next time |
 | Inviting others | off until `mayInvite` | for every signed-in user, without roles |
+| Tries with a wrong password | counted for every name, so a lock tells nobody which exist | counted by name only for those that do not |
 | A link after the address of the user has changed | is good no more | is good until its time is over |
 | Checking a password in a transaction | refused | possible |
 

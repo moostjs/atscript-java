@@ -170,6 +170,10 @@ class SignInTest {
     RecoveryWay recovery = RecoveryWay.CODE;
     boolean inBackground;
     boolean invites;
+    boolean takesSignUps;
+    boolean signsInRecovered;
+    boolean again;
+    boolean chooses;
     RuntimeException sendsNothing;
     final BlockingQueue<Thread> senders = new LinkedBlockingQueue<>();
     final List<SignInMessage> sent = new ArrayList<>();
@@ -205,6 +209,26 @@ class SignInTest {
     @Override
     protected boolean mayInvite(SignInState state, Session by) {
       return invites;
+    }
+
+    @Override
+    protected boolean takesSignUps(SignInState state) {
+      return takesSignUps;
+    }
+
+    @Override
+    protected boolean signsInAfterRecovery(SignInState state) {
+      return signsInRecovered;
+    }
+
+    @Override
+    protected boolean invitesAgain(SignInState state, Session by, User<AppUser> invited, boolean same) {
+      return again;
+    }
+
+    @Override
+    protected boolean choosesUsername(SignInState state) {
+      return chooses;
     }
 
     @Override
@@ -281,7 +305,8 @@ class SignInTest {
     app.refuses = null;
     app.recovery = RecoveryWay.CODE;
     app.inBackground = false;
-    app.invites = false;
+    app.invites = app.takesSignUps = app.signsInRecovered = app.chooses = false;
+    app.again = true;
     app.sendsNothing = null;
     app.senders.clear();
     app.sent.clear();
@@ -634,6 +659,195 @@ class SignInTest {
         web.perform(uid == null ? request : request.param("uid", uid)).andReturn().getResponse();
     assertThat(response.getStatus()).isEqualTo(status);
     return map(AtJson.parse(response.getContentAsString(StandardCharsets.UTF_8)));
+  }
+
+  // ── What someone tries who should not get in ──────────────────────────────
+
+  private Map<String, Object> resend(Map<String, Object> asked, Map<String, Object> form, int status)
+      throws Exception {
+    return ask("trigger", Map.of("wfs", asked.get("wfs"), "input", form), status);
+  }
+
+  private Map<String, Object> recover() throws Exception {
+    return send("trigger", begin("trigger", "auth/recovery/flow"), Map.of("email", "ann@example.com"));
+  }
+
+  private static Map<String, Object> code(String code) {
+    return Map.of("code", code, "rememberDevice", false);
+  }
+
+  /** (someone sends the user their own link to the form for the code) */
+  @Test
+  void whoStartsAWorkflowDoesNotGoOnWithACodeOfTheUser() throws Exception {
+    Map<String, Object> started = recover();
+    Map<String, Object> next = send("trigger", started, code(app.sent.get(0).code()));
+    assertThat(form(next)).isEqualTo("SetPasswordForm");
+    assertThat(next.get("wfs")).isNotEqualTo(started.get("wfs"));
+    resend(started, Map.of("formData", PASSWORDS), 410);
+    assertThat(message(send("trigger", next, PASSWORDS))).startsWith("Password updated");
+    // The same with a password and a second factor
+    users.addFactor(ann, new SecondFactor("totp", true, SECRET));
+    app.factors = Factors.offered("totp");
+    app.welcomes = true;
+    started = send("trigger", begin("trigger", "auth/login/flow"), Map.of("username", "ann", "password", "longer99"));
+    next = appCode(started, "trigger", 0);
+    assertThat(form(next)).isEqualTo("OwnLoginForm");
+    resend(started, Map.of("formData", Map.of()), 410);
+    assertThat(send("trigger", next, Map.of())).containsKey("data");
+  }
+
+  @Test
+  void aLockHoldsForWhoHasANewPassword() throws Exception {
+    app.signsInRecovered = true;
+    users.recordLogin(ann, false);
+    users.lock(ann, "because", Duration.ofDays(30));
+    Map<String, Object> asked = send("trigger", recover(), code(app.sent.get(0).code()));
+    assertThat(send("trigger", asked, PASSWORDS)).doesNotContainKey("data");
+    assertThat(sessions.of(ann)).isEmpty();
+    users.unlock(ann);
+    Thread.sleep(5);
+    asked = send("trigger", recover(), code(app.sent.get(1).code()));
+    asked =
+        send(
+            "trigger", asked,
+            Map.of("newPassword", "longer 100", "confirmPassword", "longer 100", "consents", List.of()));
+    assertThat(asked).containsKey("data");
+  }
+
+  @Test
+  void theFirstFactorNeedsThePassword() throws Exception {
+    app.factors = Factors.offered("email");
+    jar.put("aooth_session", sessions.start(ann).access());
+    Map<String, Object> asked = begin("add-mfa", "auth/add-mfa/flow");
+    assertThat(form(asked)).isEqualTo("PasswordReauthForm");
+    asked = send("add-mfa", asked, Map.of("password", "wrong"));
+    assertThat(form(asked)).isEqualTo("PasswordReauthForm");
+    asked = send("add-mfa", asked, Map.of("password", "right"));
+    assertThat(form(asked)).isEqualTo("EnrollAddressForm");
+    asked = send("add-mfa", asked, Map.of("address", "ann@example.com"));
+    assertThat(send("add-mfa", asked, Map.of("code", app.sent.get(0).code())))
+        .containsEntry("data", Map.of("added", true, "method", "email"));
+  }
+
+  @Test
+  void aFactorThatIsNeededIsSetUpByNewUsersToo() throws Exception {
+    app.takesSignUps = true;
+    app.signsInRecovered = true;
+    app.factors = Factors.required("totp");
+    Map<String, Object> asked =
+        send("trigger", begin("trigger", "auth/signup/flow"), Map.of("email", "bea@example.com"));
+    asked = send("trigger", asked, code(app.sent.get(0).code()));
+    asked = send("trigger", asked, PASSWORDS);
+    assertThat(form(asked)).isEqualTo("EnrollTotpQrForm");
+    String bea = users.findByHandle("bea@example.com").orElseThrow().id();
+    assertThat(sessions.of(bea)).isEmpty();
+    String secret = (String) map(told(asked).get("mfaEnroll")).get("secret");
+    asked = send("trigger", asked, Map.of());
+    assertThat(send("trigger", asked, Map.of("code", Totp.code(secret, Clock.systemUTC())))).containsKey("data");
+    // (and who has a new password goes to the form that asks for one)
+    users.recordLogin(ann, false);
+    asked = send("trigger", recover(), code(app.sent.get(1).code()));
+    assertThat(send("trigger", asked, PASSWORDS)).doesNotContainKey("data");
+    assertThat(sessions.of(ann)).isEmpty();
+  }
+
+  @Test
+  void anAppKeepsInvitationsOfOthersApart() throws Exception {
+    app.invites = true;
+    jar.put("aooth_session", sessions.start(ann).access());
+    Map<String, Object> form = Map.of("email", "bea@example.com", "roles", List.of("editor"));
+    send("trigger", begin("trigger", "auth/invite/start"), form);
+    app.again = false;
+    Map<String, Object> asked = begin("trigger", "auth/invite/start");
+    asked = resend(asked, Map.of("action", "resend", "formData", form), 201);
+    assertThat(form(asked)).isEqualTo("InviteForm");
+    assertThat(form(send("trigger", asked, form))).isEqualTo("InviteForm");
+    assertThat(app.sent).hasSize(1);
+    assertThat(form(open(link()))).as("the first link").isEqualTo("SetPasswordForm");
+  }
+
+  @Test
+  void aLockTellsNobodyWhoHasAnAccount() throws Exception {
+    List<Object> answers = new ArrayList<>();
+    for (String name : List.of("ann", "nobody" + System.nanoTime())) {
+      Map<String, Object> asked = begin("trigger", "auth/login/flow");
+      for (int i = 0; i < 3; i++) {
+        asked = send("trigger", asked, Map.of("username", " " + name, "password", "wrong"));
+      }
+      asked = send("trigger", asked, Map.of("username", name, "password", "wrong"));
+      answers.add(map(map(asked.get("inputRequired")).get("context")).get("errors"));
+    }
+    assertThat(answers.get(0)).isEqualTo(answers.get(1));
+    assertThat(answers.get(0).toString()).contains("locked");
+    assertThat(login()).as("the right password").containsKey("data");
+    // (nor does the lock of an administrator)
+    users.lock(ann, "because", null);
+    Map<String, Object> asked = login();
+    assertThat(map(map(asked.get("inputRequired")).get("context")).get("errors").toString()).contains("Invalid");
+  }
+
+  @Test
+  void aCodeThatWasNotSentIsNotAsked() throws Exception {
+    recover();
+    app.sent.clear();
+    AuthProperties set = context.getBean(AuthProperties.class);
+    SignInCodes codes =
+        new SignInCodes(set.codes(), new MemoryCounters(Clock.systemUTC(), 100), Clock.systemUTC(), "x");
+    SignInState state = new SignInState();
+    String code = codes.make(state, "ann", false);
+    assertThat(codes.check(state, code, "ann", "t", "")).isEqualTo(SignInCodes.Wrong.INVALID);
+    assertThat(codes.check(state, SignInCodes.NONE, "ann", "t", "")).isEqualTo(SignInCodes.Wrong.INVALID);
+    code = codes.make(state, "ann", true);
+    assertThat(codes.check(state, code, "ann", "t", "")).isNull();
+  }
+
+  @Test
+  void aUserTriesAgainWhenAMessageWasNotSent() throws Exception {
+    users.addFactor(ann, new SecondFactor("email", true, "ann@example.com"));
+    app.factors = Factors.offered("email");
+    app.sendsNothing = new IllegalStateException("no server for mail");
+    Map<String, Object> asked = begin("trigger", "auth/login/flow");
+    Map<String, Object> form = Map.of("username", "ann", "password", "right");
+    Map<String, Object> waits = send("trigger", asked, form);
+    assertThat(form(waits)).isEqualTo("PincodeForm");
+    assertThat(map(told(waits).get("pincode"))).containsEntry("notSent", true);
+    app.sendsNothing = null;
+    Thread.sleep(5);
+    waits = resend(waits, Map.of("action", "resend"), 201);
+    assertThat(map(told(waits).get("pincode"))).doesNotContainKey("notSent");
+    assertThat(send("trigger", waits, code(app.sent.get(0).code()))).containsKey("data");
+    // (what else fails leaves the form as it was)
+    app.refuses = new IllegalStateException("not now");
+    Map<String, Object> again = login();
+    Thread.sleep(5);
+    assertThatThrownBy(() -> send("trigger", again, code(app.sent.get(1).code()))).hasRootCauseMessage("not now");
+    app.refuses = null;
+    assertThat(form(resend(again, Map.of("formData", code("000000")), 201))).isEqualTo("PincodeForm");
+  }
+
+  @Test
+  void theFactorToAskForFirstIsChangedOnceItIsShown() throws Exception {
+    users.addFactor(ann, new SecondFactor("totp", true, SECRET));
+    users.addFactor(ann, new SecondFactor("email", true, "ann@example.com"));
+    app.factors = Factors.offered("email", "totp");
+    Map<String, Object> asked = login();
+    assertThat(form(asked)).isEqualTo("Select2faForm");
+    asked = send("trigger", asked, Map.of("methodName", "totp", "saveAsDefault", true));
+    assertThat(users.get(ann).defaultFactor()).isNotEqualTo("totp");
+    appCode(asked, "trigger", 0);
+    assertThat(users.get(ann).defaultFactor()).isEqualTo("totp");
+  }
+
+  @Test
+  void whoChoosesANameKeepsTheAddress() throws Exception {
+    app.invites = app.chooses = true;
+    jar.put("aooth_session", sessions.start(ann).access());
+    Map<String, Object> form = Map.of("email", "bea@example.com", "roles", List.of());
+    send("trigger", begin("trigger", "auth/invite/start"), form);
+    Map<String, Object> asked = send("trigger", open(link()), Map.of("username", "bea"));
+    send("trigger", asked, PASSWORDS);
+    assertThat(users.login("bea", "longer99").user().id())
+        .isEqualTo(users.findByHandle("bea@example.com").orElseThrow().id());
   }
 
   /** (when the app does not say otherwise) */

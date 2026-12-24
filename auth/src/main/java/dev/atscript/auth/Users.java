@@ -691,7 +691,17 @@ public final class Users<T extends AtModel> {
    * @throws UserException as {@link #reauthenticate} and {@link #setPassword}
    */
   public void changePassword(String id, String current, String next) {
-    set(reauthenticate(id, current), next);
+    User<T> user = reauthenticate(id, current);
+    Map<String, Object> password = checked(user, next);
+    // (another new one in the meantime stays: whoever set it did not know this one)
+    if (!change(
+        id,
+        now ->
+            now.hash().equals(user.hash())
+                ? untrusted(now, Values.of("password", password))
+                : null)) {
+      throw new UserException(Type.INVALID_CREDENTIALS);
+    }
   }
 
   /**
@@ -702,6 +712,23 @@ public final class Users<T extends AtModel> {
    */
   public void setPassword(String id, String next) {
     set(get(id), next);
+  }
+
+  /**
+   * Gives a user a new password in place of one that was changed at this time: for a form that waited.
+   *
+   * @param changed the {@link User#passwordChanged} of when the user was allowed to
+   * @return false when there is another new password meanwhile: that one stays
+   * @throws UserException as {@link #setPassword(String, String)}
+   */
+  public boolean setPassword(String id, String next, long changed) {
+    Map<String, Object> password = checked(get(id), next);
+    return change(
+        id,
+        user ->
+            user.passwordChanged() == changed
+                ? untrusted(user, Values.of("password", password))
+                : null);
   }
 
   private void set(User<T> user, String next) {
@@ -822,6 +849,40 @@ public final class Users<T extends AtModel> {
    */
   public boolean updateInvited(String id, String nonce, Function<User<T>, Map<String, Object>> change) {
     return change(id, user -> invited(user, nonce) ? change.apply(user) : null);
+  }
+
+  /**
+   * Gives someone invited the name they have chosen to sign in with. The address they were invited by stays
+   * in the field with {@code @aooth.user.email}, if there is one and the app has not filled it.
+   *
+   * @return false when the link is no longer good: then nothing is changed
+   * @throws UserException {@code ALREADY_EXISTS}
+   */
+  public boolean chooseUsername(String id, String nonce, String username) {
+    try {
+      return chooseUsername(id, nonce, username, emailField);
+    } catch (UserException e) {
+      if (e.type() != Type.ALREADY_EXISTS || emailField == null) {
+        throw e;
+      }
+      // (it may be the address that someone else has by now)
+      return chooseUsername(id, nonce, username, null);
+    }
+  }
+
+  private boolean chooseUsername(String id, String nonce, String username, String emailField) {
+    return updateInvited(
+        id,
+        nonce,
+        user -> {
+          Map<String, Object> out = Values.of("username", username);
+          if (emailField != null
+              && user.values().get(emailField) == null
+              && user.username().contains("@")) {
+            out.put(emailField, user.username());
+          }
+          return out;
+        });
   }
 
   /**

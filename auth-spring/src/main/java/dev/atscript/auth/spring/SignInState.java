@@ -90,6 +90,9 @@ public final class SignInState {
   boolean ignoreDefault;
   List<Choice> choices;
 
+  /** The one the user wants to be asked for first, when they have shown it. */
+  String wantsFirst;
+
   /** The user has factors, and none is one the app offers: they show one of these, and set up another. */
   boolean onlyDropped;
 

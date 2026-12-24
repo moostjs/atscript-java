@@ -121,7 +121,10 @@ public abstract class AtSignIn<T extends AtModel> implements WorkflowSource {
 
   // ── What the app does ─────────────────────────────────────────────────────
 
-  /** Sends an email or a text message. What it throws ends the request, and the user can try again. */
+  /**
+   * Sends an email or a text message. What it throws goes to the log, and the user reads that the code was
+   * not sent, and can ask for another one. For an invitation it goes to whoever invites.
+   */
   protected abstract void deliver(SignInMessage message);
 
   /**
@@ -361,10 +364,13 @@ public abstract class AtSignIn<T extends AtModel> implements WorkflowSource {
   }
 
   /**
-   * Whether someone who is invited already is invited anew: with the fields and roles of now, and the link
-   * they have is good no more. A user can always have the same invitation sent again.
+   * Whether someone who is invited already gets another link; the one they have is good no more. An app
+   * whose users are apart from each other says no for those invited elsewhere: see {@link User#invitedBy}.
+   *
+   * @param by the session of the user who invites them now
+   * @param same whether the invitation is sent as it was; else it has the fields and roles of now
    */
-  protected boolean invitesAgain(SignInState state, User<T> invited) {
+  protected boolean invitesAgain(SignInState state, Session by, User<T> invited, boolean same) {
     return true;
   }
 

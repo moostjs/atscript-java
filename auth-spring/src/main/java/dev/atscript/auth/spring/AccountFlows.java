@@ -35,9 +35,6 @@ final class AccountFlows<T extends AtModel> {
   private static final String LINKS = "atscript-auth-link";
   private static final String BROWSER = "aooth_magic_link";
 
-  /** The code of someone who is not there: it is never right. */
-  private static final String NO_CODE = "\0";
-
   private static final SecureRandom RANDOM = new SecureRandom();
 
   /**
@@ -103,6 +100,7 @@ final class AccountFlows<T extends AtModel> {
     flows.step(out, "username", this::username);
     flows.step(out, "accept", this::accept);
     flows.step(out, "accepted", this::accepted);
+    flows.step(out, "addresses", this::addressesDue);
   }
 
   // ── The workflows ─────────────────────────────────────────────────────────
@@ -111,6 +109,14 @@ final class AccountFlows<T extends AtModel> {
     steps.loop(
         state -> !state.verified && !state.aborted,
         round -> round.step("prove", state -> !state.codeSent()).step("proved"));
+  }
+
+  private static void addresses(SignInFlows.Steps steps) {
+    steps
+        .step("ask-email", state -> state.emailDue() && state.email == null)
+        .step("check-email", SignInState::emailDue)
+        .step("ask-phone", state -> state.phoneDue() && state.phone == null)
+        .step("check-phone", SignInState::phoneDue);
   }
 
   private static Flow<SignInState> recovery() {
@@ -145,6 +151,10 @@ final class AccountFlows<T extends AtModel> {
         .step("new-password")
         .step("accept")
         .step("save-consents", state -> state.decidedAt != 0)
+        .step("addresses")
+        .when(state -> true, AccountFlows::addresses)
+        .step("only-factor")
+        .when(state -> true, SignInFlows::secondFactor)
         .step("first-login")
         .step("signed-up");
     return out;
@@ -163,9 +173,11 @@ final class AccountFlows<T extends AtModel> {
         .step("only-factor")
         .when(state -> true, SignInFlows::secondFactor)
         .step("first-login")
-        .step("save-consents", state -> state.decidedAt != 0)
         .step("accept")
+        .step("save-consents", state -> state.decidedAt != 0)
         .step("handle", state -> state.enrolled && !state.handleDone)
+        .step("addresses")
+        .when(state -> true, AccountFlows::addresses)
         .step("accepted");
     return out;
   }
@@ -248,12 +260,15 @@ final class AccountFlows<T extends AtModel> {
     state.linkUntil = users.clock().millis() + time.toMillis();
     state.linkAddress = login ? loginAddress(state) : recoveryAddress(state);
     String who = state.linkUser.isEmpty() ? state.typed.toLowerCase(Locale.ROOT) : state.linkUser;
+    boolean bound = login && set.links().sameBrowser();
+    String key = SignInCodes.sha256((login ? "login|" : "recovery|") + who);
+    // (a link for one browser only: who asks elsewhere does not take it from the user)
+    String here = bound ? key + ":" + SignInCodes.sha256(SignInFlows.ip()) : key;
     boolean first =
-        counters.hit(
-                "link:" + SignInCodes.sha256((login ? "login|" : "recovery|") + who),
-                set.codes().resendAfter())
-            == 1;
-    if (login && set.links().sameBrowser()) {
+        counters.hit("link:" + here, set.codes().resendAfter()) == 1
+            && state.linkAddress != null
+            && codes.within("links:" + key, SignInFlows.ip(), set.links().sent());
+    if (bound) {
       String nonce = random(24);
       flows.give(BROWSER, nonce, time);
       state.linkBrowser = SignInCodes.sha256(nonce);
@@ -303,6 +318,7 @@ final class AccountFlows<T extends AtModel> {
     Optional<User<T>> found = state.linkUser.isEmpty() ? Optional.empty() : users.find(state.linkUser);
     return found
         .filter(User::active)
+        .filter(user -> users.storedHandle(user, state.typed) != null)
         .map(user -> app.recoversByFactor(state) ? inbox(user) : users.storedHandle(user, state.typed))
         .orElse(null);
   }
@@ -420,13 +436,13 @@ final class AccountFlows<T extends AtModel> {
   /** Whose password is to be reset, and where the code goes; null when there is nobody. */
   private Account<T> account(SignInState state) {
     User<T> user = users.findByHandle(state.typed).filter(User::active).orElse(null);
-    if (user == null) {
+    // (the database may take one address for another, and codes are counted for the one that was typed)
+    String address = user == null ? null : users.storedHandle(user, state.typed);
+    if (address == null) {
       return null;
     }
     if (!app.recoversByFactor(state)) {
-      // (as it is stored: the database may take one address for another)
-      String address = users.storedHandle(user, state.typed);
-      return address == null ? null : new Account<>(user, EMAIL, address);
+      return new Account<>(user, EMAIL, address);
     }
     for (String method : List.of(SMS, EMAIL)) {
       for (SecondFactor one : user.factors()) {
@@ -444,11 +460,9 @@ final class AccountFlows<T extends AtModel> {
     boolean recovers = state.recovery != null;
     Account<T> account = recovers ? account(state) : null;
     boolean may = codes.maySend(target(state), null, SignInFlows.ip());
-    String code = codes.make(state, binding(state, account));
+    String code = codes.make(state, binding(state, account), may);
     if (!recovers) {
-      if (may) {
-        flows.send(SignInMessage.Kind.SIGN_UP_CODE, EMAIL, state.typed, code);
-      }
+      may = may && flows.send(SignInMessage.Kind.SIGN_UP_CODE, EMAIL, state.typed, code);
       codes.sent(state, may, SignInFlows.masked(EMAIL, state.typed));
       return null;
     }
@@ -499,13 +513,15 @@ final class AccountFlows<T extends AtModel> {
     SignInCodes.Wrong wrong =
         codes.check(
             state,
-            state.recovery != null && account == null ? NO_CODE : in.value().text("code"),
+            state.recovery != null && account == null ? SignInCodes.NONE : in.value().text("code"),
             binding(state, account),
             target(state),
             SignInFlows.ip());
     if (wrong != null) {
       return flows.wrong(step, SignInForm.CODE, "code", flows.text(wrong.message));
     }
+    // (whoever started this and has the token does not have the code)
+    step.renewToken();
     state.verified = true;
     state.notSent = false;
     if (account != null) {
@@ -541,7 +557,10 @@ final class AccountFlows<T extends AtModel> {
       return null;
     }
     // (a new password is no second factor)
-    if (app.signsInAfterRecovery(state) && user.active() && !owesFactor(state, user)) {
+    if (app.signsInAfterRecovery(state)
+        && user.active()
+        && !users.isLocked(user)
+        && !owesMore(state, user)) {
       signIn(step, user, null);
       return null;
     }
@@ -555,13 +574,28 @@ final class AccountFlows<T extends AtModel> {
     return null;
   }
 
-  private boolean owesFactor(SignInState state, User<T> user) {
-    return SignInFlows.hasFactor(user) && app.factors(state).need() != Factors.Need.NONE;
+  /** Whether there is more to a sign-in than the password: then it is done with the form for that. */
+  private boolean owesMore(SignInState state, User<T> user) {
+    Factors.Need need = app.factors(state).need();
+    return need == Factors.Need.REQUIRED
+        || need != Factors.Need.NONE && SignInFlows.hasFactor(user)
+        || user.lastLogin() == 0
+        || app.needsEmail(state) && !has(user, EMAIL)
+        || app.needsPhone(state) && !has(user, SMS);
+  }
+
+  private static boolean has(User<?> user, String method) {
+    return user.factors().stream().anyMatch(one -> one.confirmed() && one.name().equals(method));
   }
 
   /** @param message what the user is told, or null */
   private void signIn(StepRun<SignInState> step, User<T> user, String message) {
     SignInState state = step.context();
+    if (users.isLocked(user)) {
+      step.finish(Finish.done().message(Finish.Level.ERROR, flows.text("AOOTH_ACCOUNT_LOCKED")));
+      return;
+    }
+    flows.forgetTries(user.username());
     state.firstLogin = user.lastLogin() == 0;
     users.recordLogin(user.id(), false);
     app.afterLogin(state);
@@ -614,6 +648,11 @@ final class AccountFlows<T extends AtModel> {
     }
     state.newPassword = true;
     state.passwordReason = "INITIAL";
+    state.factors = Factors.none();
+    if (app.factors(state).need() == Factors.Need.REQUIRED) {
+      state.factors = app.factors(state);
+      state.verified = false;
+    }
     return null;
   }
 
@@ -659,7 +698,7 @@ final class AccountFlows<T extends AtModel> {
     }
     state.typed = email;
     if (there != null && there.invited()) {
-      if (!resend && !app.invitesAgain(state, there)) {
+      if (!app.invitesAgain(state, session, there, resend)) {
         return flows.wrong(step, form, "email", flows.text("INVITE_ALREADY_PENDING"));
       }
       if (resend || chosen.isEmpty()) {
@@ -825,7 +864,7 @@ final class AccountFlows<T extends AtModel> {
       return flows.wrong(step, form, "username", flows.text("CHOOSE_USERNAME_TAKEN"));
     }
     try {
-      if (!users.updateInvited(state.userId, state.inviteNonce, user -> Map.of("username", name))) {
+      if (!users.chooseUsername(state.userId, state.inviteNonce, name)) {
         throw replaced(state);
       }
     } catch (UserException e) {
@@ -893,6 +932,18 @@ final class AccountFlows<T extends AtModel> {
     } else {
       users.activate(state.userId, state.typed);
     }
+    return null;
+  }
+
+  /** The addresses the app needs, of a user who has just become one. */
+  private Pause addressesDue(StepRun<SignInState> step) {
+    SignInState state = step.context();
+    User<T> user = users.get(state.userId);
+    // (from here on it is a user as any other)
+    state.proven = false;
+    // (the one a code or a link went to is known)
+    state.needsEmail = user.verifiedEmail() == null && app.needsEmail(state);
+    state.needsPhone = !has(user, SMS) && app.needsPhone(state);
     return null;
   }
 

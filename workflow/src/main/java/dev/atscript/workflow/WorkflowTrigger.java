@@ -41,6 +41,11 @@ public final class WorkflowTrigger {
 
   private static final String KEPT_IN = "__wfKeptIn";
 
+  /** What the client asked for at the start, for a token that comes from a cookie. */
+  private static final String REQUESTED = "__wfRequestedId";
+
+  private static final int LONGEST_ID = 256;
+
   private static final String RESTORES = "restores";
   private static final String OUTLET = "outlet";
   private static final List<String> MARKERS =
@@ -291,17 +296,18 @@ public final class WorkflowTrigger {
         throw refusal;
       }
       try {
-        return begin(flow);
+        return begin(flow, name);
       } catch (Throwable e) {
         discard();
         throw e;
       }
     }
 
-    private <C> Object begin(Workflows.Definition<C> flow) {
+    private <C> Object begin(Workflows.Definition<C> flow, String name) {
       C context = first(flow, contexts.apply(flow.id(), body));
       StepRun<C> run = new StepRun<>(workflows, flow, context, body.get("input"));
       run.strategy = strategyOf.apply(flow.id());
+      usedMeta = name.length() > LONGEST_ID ? Map.of() : Map.of(REQUESTED, name);
       return settle(run, go(run, List.of()));
     }
 
@@ -314,7 +320,7 @@ public final class WorkflowTrigger {
       }
       String raw = text.substring(dot + 1);
       String name = text.substring(0, dot);
-      if (listed || beforeResume != null) {
+      if (listed || maybeStart || beforeResume != null) {
         // (before it is used up: one that is refused here is still good where it belongs)
         StateStrategy.Kept seen = strategy.look(raw);
         flow(seen, name);
@@ -359,11 +365,26 @@ public final class WorkflowTrigger {
         }
         throw refusal;
       }
-      if (maybeStart && id instanceof String name && workflows.flow(name) != flow) {
+      if (maybeStart && !isOf(noted.get(REQUESTED), flow)) {
         // (a cookie of another workflow does not keep this one from being started)
         throw new Dead(expired());
       }
       return flow;
+    }
+
+    /** Whether what is asked for now is what the state was started with. */
+    private boolean isOf(Object requested, Workflows.Definition<?> flow) {
+      if (!(id instanceof String now)) {
+        return false;
+      }
+      // (a state of an older server, or a very long id: by the workflow it is)
+      return requested instanceof String before
+          ? plain(now).equals(plain(before))
+          : workflows.flow(now) == flow;
+    }
+
+    private static String plain(String id) {
+      return id.replaceFirst("^/+", "");
     }
 
     private <C> Object goOn(Workflows.Definition<C> flow, StoredState state, String strategy) {
@@ -514,7 +535,8 @@ public final class WorkflowTrigger {
   private static Map<String, Object> meta(
       Map<String, Object> noted, String outlet, StepRun<?> run) {
     Map<String, Object> out = new LinkedHashMap<>(noted);
-    out.keySet().removeIf(key -> key.equals(RESTORES) || key.startsWith("__wf"));
+    out.keySet()
+        .removeIf(key -> key.equals(RESTORES) || key.startsWith("__wf") && !key.equals(REQUESTED));
     out.put(OUTLET, outlet);
     out.put(STEP, run.step);
     out.put(KEPT_IN, run.strategy);

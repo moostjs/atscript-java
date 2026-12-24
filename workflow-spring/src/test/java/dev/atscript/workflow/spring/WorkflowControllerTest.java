@@ -226,7 +226,7 @@ class WorkflowControllerTest {
   @RequestMapping("/api/cookies")
   static class Cookies extends AtWorkflowController {
     Cookies() {
-      super("drafts/edit");
+      super("drafts/edit", "users/invite");
     }
 
     @Override
@@ -443,6 +443,21 @@ class WorkflowControllerTest {
         send(
             MockMvcRequestBuilders.post("/api/cookies").cookie(token),
             Map.of("input", Map.of("action", "cancel")));
+    assertThat(done.getCookie("wfs").getMaxAge()).isZero();
+  }
+
+  /** (a page that is opened again goes on; the page of another workflow starts its own) */
+  @Test
+  void aCookieIsForTheWorkflowThatWasAskedFor() throws Exception {
+    Cookie edit =
+        send(MockMvcRequestBuilders.post("/api/cookies"), Map.of("wfid", "drafts/edit")).getCookie("wfs");
+    MockHttpServletResponse other =
+        send(MockMvcRequestBuilders.post("/api/cookies").cookie(edit), Map.of("wfid", "users/invite"));
+    assertThat(other.getCookie("wfs").getValue()).isNotEqualTo(edit.getValue());
+    MockHttpServletResponse done =
+        send(
+            MockMvcRequestBuilders.post("/api/cookies").cookie(edit),
+            Map.of("wfid", "/drafts/edit", "input", Map.of("action", "cancel")));
     assertThat(done.getCookie("wfs").getMaxAge()).isZero();
   }
 

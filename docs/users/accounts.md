@@ -20,6 +20,7 @@ atscript.auth.links:
 ```
 
 - Only the pages in use are needed. Without one, asking for such a link fails with an exception that names the property.
+- A user gets at most 10 links to sign in with an hour, and as many for a forgotten password (`atscript.auth.links.sent`).
 - Opening a link does not use it up, as mail programs open links to check them. The button on the page does, or for an invitation the new password.
 
 ## A forgotten password
@@ -43,7 +44,7 @@ A new password ends all sessions of the user. Then:
 | --- | --- | --- |
 | `recoversByFactor` | no | the code goes to the confirmed second factor and not to the address that was typed: for users who sign in with a name |
 | `recoveryUnlocks` | no | a new password also ends a lock |
-| `signsInAfterRecovery` | no | the user is signed in at once. Those with a second factor still go to the sign-in form |
+| `signsInAfterRecovery` | no | the user is signed in at once. Those who owe more than a password, as a second factor, still go to the sign-in form |
 | `afterRecovery` | | called when it is done |
 
 Whoever asks is told the same whether the account exists or not. For that reason these messages are sent in the background: `deliver` runs in another thread, without the request, and its errors go to the log. An app with a queue for messages overrides `later`.
@@ -73,7 +74,7 @@ protected Map<String, Object> newUser(SignInState state) {
 }
 ```
 
-Someone types an address, gets a code there, and chooses a password. Their name for signing in is the address. `newUser` has the other fields of the new row. Who has an account already learns that only with the code, when the address is theirs.
+Someone types an address, gets a code there, and chooses a password. Their name for signing in is the address. `newUser` has the other fields of the new row. A second factor that is required is set up before the first session. Who has an account already learns that only with the code, when the address is theirs.
 
 `firstLogin` can ask for more, and `afterSignUp` is called at the end.
 
@@ -101,10 +102,19 @@ Return only roles this user may give. Otherwise an editor could invite an admin.
 | --- | --- | --- |
 | `newUser` | nothing | more fields of the new user. `state.email()` and `state.roles()` are what was filled in; the chosen roles go to the field `roles` |
 | `returnsInvitations` | no | the link is shown to who invites, to hand it over, and no message is sent |
-| `invitesAgain` | yes | someone invited can be invited anew, with other roles; the older link is good no more |
-| `choosesUsername` | no | the new user chooses a name to sign in with; otherwise it is their address |
+| `invitesAgain` | yes | someone invited already gets another link, and the older one is good no more |
+| `choosesUsername` | no | the new user chooses a name to sign in with; otherwise it is their address. The address goes to the field with `@aooth.user.email` |
 | `signsInAfterInvitation` | yes | the new user is signed in at once |
 | `afterInvitation` | | called when an invitation was accepted |
+
+An app with tenants lets nobody take over the invitation of another one:
+
+```java
+@Override
+protected boolean invitesAgain(SignInState state, Session by, User<AppUser> invited, boolean same) {
+  return tenantOf(invited.invitedBy()).equals(tenantOf(by.userId()));
+}
+```
 
 `users.revokeInvitation(id)` takes an invitation back and removes the user.
 

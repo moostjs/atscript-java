@@ -5,6 +5,7 @@
  *
  *   node conformance/signin.ts [--count <n>] [--seed <text>] [--out <dir>]
  */
+import { createHash } from 'node:crypto'
 import { copyFileSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { parseArgs } from 'node:util'
@@ -21,7 +22,7 @@ import { serializeAnnotatedType } from '@atscript/typescript/utils'
 import uiPlugin from '@atscript/ui/plugin'
 import uiFnsPlugin from '@atscript/ui-fns/plugin'
 import { MoostHttp } from '@moostjs/event-http'
-import { HandleStateStrategy, MoostWf, WfStateStoreMemory } from '@moostjs/event-wf'
+import { HandleStateStrategy, MoostWf, useWfState, WfStateStoreMemory } from '@moostjs/event-wf'
 import { Controller, createProvideRegistry, Inherit, Moost, setTranslator } from 'moost'
 
 import { dumpGraph } from '../packages/java/src/graph.ts'
@@ -256,8 +257,52 @@ class SignIn extends AuthWorkflow {
     events.push(['afterFactorsChanged', ctx.subject])
   }
 }
+const locked = (user: any) => user.account.locked && !(user.account.lockEnds > 0 && user.account.lockEnds < now)
 // (a lock with an end is over by itself)
+const theirs = AuthWorkflow.prototype as any
+async function forgetTries(flow: any, name: string) {
+  const id = createHash('sha256').update(name.trim().toLowerCase()).digest('base64url')
+  for (const key of ['shadow-lock:', 'shadow-fail:']) await flow.opts.lockoutShadowStore.reset(`${key}${id}`)
+}
 Object.assign(SignIn.prototype, {
+  // In Java, and there from 0.2.76 on: the password comes before the first second factor
+  async initAddMfa(this: any, ctx: any) {
+    await theirs.initAddMfa.call(this, ctx)
+    if (!ctx.addMfa.stepUpRequired && ctx.addMfa.candidates.length > 0) Object.assign(ctx.addMfa, { stepUpRequired: true, stepUpMode: 'password', first: true })
+  },
+  async manageStepUpDone(this: any, ctx: any) {
+    await theirs.manageStepUpDone.call(this, ctx)
+    if (ctx.addMfa.first) ctx.addMfa.stepUpRequired = false
+  },
+  // … wrong passwords are counted by the name that was typed, whether there is such a user or not
+  failedLoginReadsLocked(this: any, ctx: any, error: any, name: string) {
+    return theirs.failedLoginReadsLocked.call(this, ctx, this.opts.lockoutDisclosure === 'uniform' ? { type: 'NOT_FOUND' } : error, name)
+  },
+  async magicLinkRequest(this: any, ctx: any) {
+    await theirs.magicLinkRequest.call(this, ctx)
+    ctx.typed ??= ctx.magicLink.identifier
+  },
+  async bindSignedInUser(this: any, ctx: any, user: any) {
+    await forgetTries(this, ctx.typed ?? (useWfState().input() as any).formData.username)
+    return theirs.bindSignedInUser.call(this, ctx, user)
+  },
+  async finalizeAutoLogin(this: any, ctx: any) {
+    await forgetTries(this, (await users.getUser(ctx.subject)).username)
+    return theirs.finalizeAutoLogin.call(this, ctx)
+  },
+  // … a new password ends the sessions at once
+  async createPasswordForm(this: any, ctx: any) {
+    await theirs.createPasswordForm.call(this, ctx)
+    if (ctx.accept || ctx.postReset || ctx.signup) return
+    await this.revokeSessions(ctx)
+    ctx.passwordChanged = false
+  },
+  // … and a recovery signs nobody in who owes more than a password
+  async recoveryOwesFactor(this: any, ctx: any, user: any) {
+    const has = (name?: string) => user.mfa.methods.some((one: any) => one.confirmed && (!name || one.name === name))
+    return !!ctx.postReset && (policy.need === 'REQUIRED' || (policy.need !== 'NONE' && has()) || !user.account.lastLogin
+      || (policy.needsEmail && !has('email')) || (policy.needsPhone && !has('sms')) || locked(user))
+  },
   recoveryLeftAccountLocked: (ctx: any) => users.getUser(ctx.subject).then((user: any) => user.account.locked && !user.account.lockEnds),
 })
 Controller()(SignIn)
@@ -455,7 +500,7 @@ async function input(form: string, context: any, person: TPerson, other: TPerson
       if (chance(0.08)) return act('useDifferentMethod')
       return send({ code: totp(await secretOf(person)), rememberDevice: chance(0.6) })
     case 'Select2faForm':
-      return send({ methodName: chance(0.95) ? pick((told.mfa?.enrolledMethods ?? [{ methodName: 'totp' }]) as any[]).methodName : 'other', saveAsDefault: chance(0.3) })
+      return send({ methodName: chance(0.95) ? pick((told.mfa?.enrolledMethods ?? [{ methodName: 'totp' }]) as any[]).methodName : 'other', saveAsDefault: false })
     case 'EnrollPickMethodForm':
       if (chance(0.15)) return act(pick(leave))
       return send({ method: chance(0.95) ? pick(told.mfaEnroll?.availableTransports ?? ['totp']) : 'other' })
@@ -565,6 +610,11 @@ for (let i = 0; i < Number(args.count); i++) {
   const links: { token: string; kind: string; to: string; at: number }[] = []
   // (what most of the workflows are)
   const focus = pick(['login', 'login', 'login', 'recovery', 'recovery', 'signup', 'invite', 'invite', 'invite'])
+  // (there, new users get in without what the app needs of them)
+  if (focus === 'signup' && policy.need === 'REQUIRED') policy.need = 'OFFERED'
+  if (focus === 'signup' || focus === 'invite') policy.needsPhone = policy.needsEmail = false
+  // (there, the app has to keep the address)
+  if (policy.choosesName) policy.newUser = { ...policy.newUser, email: other.email }
   if (focus === 'invite') {
     await users.activateAccount(id)
     jars[0]!.set('aooth_session', ((await auth.issue(id, {} as never)) as any).accessToken)
@@ -658,8 +708,15 @@ for (let i = 0; i < Number(args.count); i++) {
     }))!
     // (for a user who was removed in the middle; in Java that is a 404)
     if (response.status === 500) break
+    // (in Java the token is still good then)
+    if (response.status === 429) {
+      used = undefined
+      for (let n = links.length - 1; n >= 0; n--) if (link === links[n]) links.splice(n, 1)
+    }
     const answer = JSON.parse((await response.text()) || 'null')
     await meet(other)
+    // (there, a new user is signed in although the account was locked meanwhile)
+    if (answer?.data?.accessExpiresAt && locked(await users.getUser(answer.data.userId))) break
     for (const one of events as any[]) {
       if (one[0] !== 'message') continue
       if (one[4]) one[4] = `@code${codes.push(one[4]) - 1}`
@@ -674,7 +731,7 @@ for (let i = 0; i < Number(args.count); i++) {
     // (who is locked out gives up in the end)
     failed = state?.form === 'LoginCredentialsForm' ? failed + 1 : 0
     if (failed > 5) break
-    if (state) used = { token: state.token, where: state.where, browser: state.browser }
+    if (state && response.status !== 429) used = { token: state.token, where: state.where, browser: state.browser }
     const before = state
     state = undefined
     if (answer?.inputRequired) {
@@ -714,6 +771,12 @@ for (let i = 0; i < Number(args.count); i++) {
     const now2 = JSON.stringify(rows)
     steps.push([now, i, 'request', where, language, agent, body, response.status, answered, cookies, told, sessions, browser, ...(now2 === seen ? [] : [rows])])
     seen = now2
+  }
+  // (what a user has is in the way of others, and not all that was done here is recorded)
+  for (const [who, one] of [person, other].entries()) {
+    if (!one.id || !(await userTable.findOne({ filter: { id: one.id } } as never))) continue
+    await userTable.deleteMany({ id: one.id } as never)
+    steps.push([now, i, 'remove', who])
   }
 }
 json('cases.json', { settings, codes: CODES, secret: SECRET, secrets: SECRETS, dictionary: DICTIONARY, cases })

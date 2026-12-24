@@ -245,8 +245,8 @@ class RecordedSignInTest {
     }
 
     @Override
-    protected boolean invitesAgain(SignInState state, User<Row> invited) {
-      return is("again");
+    protected boolean invitesAgain(SignInState state, Session by, User<Row> invited, boolean same) {
+      return same || is("again");
     }
 
     @Override
@@ -475,6 +475,26 @@ class RecordedSignInTest {
     return value;
   }
 
+  private static final Pattern STATE = Pattern.compile("(.*)(@state[0-9]+)");
+
+  /** Tokens go by the names they have there: here the client gets a new one more often. */
+  private void align(Object expected, Object got) {
+    if (expected instanceof List<?> one && got instanceof List<?> two) {
+      for (int i = 0; i < Math.min(one.size(), two.size()); i++) {
+        align(one.get(i), two.get(i));
+      }
+    } else if (expected instanceof Map<?, ?> one && got instanceof Map<?, ?> two) {
+      one.forEach((name, value) -> align(value, two.get(name)));
+    } else if (expected instanceof String one && got instanceof String two) {
+      Matcher name = STATE.matcher(one);
+      if (name.matches() && two.startsWith(name.group(1))) {
+        String token = two.substring(name.group(1).length());
+        names.put(token, name.group(2));
+        values.put(name.group(2), token);
+      }
+    }
+  }
+
   private Object real(Object value) {
     if (value instanceof String text) {
       Matcher made = MADE_UP.matcher(text);
@@ -559,6 +579,7 @@ class RecordedSignInTest {
                 "atscript.auth.links.login=https://app.example/LOGIN_LINK",
                 "atscript.auth.links.recovery=https://app.example/RECOVERY_LINK",
                 "atscript.auth.links.invitation=https://app.example/INVITATION",
+                "atscript.auth.links.sent=1000",
                 "atscript.auth.links.same-browser=" + settings.get("sameBrowser"),
                 "atscript.auth.lockouts=" + settings.get("lockouts"),
                 "atscript.auth.codes.attempts=" + codes.get("attempts"),
@@ -623,7 +644,7 @@ class RecordedSignInTest {
           ((List<?>) CASES.get("secrets")).forEach(secret -> met((String) secret, "secret"));
           row = null;
         }
-        if (differences.size() > before) {
+        if (differences.size() > before && !step.get(2).equals("remove")) {
           // (what follows a difference in a sign-in is of no interest)
           continue;
         }
@@ -639,6 +660,13 @@ class RecordedSignInTest {
           jars.get(which).put("aooth_session", tokens.access());
           continue;
         }
+        if (op.equals("remove")) {
+          // (it may have come to nothing after a difference)
+          if (which == 0 || other != null) {
+            app.rows.removeMany(Map.of("id", which == 0 ? id : other));
+          }
+          continue;
+        }
         String invited = "new" + at + "@example.com";
         if (!op.equals("request")) {
           change(app, op, which == 0 ? id : other, step);
@@ -652,6 +680,7 @@ class RecordedSignInTest {
         compare(i, "status of " + what, step.get(7), (long) response.getStatus());
         other = met(app, other, invited);
         List<Object> cookies = new ArrayList<>();
+        align(step.get(10), EVENTS);
         List<Object> events = named();
         for (String line : response.getHeaders("Set-Cookie")) {
           cookies.add(cookie(line, jar));
@@ -671,6 +700,7 @@ class RecordedSignInTest {
           asked.put(
               "payload", (long) payloads.indexOf(payloads.get(number(asked.get("payload")))));
         }
+        align(step.get(8), answer);
         compare(i, "answer to " + what, step.get(8), answer);
         compare(i, "cookies of " + what, step.get(9), cookies);
         compare(i, "events of " + what, step.get(10), events);

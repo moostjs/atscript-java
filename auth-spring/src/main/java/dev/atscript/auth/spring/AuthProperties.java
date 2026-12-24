@@ -100,6 +100,8 @@ public record AuthProperties(
    * @param invitation the page for someone who is invited
    * @param time how long links are good, but invitations
    * @param invitationTime how long an invitation is good
+   * @param sent how many links to sign in with, and how many for a password that was forgotten, are sent to
+   *     one user within {@code codes.window}
    * @param sameBrowser whether a link to sign in works only in the browser that has asked for it
    */
   public record Links(
@@ -108,6 +110,7 @@ public record AuthProperties(
       String invitation,
       @DefaultValue("15m") Duration time,
       @DefaultValue("7d") Duration invitationTime,
+      @DefaultValue("10") int sent,
       @DefaultValue("false") boolean sameBrowser) {}
 
   /**

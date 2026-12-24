@@ -102,6 +102,7 @@ The client that asked gets `{ sent: true }` and no token: it goes only into the 
 ::: warning Links that let someone in
 - Go over to a stored state before you send one, as `keepIn("table")` does here.
 - Call `run.renewToken()` in the step that has the link opened. The browser gets another token, and a copy of the link is worth nothing any more.
+- Call it as well in a step where someone types a code or a password. Otherwise whoever started the workflow can send them a link to its form, and go on with the token when the code was right.
 - Take the token out of the address once it is used: `<AsWfForm persist-token="session" @link-used="…">`. Send `Referrer-Policy: no-referrer` with the page.
 - For a forgotten password, answer an unknown address as you do a known one, and as fast: send the email outside of the request.
 - Limit how many emails a client can ask for. Starting a workflow costs nothing.

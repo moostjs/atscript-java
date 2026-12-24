@@ -103,8 +103,14 @@ public abstract class AtAuthController implements SmartInitializingSingleton {
         trigger ->
             trigger
                 .outlet(signIn.getObject().accounts().links())
+                // (what was tried is counted elsewhere: nobody gets more tries by it)
+                .restoreAfter(AtAuthController::mayTryAgain, 5)
                 .beforeKeep((state, pause) -> ((Map<?, ?>) state.context()).remove("public")),
         flows);
+  }
+
+  private static boolean mayTryAgain(Throwable e) {
+    return !(e instanceof RequestException refused) || refused.status() == 429 || refused.status() >= 500;
   }
 
   private static ResponseEntity<byte[]> run(
@@ -234,8 +240,12 @@ public abstract class AtAuthController implements SmartInitializingSingleton {
   @AuthPaths.Open
   @PostMapping("logout")
   ResponseEntity<byte[]> logout(HttpServletRequest request, HttpServletResponse response) {
+    // (also when the access token is over: the browser may still have one to refresh it with)
+    // (but not for a page of another site that sends the browser here)
+    if (!SessionCookies.fromElsewhere(request)) {
+      cookies.clear(request, response);
+    }
     Session session = signedIn();
-    cookies.clear(request, response);
     sessions.endSession(session.userId(), session.sessionId());
     return json(Map.of("ok", true));
   }

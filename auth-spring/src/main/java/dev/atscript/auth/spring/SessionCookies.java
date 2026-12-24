@@ -62,7 +62,7 @@ public final class SessionCookies {
    * Whether a page of another site has the browser send a request that changes something. Its cookies count
    * for nothing then, whatever {@code SameSite} they have.
    */
-  private static boolean fromElsewhere(HttpServletRequest request) {
+  static boolean fromElsewhere(HttpServletRequest request) {
     return !READING.contains(request.getMethod())
         && "cross-site".equals(request.getHeader("Sec-Fetch-Site"));
   }

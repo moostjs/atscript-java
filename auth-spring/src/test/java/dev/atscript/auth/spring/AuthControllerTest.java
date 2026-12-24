@@ -176,7 +176,10 @@ class AuthControllerTest {
     assertThat(response.getHeaders("Set-Cookie")).hasSize(2).allMatch(one -> one.contains("Max-Age=0"));
     refused(ask(get("/who"), tokens), 401, "AOOTH_CREDENTIAL_INVALID");
     refused(ask(post("/api/auth/refresh"), tokens), 401, "INVALID_REFRESH_TOKEN");
-    refused(ask(post("/api/auth/logout"), tokens), 401, "AOOTH_NOT_AUTHENTICATED");
+    MockHttpServletResponse late = ask(post("/api/auth/logout"), tokens);
+    refused(late, 401, "AOOTH_NOT_AUTHENTICATED");
+    // (the browser may still have a token to refresh the session with)
+    assertThat(late.getHeaders("Set-Cookie")).hasSize(2).allMatch(one -> one.contains("Max-Age=0"));
     assertThat(ask(get("/who"), other).getStatus()).isEqualTo(200);
   }
 

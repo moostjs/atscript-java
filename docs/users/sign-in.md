@@ -31,6 +31,8 @@ protected Factors factors(SignInState state) {
 | `addressOf` | the address of a factor where the user has no choice, as that of their company |
 | `needsEmail`, `needsPhone` | the user has to give an address, and show that it is theirs |
 
+A user who is signed in adds, replaces and removes factors with `auth/add-mfa/flow`. They show one they have first, or without one type their password again.
+
 ## Passwords
 
 | Where | |
@@ -40,7 +42,7 @@ protected Factors factors(SignInState state) {
 | `Users…maxAge(…)` | a password has to be changed after this time |
 | `Users…lockout(…)` | when wrong passwords lock an account; after 10 for 15 minutes by default |
 | `mustChangePassword` | whether this user needs a new password now |
-| `atscript.auth.lockouts` | what is said of a locked account. `alike` (the default) says the same of names that do not exist |
+| `atscript.auth.lockouts` | what is said of a locked account. `alike` (the default) counts the tries with every name, whether there is an account or not, so the message tells nobody which exist. A user locked by an administrator reads that the name or password is wrong |
 
 A user with a second factor shows it before they choose a new password. Changing a password ends the other sessions of the user, unless `endsOtherSessions` says no.
 
@@ -104,7 +106,7 @@ protected void received(SignInState state, SignInForm form, Map<String, Object> 
 
 ## Messages
 
-`deliver` gets a `SignInMessage`: its `kind`, the `method` (`email` or `sms`), the `recipient`, a `code` or a `link`, how long that is good, and the `language` of the request. The app writes the text. Texts of forms and errors are translated as [elsewhere](/guide/setup), by a `Translator` with the codes of aooth.
+`deliver` gets a `SignInMessage`: its `kind`, the `method` (`email` or `sms`), the `recipient`, a `code` or a `link`, how long that is good, and the `language` of the request. The app writes the text. If it throws, the error goes to the log, and the user reads that nothing was sent and can ask again. Texts of forms and errors are translated as [elsewhere](/guide/setup), by a `Translator` with the codes of aooth.
 
 ## See also
 
