@@ -152,6 +152,7 @@ const auth = new AuthCredential<any>({
 })
 const consents = new Consents()
 
+// @ts-expect-error (it replaces a method that is private: `recoveryLeftAccountLocked`)
 class SignIn extends AuthWorkflow {
   constructor(set = settings[0]!) {
     super({
@@ -242,7 +243,7 @@ class SignIn extends AuthWorkflow {
     return { loginUrl: '/login', showConfirmation: true } as never
   }
   // (a lock with an end is over by itself: nobody has to be asked)
-  override async recoveryLeftAccountLocked(ctx: any) {
+  async recoveryLeftAccountLocked(ctx: any) {
     const { account } = (await users.getUser(ctx.subject)) as any
     return account.locked && !account.lockEnds
   }
