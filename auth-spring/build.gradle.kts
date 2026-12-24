@@ -12,4 +12,8 @@ dependencies {
   testImplementation("org.xerial:sqlite-jdbc:3.55.0.0")
 }
 
-tasks.test { inputs.dir("../conformance/golden/accounts") }
+tasks.test {
+  inputs.dir("../conformance/golden/accounts")
+  inputs.dir("../conformance/golden/signin")
+  providers.gradleProperty("signin.dir").orNull?.let { systemProperty("signin.dir", it) }
+}

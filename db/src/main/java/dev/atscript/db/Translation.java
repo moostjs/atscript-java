@@ -86,6 +86,16 @@ public final class Translation {
     return out == null ? Messages.format(template, params) : out;
   }
 
+  /**
+   * A message known by a code.
+   *
+   * @param template what it is without a translation, with {@code {name}} for values
+   */
+  public String message(String code, String template, Map<String, Object> params) {
+    String out = translated(code, params);
+    return out == null ? Messages.format(template, params) : out;
+  }
+
   /** What is wrong with a value. */
   public String text(ValidationError error) {
     boolean known = !error.custom() && error.code() != null && !error.code().isEmpty();

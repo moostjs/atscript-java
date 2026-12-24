@@ -9,6 +9,8 @@ import dev.atscript.auth.Tokens;
 import dev.atscript.auth.User;
 import dev.atscript.auth.Users;
 import dev.atscript.db.RequestException;
+import dev.atscript.workflow.spring.WorkflowEndpoint;
+import dev.atscript.workflow.spring.WorkflowSupport;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.nio.charset.StandardCharsets;
@@ -16,6 +18,8 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.CacheControl;
 import org.springframework.http.MediaType;
@@ -46,21 +50,84 @@ import org.springframework.web.bind.annotation.RequestParam;
  * <tr><td>{@code GET sessions}</td><td>where the user is signed in</td></tr>
  * <tr><td>{@code DELETE sessions/{id}}</td><td>ends one of these sessions</td></tr>
  * <tr><td>{@code DELETE sessions?others=true}</td><td>ends all but the current one</td></tr>
+ * <tr><td>{@code POST trigger}</td><td>signs in, with the workflow {@code auth/login/flow}</td></tr>
+ * <tr><td>{@code POST change-password}</td><td>{@code auth/change-password/flow}</td></tr>
+ * <tr><td>{@code POST add-mfa}</td><td>{@code auth/add-mfa/flow}: second factors</td></tr>
  * </table>
+ *
+ * <p>The last three need a bean that extends {@link AtSignIn}.
  */
-public abstract class AtAuthController {
+public abstract class AtAuthController implements SmartInitializingSingleton {
   private Sessions sessions;
   private Users<?> users;
   private SessionCookies cookies;
+  private ObjectProvider<AtSignIn<?>> signIn;
+  private WorkflowSupport workflows;
+
+  // (null for an app that signs its users in another way)
+  private WorkflowEndpoint login;
+  private WorkflowEndpoint passwords;
+  private WorkflowEndpoint factors;
 
   @Autowired
-  void support(Sessions sessions, Users<?> users, SessionCookies cookies) {
+  void support(
+      Sessions sessions,
+      Users<?> users,
+      SessionCookies cookies,
+      ObjectProvider<AtSignIn<?>> signIn,
+      WorkflowSupport workflows) {
     this.sessions = sessions;
     this.users = users;
     this.cookies = cookies;
+    this.signIn = signIn;
+    this.workflows = workflows;
   }
 
-  private static Session current() {
+  @Override
+  public final void afterSingletonsInstantiated() {
+    if (signIn.getIfAvailable() != null) {
+      workflows.once();
+      login = endpoint(AtSignIn.LOGIN);
+      passwords = endpoint(AtSignIn.CHANGE_PASSWORD);
+      factors = endpoint(AtSignIn.FACTORS);
+    }
+  }
+
+  private WorkflowEndpoint endpoint(String... flows) {
+    return workflows.endpoint(
+        // (what forms are told is made anew each time, in the language of the request)
+        trigger ->
+            trigger.beforeKeep((state, pause) -> ((Map<?, ?>) state.context()).remove("public")),
+        flows);
+  }
+
+  private static ResponseEntity<byte[]> run(
+      WorkflowEndpoint endpoint, HttpServletRequest request, byte[] body) {
+    if (endpoint == null) {
+      throw RequestException.notFound();
+    }
+    return endpoint.answer(request, body);
+  }
+
+  // (JSON only: a form of another site can send anything else)
+
+  @AuthPaths.Open
+  @PostMapping(path = "trigger", consumes = MediaType.APPLICATION_JSON_VALUE)
+  ResponseEntity<byte[]> trigger(HttpServletRequest request, @RequestBody byte[] body) {
+    return run(login, request, body);
+  }
+
+  @PostMapping(path = "change-password", consumes = MediaType.APPLICATION_JSON_VALUE)
+  ResponseEntity<byte[]> changePassword(HttpServletRequest request, @RequestBody byte[] body) {
+    return run(passwords, request, body);
+  }
+
+  @PostMapping(path = "add-mfa", consumes = MediaType.APPLICATION_JSON_VALUE)
+  ResponseEntity<byte[]> addMfa(HttpServletRequest request, @RequestBody byte[] body) {
+    return run(factors, request, body);
+  }
+
+  static Session current() {
     Authentication there = SecurityContextHolder.getContext().getAuthentication();
     return there instanceof SessionAuthentication one ? one.getPrincipal() : null;
   }

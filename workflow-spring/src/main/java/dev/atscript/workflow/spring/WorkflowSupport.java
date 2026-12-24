@@ -13,6 +13,7 @@ import java.lang.reflect.Method;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Consumer;
 import org.springframework.aop.support.AopUtils;
 import org.springframework.beans.factory.ListableBeanFactory;
 import org.springframework.core.MethodIntrospector;
@@ -53,6 +54,7 @@ public final class WorkflowSupport {
     if (workflows == null) {
       Workflows.Builder out = Workflows.builder().contexts(contexts);
       beans.getBeansWithAnnotation(AtWorkflows.class).values().forEach(bean -> add(out, bean));
+      beans.getBeansOfType(WorkflowSource.class).values().forEach(bean -> bean.addTo(out));
       workflows = out.build();
     }
     return workflows;
@@ -85,7 +87,45 @@ public final class WorkflowSupport {
             });
   }
 
-  WorkflowTrigger.Builder trigger() {
+  /**
+   * An endpoint for some of the workflows. To be asked for when all beans are there, as in {@link
+   * org.springframework.beans.factory.SmartInitializingSingleton}.
+   *
+   * @param settings changes what it does
+   * @param flows the ids of the workflows; there must be one
+   */
+  public WorkflowEndpoint endpoint(Consumer<WorkflowTrigger.Builder> settings, String... flows) {
+    if (flows.length == 0) {
+      throw new IllegalArgumentException("An endpoint needs workflows");
+    }
+    WorkflowTrigger.Builder out = trigger().allow(flows);
+    settings.accept(out);
+    return new WorkflowEndpoint(out.build());
+  }
+
+  /**
+   * The name of what keeps states whose tokens are good once: for {@link
+   * dev.atscript.workflow.StepRun#keepIn}, when something is at stake.
+   *
+   * @throws IllegalStateException when there is none, or several
+   */
+  public String once() {
+    List<String> out =
+        strategies.entrySet().stream()
+            .filter(one -> one.getValue().once())
+            .map(Map.Entry::getKey)
+            .toList();
+    if (out.size() != 1) {
+      throw new IllegalStateException(
+          out.isEmpty()
+              ? "There is no place for states that are used once: declare a bean of type"
+                  + " dev.atscript.workflow.HeldStates"
+              : "There are several places for states that are used once, and one is needed: " + out);
+    }
+    return out.get(0);
+  }
+
+  private WorkflowTrigger.Builder trigger() {
     if (strategies.isEmpty()) {
       throw new IllegalStateException(
           "Nothing keeps the states of workflows that wait: set atscript.workflow.secret to what"

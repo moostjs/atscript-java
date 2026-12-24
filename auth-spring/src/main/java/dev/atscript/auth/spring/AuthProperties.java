@@ -1,16 +1,94 @@
 package dev.atscript.auth.spring;
 
+import java.time.Duration;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;
 
 /**
- * How clients send their tokens: {@code atscript.auth.*}.
+ * How users sign in, and how clients send their tokens: {@code atscript.auth.*}.
  *
- * @param cookie the cookies browsers keep them in
+ * @param cookie the cookies browsers keep their tokens in
  * @param bearer whether an {@code Authorization: Bearer} header is taken as well, as programs send it
+ * @param tokensInBody whether signing in answers with the tokens as well, for a program that has no
+ *     cookies. Scripts of a page can read them there: leave it out for browsers
+ * @param loginUrl the page with the form to sign in
+ * @param issuer the name of the app in an authenticator app; {@code spring.application.name} by default
+ * @param lockouts what someone who tries passwords is told of locked accounts
+ * @param passwordMinAge how long a password has to stay before the user may change it, or null
+ * @param codes the codes sent by email and text message
+ * @param devices the browsers users sign in from
  */
 @ConfigurationProperties("atscript.auth")
-public record AuthProperties(@DefaultValue Cookies cookie, @DefaultValue("true") boolean bearer) {
+public record AuthProperties(
+    @DefaultValue Cookies cookie,
+    @DefaultValue("true") boolean bearer,
+    @DefaultValue("false") boolean tokensInBody,
+    @DefaultValue("/login") String loginUrl,
+    String issuer,
+    @DefaultValue("alike") Lockouts lockouts,
+    Duration passwordMinAge,
+    @DefaultValue Codes codes,
+    @DefaultValue Devices devices) {
+  /** What someone who tries passwords is told of a locked account. */
+  public enum Lockouts {
+    /** That it is locked, and the same of accounts that do not exist: so nobody learns which do. */
+    ALIKE,
+
+    /** That the name or the password is wrong. */
+    HIDDEN,
+
+    /** That it is locked. Who tries names learns this way which exist. */
+    TOLD
+  }
+
+  /**
+   * The codes.
+   *
+   * @param length how many digits
+   * @param time how long one is good
+   * @param resendAfter how long it takes until another one can be asked for
+   * @param attempts how often one can be tried
+   * @param wrong how many wrong ones one client may send for one address within {@code window}
+   * @param wrongOverall the same for all clients together
+   * @param sent how many are sent to one address within {@code window}
+   * @param sentToUser how many are sent to one user within an hour, whatever the address
+   * @param window the time these are counted in
+   */
+  public record Codes(
+      @DefaultValue("6") int length,
+      @DefaultValue("5m") Duration time,
+      @DefaultValue("60s") Duration resendAfter,
+      @DefaultValue("5") int attempts,
+      @DefaultValue("10") int wrong,
+      @DefaultValue("100") int wrongOverall,
+      @DefaultValue("10") int sent,
+      @DefaultValue("10") int sentToUser,
+      @DefaultValue("1h") Duration window) {
+    public Codes {
+      if (length < 4 || length > 12) {
+        throw new IllegalArgumentException("atscript.auth.codes.length must be from 4 to 12");
+      }
+    }
+  }
+
+  /**
+   * The browsers.
+   *
+   * @param trustedName the cookie of one that needs no second factor
+   * @param trustedFor how long it needs none
+   * @param sameAddress whether it needs one again when its address has changed
+   * @param seenName the cookie of one the user has signed in from before
+   * @param seenFor how long that is remembered, from the last time
+   * @param seenMost how many are remembered of each user
+   */
+  public record Devices(
+      @DefaultValue("aooth_trusted_device") String trustedName,
+      @DefaultValue("1d") Duration trustedFor,
+      @DefaultValue("false") boolean sameAddress,
+      @DefaultValue("aooth_trusted_device_seen") String seenName,
+      @DefaultValue("180d") Duration seenFor,
+      @DefaultValue("5") int seenMost) {}
+
   /**
    * The cookies.
    *

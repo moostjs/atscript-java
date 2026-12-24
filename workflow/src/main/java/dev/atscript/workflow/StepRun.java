@@ -78,7 +78,8 @@ public final class StepRun<C> {
     return input(type(form));
   }
 
-  <T> T input(AtType<T> type) {
+  /** As {@link #input(Class)}, for a form that has no class of its own. */
+  public <T> T input(AtType<T> type) {
     return type.bind(values(type.node(), WHOLE));
   }
 
@@ -91,7 +92,8 @@ public final class StepRun<C> {
     return read(type(form));
   }
 
-  <T> FormInput<T> read(AtType<T> type) {
+  /** As {@link #read(Class)}, for a form that has no class of its own. */
+  public <T> FormInput<T> read(AtType<T> type) {
     AtNode node = type.node();
     String action = action(node);
     if (action == null) {
@@ -158,7 +160,8 @@ public final class StepRun<C> {
     return ask(type(form));
   }
 
-  Pause ask(AtType<?> type) {
+  /** As {@link #ask(Class)}, for a form that has no class of its own. */
+  public Pause ask(AtType<?> type) {
     return Pause.form(type.node());
   }
 

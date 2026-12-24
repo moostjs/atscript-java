@@ -1,0 +1,480 @@
+package dev.atscript.auth.spring;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+import dev.atscript.AtGraph;
+import dev.atscript.AtJson;
+import dev.atscript.AtModel;
+import dev.atscript.AtType;
+import dev.atscript.auth.Lockout;
+import dev.atscript.auth.PasswordHashes;
+import dev.atscript.auth.Refresh;
+import dev.atscript.auth.SecondFactor;
+import dev.atscript.auth.Session;
+import dev.atscript.auth.Sessions;
+import dev.atscript.auth.TableSessions;
+import dev.atscript.auth.Totp;
+import dev.atscript.auth.User;
+import dev.atscript.auth.Users;
+import dev.atscript.db.Database;
+import dev.atscript.db.Rows;
+import dev.atscript.workflow.HeldStates;
+import dev.atscript.workflow.Pause;
+import dev.atscript.workflow.StepRun;
+import dev.atscript.workflow.TableStates;
+import jakarta.servlet.Filter;
+import jakarta.servlet.http.Cookie;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardCopyOption;
+import java.time.Clock;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import javax.sql.DataSource;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
+import org.springframework.boot.builder.SpringApplicationBuilder;
+import org.springframework.boot.jdbc.DataSourceBuilder;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.context.WebApplicationContext;
+
+/** What an app makes of the sign-in; what it has from the library, {@link RecordedSignInTest} compares. */
+@SpringBootTest(
+    classes = SignInTest.App.class,
+    properties = {
+      "spring.main.banner-mode=off",
+      "spring.application.name=The App",
+      "atscript.workflow.secret=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "atscript.auth.tokens-in-body=true",
+      "atscript.auth.devices.same-address=true",
+      "atscript.auth.codes.sent-to-user=3",
+      "atscript.auth.codes.resend-after=1ms",
+      "atscript.auth.cookie.domain=example.com"
+    })
+@DirtiesContext
+class SignInTest {
+  private static final Path DIR = Path.of("../conformance/golden/signin");
+  private static final AtGraph GRAPH = AtGraph.parse(read("graph.json"));
+  private static final String SECRET = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ";
+
+  @SuppressWarnings("unchecked")
+  private static Map<String, Object> map(Object value) {
+    return (Map<String, Object>) value;
+  }
+
+  private static String read(String name) {
+    try {
+      return Files.readString(DIR.resolve(name));
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
+  }
+
+  record AppUser(Map<String, Object> toMap) implements AtModel {
+    static final AtType<AppUser> TYPE =
+        new AtType<>(AppUser.class, GRAPH.type("signin.as", "AppUser"), row -> new AppUser(map(row)));
+  }
+
+  record AppSession(Map<String, Object> toMap) implements AtModel {
+    static final AtType<AppSession> TYPE =
+        new AtType<>(
+            AppSession.class, GRAPH.type("signin.as", "AppSession"), row -> new AppSession(map(row)));
+  }
+
+  record AppState(Map<String, Object> toMap) implements AtModel {
+    static final AtType<AppState> TYPE =
+        new AtType<>(AppState.class, GRAPH.type("signin.as", "AppState"), row -> new AppState(map(row)));
+  }
+
+  public record OwnLoginForm(Map<String, Object> toMap) implements AtModel {
+    public static final AtType<OwnLoginForm> TYPE =
+        new AtType<>(
+            OwnLoginForm.class,
+            GRAPH.type("signin.as", "OwnLoginForm"),
+            row -> new OwnLoginForm(map(row)));
+  }
+
+  @EnableAutoConfiguration
+  static class Base {
+    @Bean
+    DataSource database() throws IOException {
+      Path file = Files.createTempFile("signin", ".db");
+      file.toFile().deleteOnExit();
+      Files.copy(DIR.resolve("empty.db"), file, StandardCopyOption.REPLACE_EXISTING);
+      return DataSourceBuilder.create()
+          .url("jdbc:sqlite:" + file + "?foreign_keys=true&transaction_mode=IMMEDIATE")
+          .build();
+    }
+
+    @Bean
+    Users<AppUser> users(Database database) {
+      return Users.of(AppUser.TYPE, database)
+          .hashes(PasswordHashes.DEFAULT.withWork(16, 1, 1))
+          .lockout(new Lockout(3, Duration.ofMinutes(1)))
+          .deviceSecret("x".repeat(32))
+          .build();
+    }
+
+    @Bean
+    Sessions sessions(Database database) {
+      return Sessions.in(new TableSessions(AppSession.TYPE, database))
+          .refresh(Refresh.sliding(Duration.ofDays(1)))
+          .build();
+    }
+  }
+
+  @Import({Base.class, Auth.class, SignIn.class})
+  static class App {
+    @Bean
+    HeldStates states(Database database) {
+      return new HeldStates(new TableStates(AppState.TYPE, database), Duration.ofHours(1));
+    }
+  }
+
+  @RestController
+  @RequestMapping("/api/auth")
+  static class Auth extends AtAuthController {}
+
+  static class SignIn extends AtSignIn<AppUser> {
+    Factors factors = Factors.none();
+    TrustDevices trust = TrustDevices.NO;
+    String stepUp;
+    boolean welcomes;
+    RuntimeException refuses;
+    final List<SignInMessage> sent = new ArrayList<>();
+
+    @Override
+    protected void deliver(SignInMessage message) {
+      sent.add(message);
+    }
+
+    @Override
+    protected Factors factors(SignInState state) {
+      return factors;
+    }
+
+    @Override
+    protected TrustDevices trust(SignInState state) {
+      return trust;
+    }
+
+    @Override
+    protected String stepUp(SignInState state) {
+      return stepUp;
+    }
+
+    @Override
+    protected Map<SignInForm, Class<?>> forms() {
+      return Map.of(SignInForm.LOGIN, OwnLoginForm.class);
+    }
+
+    @Override
+    protected void received(SignInState state, SignInForm form, Map<String, Object> values) {
+      if (form == SignInForm.LOGIN) {
+        state.app().put("company", values.get("company"));
+      }
+    }
+
+    @Override
+    protected Pause firstLogin(StepRun<SignInState> step) {
+      return welcomes && step.input() == null ? step.ask(OwnLoginForm.class) : null;
+    }
+
+    @Override
+    protected void afterLogin(SignInState state) {
+      if (refuses != null) {
+        throw refuses;
+      }
+    }
+
+    @Override
+    protected Sessions.Grant session(SignInState state) {
+      Object company = state.app().get("company");
+      return new Sessions.Grant().about("label", company == null ? null : "at " + company);
+    }
+  }
+
+  @Autowired private WebApplicationContext context;
+  @Autowired private Users<AppUser> users;
+  @Autowired private Sessions sessions;
+  @Autowired private Database database;
+  @Autowired private SignIn app;
+  private MockMvc web;
+  private String ann;
+  private String address = "10.0.0.1";
+  private final Map<String, String> jar = new LinkedHashMap<>();
+
+  @BeforeEach
+  void start() {
+    web =
+        MockMvcBuilders.webAppContextSetup(context)
+            .addFilters(context.getBean("springSecurityFilterChain", Filter.class))
+            .build();
+    app.factors = Factors.none();
+    app.trust = TrustDevices.NO;
+    app.stepUp = null;
+    app.welcomes = false;
+    app.refuses = null;
+    app.sent.clear();
+    users.findByHandle("ann").map(User::id).ifPresent(users::remove);
+    ann = users.create("ann", "right", Map.of("email", "ann@example.com")).id();
+    users.activate(ann);
+    sessions.revokeAll(ann);
+  }
+
+  private Map<String, Object> ask(String where, Map<String, Object> body, int status) throws Exception {
+    MockHttpServletRequestBuilder request =
+        MockMvcRequestBuilders.post("/api/auth/" + where)
+            .contentType("application/json")
+            .content(AtJson.write(body))
+            .with(
+                one -> {
+                  one.setRemoteAddr(address);
+                  return one;
+                });
+    jar.forEach((name, value) -> request.cookie(new Cookie(name, value)));
+    MockHttpServletResponse response = web.perform(request).andReturn().getResponse();
+    String text = response.getContentAsString(StandardCharsets.UTF_8);
+    assertThat(response.getStatus()).as(text).isEqualTo(status);
+    for (String line : response.getHeaders("Set-Cookie")) {
+      assertThat(line).contains("Domain=example.com").contains("HttpOnly");
+      String pair = line.substring(0, line.indexOf(';'));
+      jar.put(pair.substring(0, pair.indexOf('=')), pair.substring(pair.indexOf('=') + 1));
+    }
+    return map(AtJson.parse(text));
+  }
+
+  private Map<String, Object> begin(String where, String flow) throws Exception {
+    return ask(where, Map.of("wfid", flow), 201);
+  }
+
+  private Map<String, Object> send(String where, Map<String, Object> before, Map<String, Object> form)
+      throws Exception {
+    return ask(
+        where, Map.of("wfs", before.get("wfs"), "input", Map.of("formData", form)), 201);
+  }
+
+  private Map<String, Object> login() throws Exception {
+    return send(
+        "trigger",
+        begin("trigger", "auth/login/flow"),
+        Map.of("username", "ann", "password", "right"));
+  }
+
+  private Map<String, Object> appCode(Map<String, Object> before, String where, long later)
+      throws Exception {
+    String code = Totp.code(SECRET, Clock.offset(Clock.systemUTC(), Duration.ofSeconds(later)));
+    return send(where, before, Map.of("code", code, "rememberDevice", false));
+  }
+
+  private static String form(Map<String, Object> answer) {
+    assertThat(answer).containsKey("inputRequired");
+    return (String) map(map(answer.get("inputRequired")).get("payload")).get("id");
+  }
+
+  private static Map<String, Object> told(Map<String, Object> answer) {
+    return map(map(map(answer.get("inputRequired")).get("context")).get("public"));
+  }
+
+  @Test
+  void anAppHasItsOwnFormAndItsOwnSession() throws Exception {
+    Map<String, Object> asked = begin("trigger", "auth/login/flow");
+    assertThat(form(asked)).isEqualTo("OwnLoginForm");
+    Map<String, Object> done =
+        send("trigger", asked, Map.of("username", "ann", "password", "right", "company", "Blue"));
+    Map<String, Object> data = map(done.get("data"));
+    assertThat(data)
+        .containsEntry("userId", ann)
+        .containsKeys("accessToken", "refreshToken", "accessExpiresAt", "refreshExpiresAt");
+    Session session = sessions.look((String) data.get("accessToken")).orElseThrow();
+    assertThat(session.userId()).isEqualTo(ann);
+    assertThat(sessions.of(ann).get(0).metadata())
+        .containsEntry("label", "at Blue")
+        .containsEntry("ip", "10.0.0.1");
+    assertThat(jar).containsEntry("aooth_session", (String) data.get("accessToken"));
+  }
+
+  @Test
+  void aFirstLoginMayHaveAFormOfTheApp() throws Exception {
+    app.welcomes = true;
+    Map<String, Object> asked = login();
+    assertThat(form(asked)).isEqualTo("OwnLoginForm");
+    assertThat(sessions.of(ann)).isEmpty();
+    assertThat(send("trigger", asked, Map.of())).containsKey("data");
+    jar.clear();
+    assertThat(login()).containsKey("data");
+  }
+
+  @Test
+  void whatAHookThrowsKeepsTheUserOut() throws Exception {
+    app.refuses = new IllegalStateException("no");
+    Map<String, Object> asked = begin("trigger", "auth/login/flow");
+    assertThatThrownBy(() -> send("trigger", asked, Map.of("username", "ann", "password", "right")))
+        .hasRootCauseMessage("no");
+    assertThat(sessions.of(ann)).isEmpty();
+    assertThat(jar).isEmpty();
+  }
+
+  /** (in @aooth/auth-moost the browser is enough) */
+  @Test
+  void aTrustedBrowserIsNotEnoughToShowAFactorAgain() throws Exception {
+    users.addFactor(ann, new SecondFactor("totp", true, SECRET));
+    app.factors = Factors.offered("totp");
+    app.trust = TrustDevices.ALWAYS;
+    assertThat(appCode(login(), "trigger", -30)).containsKey("data");
+    assertThat(login()).as("a trusted browser").containsKey("data");
+    app.stepUp = "unusual";
+    Map<String, Object> asked = login();
+    assertThat(form(asked)).isEqualTo("MfaCodeForm");
+    assertThat(appCode(asked, "trigger", 0)).containsKey("data");
+  }
+
+  @Test
+  void aTrustedBrowserKeepsItsAddress() throws Exception {
+    users.addFactor(ann, new SecondFactor("totp", true, SECRET));
+    app.factors = Factors.offered("totp");
+    app.trust = TrustDevices.ALWAYS;
+    appCode(login(), "trigger", 0);
+    assertThat(jar).containsKey("aooth_trusted_device");
+    assertThat(login()).containsKey("data");
+    address = "10.0.0.2";
+    assertThat(form(login())).isEqualTo("MfaCodeForm");
+  }
+
+  /** (in @aooth/auth-moost the second window goes by the factors there were when it was opened) */
+  @Test
+  void theLastFactorStaysWithTwoWindowsOpen() throws Exception {
+    users.addFactor(ann, new SecondFactor("totp", true, SECRET));
+    users.addFactor(ann, new SecondFactor("email", true, "ann@example.com"));
+    users.setDefaultFactor(ann, "totp");
+    app.factors = Factors.required("totp", "email");
+    appCode(login(), "trigger", -30);
+    Map<String, Object> one = appCode(begin("add-mfa", "auth/add-mfa/flow"), "add-mfa", 0);
+    Map<String, Object> two = appCode(begin("add-mfa", "auth/add-mfa/flow"), "add-mfa", 30);
+    assertThat(form(one)).isEqualTo("ManageMfaForm");
+    assertThat(form(two)).isEqualTo("ManageMfaForm");
+    one = send("add-mfa", one, Map.of("operation", "remove:email"));
+    two = send("add-mfa", two, Map.of("operation", "remove:totp"));
+    assertThat(send("add-mfa", one, Map.of())).containsEntry("data", Map.of("removed", true, "method", "email"));
+    assertThat(send("add-mfa", two, Map.of()))
+        .containsEntry("data", Map.of("added", false, "reason", "last-required-factor"));
+    assertThat(users.get(ann).factors()).extracting(SecondFactor::name).containsExactly("totp");
+  }
+
+  @Test
+  void aWorkflowOfAUserIsNoOtherUsers() throws Exception {
+    login();
+    Map<String, Object> asked = begin("change-password", "auth/change-password/flow");
+    String bob =
+        users.findByHandle("bob").map(User::id).orElseGet(() -> users.create("bob", "other", Map.of()).id());
+    jar.put("aooth_session", sessions.start(bob).access());
+    Map<String, Object> body =
+        Map.of(
+            "wfs", asked.get("wfs"),
+            "input",
+                Map.of(
+                    "formData",
+                    Map.of(
+                        "currentPassword", "right", "newPassword", "longer99", "confirmPassword",
+                        "longer99")));
+    assertThat(ask("change-password", body, 403)).containsEntry("code", "AOOTH_SESSION_REQUIRED");
+    // (a token for a program is no user at the keyboard)
+    jar.put("aooth_session", sessions.start(ann, new Sessions.Grant().kind("pat")).access());
+    ask("change-password", Map.of("wfid", "auth/change-password/flow"), 403);
+    jar.clear();
+    ask("change-password", Map.of("wfid", "auth/change-password/flow"), 401);
+    ask("trigger", Map.of("wfid", "auth/change-password/flow"), 403);
+  }
+
+  @Test
+  void theStateHasNoCodeAndNothingThatIsMadeForTheForm() throws Exception {
+    users.addFactor(ann, new SecondFactor("email", true, "ann@example.com"));
+    app.factors = Factors.offered("email");
+    Map<String, Object> asked = login();
+    assertThat(form(asked)).isEqualTo("PincodeForm");
+    assertThat(told(asked)).containsKey("pincode");
+    String states =
+        AtJson.write(Rows.of(AppState.TYPE, database).find(Map.of()).stream().map(AppState::toMap).toList());
+    String code = app.sent.get(0).code();
+    assertThat(code).matches("[0-9]{6}");
+    assertThat(states).contains(ann).doesNotContain(code).doesNotContain("altActions");
+    assertThat(app.sent.get(0).toString()).doesNotContain(code);
+    assertThat(send("trigger", asked, Map.of("code", code, "rememberDevice", false))).containsKey("data");
+    // (a state is good once)
+    ask("trigger", Map.of("wfs", asked.get("wfs"), "input", Map.of("formData", Map.of())), 410);
+  }
+
+  @Test
+  void aUserGetsSoManyMessages() throws Exception {
+    users.addFactor(ann, new SecondFactor("email", true, "ann@example.com"));
+    app.factors = Factors.offered("email");
+    for (int i = 0; i < 3; i++) {
+      login();
+      Thread.sleep(2);
+    }
+    Map<String, Object> asked = begin("trigger", "auth/login/flow");
+    Map<String, Object> form = new HashMap<>(Map.of("username", "ann", "password", "right"));
+    assertThat(
+            ask("trigger", Map.of("wfs", asked.get("wfs"), "input", Map.of("formData", form)), 429))
+        .containsEntry("code", "AOOTH_CODE_LIMIT_REACHED");
+    assertThat(app.sent).hasSize(3);
+  }
+
+  // ── An app that is not complete ───────────────────────────────────────────
+
+  @Import({Base.class, Auth.class})
+  static class WithoutSignIn {}
+
+  @Import({Base.class, Auth.class, SignIn.class})
+  static class WithoutStates {}
+
+  private static org.springframework.context.ConfigurableApplicationContext run(
+      Class<?> app, String... properties) {
+    List<String> all = new ArrayList<>(List.of(properties));
+    all.addAll(List.of("server.port=0", "spring.main.banner-mode=off", "logging.level.root=off"));
+    return new SpringApplicationBuilder(app).properties(all.toArray(new String[0])).run();
+  }
+
+  @Test
+  void whatIsMissingIsSaidAtTheStart() throws Exception {
+    assertThatThrownBy(() -> run(App.class)).hasRootCauseMessage(
+        "Signing in needs a secret: set atscript.workflow.secret to what `openssl rand -hex 32` gives");
+    assertThatThrownBy(() -> run(WithoutStates.class, "atscript.workflow.secret=" + "0123456789abcdef".repeat(4)))
+        .hasMessageContaining("HeldStates");
+    try (var context = run(WithoutSignIn.class)) {
+      MockMvc web =
+          MockMvcBuilders.webAppContextSetup((WebApplicationContext) context)
+              .addFilters(context.getBean("springSecurityFilterChain", Filter.class))
+              .build();
+      assertThat(
+              web.perform(
+                      MockMvcRequestBuilders.post("/api/auth/trigger")
+                          .contentType("application/json")
+                          .content("{}"))
+                  .andReturn()
+                  .getResponse()
+                  .getStatus())
+          .isEqualTo(404);
+    }
+  }
+}

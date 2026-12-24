@@ -85,12 +85,11 @@ public final class Finish {
     return this;
   }
 
-  /** The user chooses where to go. */
-  public Finish choose(Choice... choices) {
-    return choose(null, choices);
-  }
-
-  /** @param first the one that stands out, or null */
+  /**
+   * The user chooses where to go.
+   *
+   * @param first the one that stands out, or null
+   */
   public Finish choose(Choice first, Choice... others) {
     next("manual");
     if (first != null) {

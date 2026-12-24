@@ -1,0 +1,40 @@
+package dev.atscript.auth.spring;
+
+import dev.atscript.AtGraph;
+import dev.atscript.AtNode;
+
+/** The forms users are shown. They are those of {@code @aooth/auth-moost}. */
+public enum SignInForm {
+  LOGIN("LoginCredentialsForm"),
+  NEW_PASSWORD("SetPasswordForm"),
+  CHANGE_PASSWORD("ChangePasswordForm"),
+  EMAIL("AskEmailForm"),
+  PHONE("AskPhoneForm"),
+  CODE("PincodeForm"),
+  APP_CODE("MfaCodeForm"),
+  CHOOSE_FACTOR("Select2faForm"),
+  NEW_FACTOR("EnrollPickMethodForm"),
+  NEW_FACTOR_ADDRESS("EnrollAddressForm"),
+  NEW_FACTOR_APP("EnrollTotpQrForm"),
+  NEW_FACTOR_CODE("EnrollConfirmForm"),
+  TERMS("TermsBumpForm"),
+  SESSION_LIMIT("ConcurrencyLimitForm"),
+  FACTORS("ManageMfaForm"),
+  REMOVE_FACTOR("RemoveMfaConfirmForm"),
+  PASSWORD_AGAIN("PasswordReauthForm"),
+  SEND_CODE("StepUpConfirmForm");
+
+  private static final class Bundled {
+    static final AtGraph GRAPH = AtGraph.load(SignInForm.class, "forms.json");
+  }
+
+  private final String type;
+
+  SignInForm(String type) {
+    this.type = type;
+  }
+
+  AtNode bundled() {
+    return Bundled.GRAPH.type("forms.as", type);
+  }
+}

@@ -1,10 +1,12 @@
 package dev.atscript.auth.spring;
 
 import dev.atscript.auth.Tokens;
+import dev.atscript.workflow.WorkflowCookie;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.time.Duration;
+import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import org.springframework.http.HttpHeaders;
@@ -67,12 +69,23 @@ public final class SessionCookies {
 
   /** Gives the browser the tokens of a session. */
   public void set(HttpServletRequest request, HttpServletResponse response, Tokens tokens) {
-    add(response, set.cookie().name(), tokens.access(), "/", kept(tokens.accessExpiresAt()));
-    if (tokens.refresh() != null) {
-      add(
-          response, set.cookie().refreshName(), tokens.refresh(), request.getContextPath() + refreshPath,
-          kept(tokens.refreshExpiresAt()));
-    }
+    of(request, tokens).forEach(cookie -> add(response, cookie));
+  }
+
+  /** The cookies with the tokens of a session. */
+  List<WorkflowCookie> of(HttpServletRequest request, Tokens tokens) {
+    WorkflowCookie access = of(set.cookie().name(), tokens.access(), "/", kept(tokens.accessExpiresAt()));
+    return tokens.refresh() == null
+        ? List.of(access)
+        : List.of(
+            access,
+            of(
+                set.cookie().refreshName(), tokens.refresh(), refreshPath(request),
+                kept(tokens.refreshExpiresAt())));
+  }
+
+  private String refreshPath(HttpServletRequest request) {
+    return request.getContextPath() + refreshPath;
   }
 
   private Duration kept(long until) {
@@ -83,23 +96,26 @@ public final class SessionCookies {
 
   /** Has the browser forget them. */
   public void clear(HttpServletRequest request, HttpServletResponse response) {
-    add(response, set.cookie().name(), "", "/", Duration.ZERO);
-    add(
-        response, set.cookie().refreshName(), "", request.getContextPath() + refreshPath, Duration.ZERO);
+    add(response, of(set.cookie().name(), "", "/", Duration.ZERO));
+    add(response, of(set.cookie().refreshName(), "", refreshPath(request), Duration.ZERO));
   }
 
-  private void add(HttpServletResponse response, String name, String value, String path, Duration kept) {
+  /** A cookie with the settings of the app. */
+  WorkflowCookie of(String name, String value, String path, Duration kept) {
+    return new WorkflowCookie(
+        name, value, kept, path, true, set.cookie().secure(), set.cookie().sameSite(), set.cookie().domain());
+  }
+
+  private static void add(HttpServletResponse response, WorkflowCookie cookie) {
     ResponseCookie.ResponseCookieBuilder out =
-        ResponseCookie.from(name, value)
-            .path(path)
-            .httpOnly(true)
-            .secure(set.cookie().secure())
-            .sameSite(set.cookie().sameSite());
-    if (set.cookie().domain() != null) {
-      out.domain(set.cookie().domain());
-    }
-    if (kept != null) {
-      out.maxAge(kept);
+        ResponseCookie.from(cookie.name(), cookie.value())
+            .path(cookie.path())
+            .httpOnly(cookie.httpOnly())
+            .secure(cookie.secure())
+            .sameSite(cookie.sameSite())
+            .domain(cookie.domain());
+    if (cookie.maxAge() != null) {
+      out.maxAge(cookie.maxAge());
     }
     response.addHeader(HttpHeaders.SET_COOKIE, out.build().toString());
   }

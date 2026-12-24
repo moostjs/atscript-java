@@ -367,6 +367,11 @@ public final class Users<T extends AtModel> {
 
   // ── Sign in ───────────────────────────────────────────────────────────────
 
+  /** When wrong passwords and codes lock an account. */
+  public Lockout lockout() {
+    return lockout;
+  }
+
   /**
    * Signs a user in with their password.
    *
@@ -975,6 +980,11 @@ public final class Users<T extends AtModel> {
   }
 
   // ── Devices ───────────────────────────────────────────────────────────────
+
+  /** The time as the users have it. */
+  public Clock clock() {
+    return clock;
+  }
 
   /** Whether there is a secret for the tokens of devices. */
   public boolean knowsDevices() {

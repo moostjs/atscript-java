@@ -10,7 +10,12 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
+import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.AuthenticationManagerResolver;
+import org.springframework.security.authentication.AuthenticationProvider;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.core.userdetails.UserDetailsService;
+import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 
@@ -21,7 +26,10 @@ import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandl
  */
 @AutoConfiguration(
     after = AtscriptAutoConfiguration.class,
-    beforeName = "org.springframework.boot.security.autoconfigure.web.servlet.ServletWebSecurityAutoConfiguration")
+    beforeName = {
+      "org.springframework.boot.security.autoconfigure.web.servlet.ServletWebSecurityAutoConfiguration",
+      "org.springframework.boot.security.autoconfigure.UserDetailsServiceAutoConfiguration"
+    })
 @ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 @EnableConfigurationProperties(AuthProperties.class)
 public class AuthAutoConfiguration {
@@ -45,6 +53,21 @@ public class AuthAutoConfiguration {
                     .anyRequest()
                     .authenticated())
         .build();
+  }
+
+  /** (or Spring Boot makes a user of its own, and writes the password to the log) */
+  @Bean
+  @ConditionalOnBean(Sessions.class)
+  @ConditionalOnMissingBean({
+    UserDetailsService.class,
+    AuthenticationProvider.class,
+    AuthenticationManager.class,
+    AuthenticationManagerResolver.class
+  })
+  UserDetailsService atscriptNoOtherUsers() {
+    return name -> {
+      throw new UsernameNotFoundException("Users are in dev.atscript.auth.Users");
+    };
   }
 
   @Bean

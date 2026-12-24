@@ -1,0 +1,280 @@
+package dev.atscript.auth.spring;
+
+import com.fasterxml.jackson.annotation.JsonProperty;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * What is known of someone who signs in, or changes how they do, between the forms they fill in. It is kept
+ * with the workflow.
+ */
+public final class SignInState {
+  /** A second factor the user can choose. */
+  record Choice(String kind, String methodName, String masked, boolean isDefault) {}
+
+  // Who it is
+  String userId;
+  boolean firstLogin;
+
+  /** The one of the password that was checked: with another one now, someone else may have the account. */
+  Long passwordStamp;
+
+  /** Signed in already, and changing how: only the same user goes on. */
+  boolean own;
+
+  boolean aborted;
+  Map<String, Object> app = new LinkedHashMap<>();
+
+  // What was decided when the password was right
+  Map<String, Object> alternatives;
+  Factors factors;
+  TrustDevices trust = TrustDevices.NO;
+  boolean needsEmail;
+  boolean needsPhone;
+
+  // The password
+  Boolean newPassword;
+  String passwordReason;
+  String passwordTexts;
+  boolean tellsRules;
+  Long passwordFormStamp;
+  boolean passwordChanged;
+
+  // A code that was sent
+  String codeNonce;
+  String codeDigest;
+  long codeUntil;
+  String codeAddress;
+  String codeMethod;
+  String sentTo;
+  boolean notSent;
+  int codeLength;
+  long resendAt;
+  Map<String, Long> resendBy = new LinkedHashMap<>();
+
+  // The second factor
+  boolean hadFactor;
+  boolean verified;
+  String method;
+  boolean ignoreDefault;
+  List<Choice> choices;
+
+  /** The user has factors, and none is one the app offers: they show one of these, and set up another. */
+  boolean onlyDropped;
+
+  boolean offeredProven;
+  boolean stepUpAsked;
+  String stepUpReason;
+
+  // A new one
+  String newMethod;
+  String newMode;
+  List<String> newMethods;
+  String newAddress;
+  String newSecret;
+  String newUri;
+  boolean appShown;
+  boolean addressKnown;
+  boolean enrolled;
+  boolean keepsDefault;
+  boolean handleDone;
+
+  // Addresses the app needs
+  String email;
+  boolean emailConfirmed;
+  String phone;
+  boolean phoneConfirmed;
+  String disclosure;
+
+  /** Where the user is told what happens to their account. */
+  String notices;
+
+  // What the user agrees to
+  List<Consent> consents;
+  List<String> accepted;
+  long decidedAt;
+
+  // The browser
+  Boolean asksTrust;
+  boolean newDevice;
+  boolean remember;
+  String trustedToken;
+  boolean seen;
+  String seenToken;
+
+  // Changing second factors
+  boolean manages;
+  boolean stepUp;
+  boolean byPassword;
+  boolean stepUpDone;
+  boolean sendConfirmed;
+  List<String> candidates;
+  List<String> fixed;
+  boolean removeBlocked;
+  String action;
+  String target;
+  String removed;
+  String blocked;
+
+  /** What the forms are told: {@code @wf.context.pass 'public'}. Made anew each time, and not kept. */
+  @JsonProperty("public")
+  Map<String, Object> told;
+
+  SignInState() {}
+
+  /** The id of the user, or null before they are known. */
+  public String userId() {
+    return userId;
+  }
+
+  /** Whether the user has never signed in before. */
+  public boolean firstLogin() {
+    return firstLogin;
+  }
+
+  /** Whether the user has shown a second factor, or needs none on this device. */
+  public boolean verified() {
+    return verified;
+  }
+
+  /** Whether the user is signed in already, and changes how they do it. */
+  public boolean signedIn() {
+    return own;
+  }
+
+  /** What the app wants to remember until the user is signed in; anything that can be written as JSON. */
+  public Map<String, Object> app() {
+    return app;
+  }
+
+  // ── For the steps ─────────────────────────────────────────────────────────
+
+  boolean codeSent() {
+    return codeNonce != null;
+  }
+
+  void clearCode() {
+    codeNonce = null;
+    codeDigest = null;
+    codeUntil = 0;
+  }
+
+  void clearNewFactor() {
+    newMethod = null;
+    newAddress = null;
+    newSecret = null;
+    newUri = null;
+    appShown = false;
+    addressKnown = false;
+    clearCode();
+    sentTo = null;
+    notSent = false;
+  }
+
+  boolean asksConsents() {
+    return consents != null && !consents.isEmpty() && decidedAt == 0;
+  }
+
+  boolean emailDue() {
+    return needsEmail && !emailConfirmed;
+  }
+
+  boolean phoneDue() {
+    return needsPhone && !phoneConfirmed;
+  }
+
+  /** Whether what comes next changes how the user signs in: a device that is trusted is not enough then. */
+  boolean changesCredentials() {
+    return Boolean.TRUE.equals(newPassword) || emailDue() || phoneDue();
+  }
+
+  boolean factorOwed() {
+    return factors.need() == Factors.Need.REQUIRED
+        && onlyDropped
+        && !offeredProven
+        && verified
+        && !enrolled
+        && !changesCredentials();
+  }
+
+  boolean byMessage() {
+    return "sms".equals(method) || "email".equals(method);
+  }
+
+  boolean newByMessage() {
+    return "sms".equals(newMethod) || "email".equals(newMethod);
+  }
+
+  List<Choice> choices() {
+    return choices == null ? List.of() : choices;
+  }
+
+  // ── What the forms are told ───────────────────────────────────────────────
+
+  /** @param password the texts of the form for a password and its rules, or null */
+  Map<String, Object> told(Map<String, Object> password, Map<String, Object> messages) {
+    Map<String, Object> out = new LinkedHashMap<>();
+    if (consents != null) {
+      group(out, "consents", "pending", consents.stream().map(Consent::told).toList(), "decidedAt",
+          decidedAt == 0 ? null : decidedAt);
+    }
+    if (alternatives != null) {
+      out.put("altActions", alternatives);
+    }
+    group(out, "mfa",
+        "method", verified ? null : method,
+        "methodCount", verified || choices == null ? null : choices.size(),
+        "enrolledMethods", choices == null ? null : choices.stream().map(SignInState::told).toList());
+    group(out, "pincode",
+        "sentTo", sentTo,
+        "notSent", notSent ? true : null,
+        "codeLength", codeLength == 0 ? null : codeLength,
+        "resendAllowedAt", resendAt == 0 ? null : resendAt);
+    group(out, "trust", "optIn", verified ? null : asksTrust);
+    if (password != null && !password.isEmpty()) {
+      out.put("password", password);
+    }
+    if (messages != null) {
+      out.put("messages", messages);
+    }
+    group(out, "channel", "otpDisclosure", disclosure);
+    group(out, "mfaEnroll",
+        "method", newMethod,
+        "mode", newMode,
+        "availableTransports", newMethods,
+        "secret", newSecret,
+        "uri", newUri);
+    group(out, "manage",
+        "candidates", candidates,
+        "locked", fixed,
+        "removeBlocked", removeBlocked ? true : null);
+    if (newPassword != null) {
+      out.put("newPasswordRequired", newPassword);
+    }
+    return out;
+  }
+
+  private static Map<String, Object> told(Choice choice) {
+    Map<String, Object> out = new LinkedHashMap<>();
+    out.put("kind", choice.kind());
+    out.put("methodName", choice.methodName());
+    out.put("masked", choice.masked());
+    out.put("isDefault", choice.isDefault());
+    return out;
+  }
+
+  /** Names and values by turns, those that are null left out. */
+  private static void group(Map<String, Object> out, String name, Object... entries) {
+    Map<String, Object> group = new LinkedHashMap<>();
+    for (int i = 0; i < entries.length; i += 2) {
+      if (entries[i + 1] != null) {
+        group.put((String) entries[i], entries[i + 1] instanceof List<?> list ? new ArrayList<>(list) : entries[i + 1]);
+      }
+    }
+    if (!group.isEmpty()) {
+      out.put(name, group);
+    }
+  }
+}

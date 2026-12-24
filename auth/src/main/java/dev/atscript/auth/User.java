@@ -61,6 +61,11 @@ public final class User<T extends AtModel> {
     return Values.is(password.get("isInitial"));
   }
 
+  /** When the password was changed last, in milliseconds since 1970, or 0. */
+  public long passwordChanged() {
+    return Values.number(password.get("lastChanged"));
+  }
+
   /** The address the user has shown to be theirs, or null. */
   public String verifiedEmail() {
     return Values.text(account.get("verifiedEmail"));
@@ -119,10 +124,6 @@ public final class User<T extends AtModel> {
                 : Stream.empty())
         .filter(hash -> hash != null && !hash.isEmpty())
         .toList();
-  }
-
-  long passwordChanged() {
-    return Values.number(password.get("lastChanged"));
   }
 
   List<Map<String, Object>> factorMaps() {

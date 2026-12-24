@@ -1,25 +1,14 @@
 package dev.atscript.workflow.spring;
 
-import dev.atscript.AtJson;
-import dev.atscript.workflow.WorkflowAnswer;
-import dev.atscript.workflow.WorkflowCookie;
-import dev.atscript.workflow.WorkflowRequest;
 import dev.atscript.workflow.WorkflowTrigger;
-import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
-import java.util.Map;
 import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.http.HttpHeaders;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
-import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.util.WebUtils;
 
 /**
  * Runs workflows for clients such as {@code <AsWfForm>} of {@code @atscript/vue-wf}:
@@ -40,7 +29,7 @@ import org.springframework.web.util.WebUtils;
 public abstract class AtWorkflowController implements SmartInitializingSingleton {
   private final String[] flows;
   private WorkflowSupport support;
-  private WorkflowTrigger trigger;
+  private WorkflowEndpoint endpoint;
 
   /** @param flows the ids of the workflows */
   protected AtWorkflowController(String... flows) {
@@ -63,54 +52,14 @@ public abstract class AtWorkflowController implements SmartInitializingSingleton
 
   @Override
   public final void afterSingletonsInstantiated() {
-    WorkflowTrigger.Builder builder = support.trigger().allow(flows);
-    configure(builder);
-    trigger = builder.build();
+    endpoint = support.endpoint(this::configure, flows);
   }
 
   /** (JSON only: a form of another site can send anything else) */
   @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
   ResponseEntity<byte[]> run(
       HttpServletRequest request, @RequestBody(required = false) byte[] body) {
-    WorkflowAnswer answer =
-        trigger.handle(
-            new WorkflowRequest(
-                body(body),
-                request::getParameter,
-                name -> {
-                  Cookie cookie = WebUtils.getCookie(request, name);
-                  return cookie == null ? null : cookie.getValue();
-                }));
-    ResponseEntity.BodyBuilder out =
-        ResponseEntity.status(HttpStatus.CREATED)
-            .contentType(MediaType.APPLICATION_JSON)
-            .header(HttpHeaders.CACHE_CONTROL, "no-store");
-    for (WorkflowCookie cookie : answer.cookies()) {
-      ResponseCookie.ResponseCookieBuilder set =
-          ResponseCookie.from(cookie.name(), cookie.value())
-              .path(cookie.path())
-              .httpOnly(cookie.httpOnly())
-              .secure(cookie.secure())
-              .sameSite(cookie.sameSite());
-      if (cookie.maxAge() != null) {
-        set.maxAge(cookie.maxAge());
-      }
-      out.header(HttpHeaders.SET_COOKIE, set.build().toString());
-    }
-    return out.body(AtJson.write(answer.body()).getBytes(StandardCharsets.UTF_8));
-  }
-
-  @SuppressWarnings("unchecked")
-  private static Map<String, Object> body(byte[] body) {
-    try {
-      return body != null
-              && AtJson.parse(new String(body, StandardCharsets.UTF_8)) instanceof Map<?, ?> map
-          ? (Map<String, Object>) map
-          : null;
-    } catch (IllegalArgumentException e) {
-      // (it has no token and names no workflow: that is what is wrong with it)
-      return null;
-    }
+    return endpoint.answer(request, body);
   }
 
   /**
@@ -119,6 +68,6 @@ public abstract class AtWorkflowController implements SmartInitializingSingleton
    * @see WorkflowTrigger#mint
    */
   public WorkflowTrigger.Minted mint(String flow, Object context, Duration time) {
-    return trigger.mint(flow, context, time);
+    return endpoint.trigger().mint(flow, context, time);
   }
 }

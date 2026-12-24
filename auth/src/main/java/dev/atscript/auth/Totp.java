@@ -69,6 +69,11 @@ public final class Totp {
     return code(key(secret), counter(clock));
   }
 
+  /** Whether a code is one of this moment, for an app that is being set up. */
+  public static boolean matches(String secret, String code, Clock clock) {
+    return matching(secret, code, clock) != null;
+  }
+
   private static long counter(Clock clock) {
     return Math.floorDiv(clock.millis(), PERIOD * 1000L);
   }
