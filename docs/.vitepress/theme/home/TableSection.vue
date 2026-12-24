@@ -20,7 +20,7 @@ const TEAS = [
       <div class="split">
         <SectionHead
           title="One class serves a whole table."
-          line="Extend one controller, and the browser can read, write, search and sort the rows. Your own Java methods become actions in the table."
+          line="Extend one controller, and the browser can read, write, filter and sort the rows. Your own Java methods become actions in the table."
           more="/tables/"
           about="tables"
         />
