@@ -22,7 +22,8 @@ export interface Customer {
 }
 
 @db.table 'orders'
-@db.depth.limit 1            // rows of a relation can be written inside an order
+// an order can be stored together with its lines
+@db.depth.limit 1
 export interface Order {
     @meta.id
     @db.default.increment
@@ -30,7 +31,8 @@ export interface Order {
     @db.rel.FK
     customerId: Customer.id
     @db.rel.to
-    @db.rel.filterable       // clients may filter orders by their customer
+    // clients may filter orders by their customer
+    @db.rel.filterable
     customer?: Customer
     @db.default 'open'
     status: 'open' | 'paid' | 'shipped' | 'cancelled'
