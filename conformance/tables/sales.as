@@ -24,6 +24,12 @@ export interface Sale {
     weight?: number
     @db.column.measure
     points: long
+    @db.column.measure
+    @db.amount.minor.ref 'currency'
+    cents?: long
+    @db.column.measure
+    @db.amount.minor 'EUR'
+    fee?: number.int
     details: {
         @db.column.dimension
         kind: string

@@ -156,7 +156,8 @@ const MAKE: Record<string, (i: number) => Record<string, unknown>> = {
     // (around the ends of days, weeks, years and summer time)
     soldAt: pick([1704067199999, 1704067200000, 1711846799000, 1711846800000, 1730077200000, 1735689599000, 1735603200000, 0, 86400000, 951782400000]) + pick([0, 3600000, 1]),
     paid: maybe(next() < 0.5), amount: pick(['0', '12.50', '-0.01', '9999999.99']), quantity: pick([0, 1, -3, 2147483647]), weight: maybe(pick(NUMBERS)),
-    points: pick(['5', '9223372036854775807', '-1', '9007199254740993']), details: { kind: pick(TEXTS), parts: maybe(pick([0, 7, 32767])), note: maybe(pick(TEXTS)) }, remark: maybe(pick(TEXTS)),
+    points: pick(['5', '9223372036854775807', '-1', '9007199254740993']),
+    cents: maybe(pick(['1999', '9007199254740993', '-5'])), fee: maybe(pick([0, 50, -1])), details: { kind: pick(TEXTS), parts: maybe(pick([0, 7, 32767])), note: maybe(pick(TEXTS)) }, remark: maybe(pick(TEXTS)),
   }),
   Client: i => ({ code: `C${i}`, name: pick(TEXTS) }),
   Person: i => ({ nick: `P${i}`, name: pick(TEXTS), role: maybe('boss'), contact: maybe({ mail: maybe('a@b.c'), phone: maybe('1') }) }),
