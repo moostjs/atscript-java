@@ -1,6 +1,7 @@
 package dev.atscript.db;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
@@ -40,6 +41,7 @@ class MongoTest {
   private static AtTable authors;
   private static AtTable books;
   private static AtTable jots;
+  private static AtTable tasks;
   private static boolean alone;
 
   @BeforeAll
@@ -49,6 +51,7 @@ class MongoTest {
     authors = AtTable.of(graph.type("library.as", "Author"));
     books = AtTable.of(graph.type("library.as", "Book"));
     jots = AtTable.of(graph.type("mongo.as", "Jot"));
+    tasks = AtTable.of(graph.type("orders.as", "Task"));
     address = TableReaderTest.address("0");
     client = MongoClients.create(address);
     database = new MongoDatabase(client, address.getDatabase(), TableReaderTest.CIPHER);
@@ -79,6 +82,35 @@ class MongoTest {
   private static Map<String, Object> read(int id) {
     return new TableReader(authors, database)
         .one(String.valueOf(id), "$with=books($sort=title)", ReadRules.ALL);
+  }
+
+  /** An empty object, where another row has none, would tell that its write-only field has a value. */
+  @Test
+  void anObjectWithNothingButAWriteOnlyValueIsLeftOut() {
+    var raw = client.getDatabase(address.getDatabase()).getCollection(tasks.name());
+    String teamId = tasks.columns().get("teamId").name();
+    List<Document> places =
+        List.of(new Document("code", "x"), new Document("city", "c").append("code", "x"));
+    try {
+      for (int i = 0; i < places.size(); i++) {
+        raw.insertOne(
+            new Document("id", FIRST + i)
+                .append("ref", "HIDES-" + i)
+                .append(teamId, FIRST)
+                .append("place", places.get(i)));
+      }
+      for (String select : List.of("id,place", "id,place.city")) {
+        List<?> rows =
+            (List<?>)
+                new TableReader(tasks, database)
+                    .query("teamId=" + FIRST + "&$sort=id&$select=" + select, ReadRules.ALL);
+        assertEquals(2, rows.size());
+        assertFalse(((Map<?, ?>) rows.get(0)).containsKey("place"));
+        assertEquals(Map.of("city", "c"), ((Map<?, ?>) rows.get(1)).get("place"));
+      }
+    } finally {
+      raw.deleteMany(new Document(teamId, FIRST));
+    }
   }
 
   /** The server refuses the second one at once: it is on this side to try it again. */
