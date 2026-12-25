@@ -119,6 +119,10 @@ public final class Grant {
             .toList());
   }
 
+  List<Scope> scopes() {
+    return scopes;
+  }
+
   /** The condition rows meet, or null for all rows. */
   public Map<String, Object> filter() {
     return filter;

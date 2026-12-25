@@ -78,6 +78,11 @@ class NoWayAroundTest {
           role("book-read", to("Book").read()),
           role("author-self", to("Author").write(u -> mine(1).writes("name", "students", "books").nestedWrites("students", "books"), Access.Op.UPDATE)),
           role("authors", to("Author").read()),
+          role("author-books", to("Author").read(u -> Scope.ALL.loads("books"))),
+          role("author-books-author", to("Author").read(u -> Scope.ALL.loads("books", "books.author"))),
+          role("book-below", to("Book").read(u -> Scope.ALL.without("author.country"))),
+          role("author-below", to("Author").read(u -> Scope.ALL.related("books", Scope.ALL.without("author.country")))),
+          role("book-typo", to("Book").read(u -> Scope.ALL.without("titel"))),
           role("author-writer", to("Author").write(u -> mine(1).without("country"), Access.Op.UPDATE)),
           role("list", to("List").read(u -> Scope.ALL.without("look.icon"))),
           role("list-rows", to("List").read(u -> Scope.where(Map.of("look.icon", Map.of("$ne", "Secret"))))));
@@ -449,6 +454,33 @@ class NoWayAroundTest {
     send("PATCH", "person-name", "/people", "{\"nick\":\"P3\",\"contact\":{\"mail\":\"evil@x.nl\"}}");
     send("PATCH", "person", "/people", "{\"nick\":\"P3\",\"contact.mail\":\"evil@x.nl\"}");
     assertThat(get("person", "/people/one/P3").text).doesNotContain("evil");
+  }
+
+  @Test
+  void relationsThatAreNamedAreAllThatFiltersReach() throws Exception {
+    String through = "/authors/query?" + q("books=$some(author=$some(name!=zz))");
+    Answer refused = get("author-books,book-read", through);
+    assertThat(refused.status).as(refused.text).isEqualTo(403);
+    assertThat(refused.text).contains("ARBAC_CONTROL_VALUE_NOT_ALLOWED", "books.author");
+    for (Answer open :
+        List.of(
+            get("author-books,book-read", "/authors/query?" + q("books=$some(id!=0)")),
+            get("author-books-author,book-read", through))) {
+      assertThat(open.status).as(open.text).isEqualTo(200);
+    }
+  }
+
+  /** (the rows of the relation would have the field all the same) */
+  @Test
+  void aFieldHiddenBelowARelationIsAnErrorOfTheApp() throws Exception {
+    for (String path : List.of("/books/query", "/books/meta", "/books/one/1")) {
+      Answer answer = get("book-below,authors", path);
+      assertThat(answer.status).as(path).isEqualTo(500);
+      assertThat(answer.text).doesNotContain("country");
+    }
+    assertThat(get("author-below", "/authors/query").status).isEqualTo(500);
+    // (a name the table does not have is only told of in the log)
+    assertThat(get("book-typo", "/books/query").status).isEqualTo(200);
   }
 
   @Test

@@ -173,7 +173,8 @@ Whether `Ann@example.com` is found as `ann@example.com` is up to the database. P
 | `POST change-password` | `auth/change-password/flow` |
 | `POST add-mfa` | `auth/add-mfa/flow`: add, replace and remove second factors |
 | `GET status` | who is signed in, or 401 |
-| `POST refresh`, `POST logout` | new tokens; ends the session |
+| `POST refresh` | new tokens |
+| `POST logout` | ends the session. A program whose access token is over sends `{"refreshToken": "…"}` |
 | `GET sessions`, `DELETE sessions/{id}`, `DELETE sessions?others=true` | where the user is signed in |
 | `GET invite/post-redemption?uid=` | what to tell someone whose invitation was used |
 

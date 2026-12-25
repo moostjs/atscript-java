@@ -487,13 +487,18 @@ public final class Users<T extends AtModel> {
       throw e;
     }
     User<T> user = attempt.user;
-    if (!hashes.matches(password, user.hash())) {
+    if (!isPassword(password, user)) {
       hashes.evenOut(password, user.hash());
       throw failed(attempt, Type.INVALID_CREDENTIALS);
     }
     release(attempt);
     strengthen(user, password);
     return new SignIn<>(user, user.hasFactor(), user.lastLogin() == 0);
+  }
+
+  /** (an empty one is of nobody, also where a hash of it is stored) */
+  private boolean isPassword(String password, User<T> user) {
+    return hashes.matches(password, user.hash()) && !password.isEmpty();
   }
 
   private String noHash() {
@@ -564,7 +569,7 @@ public final class Users<T extends AtModel> {
   public User<T> reauthenticate(String id, String password) {
     noTransaction();
     Attempt<T> attempt = attempt(id, lockout);
-    if (!hashes.matches(password, attempt.user.hash())) {
+    if (!isPassword(password, attempt.user)) {
       throw failed(attempt, Type.INVALID_CREDENTIALS);
     }
     release(attempt);
@@ -812,6 +817,9 @@ public final class Users<T extends AtModel> {
 
   private Map<String, Object> checked(User<T> user, String next) {
     checkRules(next);
+    if (next.isEmpty()) {
+      throw new UserException(Type.POLICY_VIOLATION, Map.of("policies", List.of()));
+    }
     List<String> before = user.hashes();
     // (side by side: each takes its time)
     if (before.parallelStream().anyMatch(hash -> hashes.matches(next, hash))) {
@@ -1177,18 +1185,26 @@ public final class Users<T extends AtModel> {
   }
 
   /**
-   * Checks a code of the authenticator app that is being set up: {@link #confirmFactor} is to follow.
+   * Checks a code of the authenticator app that is being set up. The right one confirms it.
    *
    * @throws UserException {@code MFA_INVALID} or {@code MFA_NOT_CONFIGURED}
    */
   public void verifyNewTotp(String id, String code) {
-    Map<String, Object> factor = totp(get(id), false);
-    if (factor == null) {
-      throw new UserException(Type.MFA_NOT_CONFIGURED);
-    }
-    if (Totp.matching((String) factor.get("value"), code, clock) == null) {
-      throw new UserException(Type.MFA_INVALID);
-    }
+    // (checked as it is stored then: one that was set up in between has not been shown)
+    changeFactors(
+        id,
+        user -> {
+          Map<String, Object> factor = totp(user, false);
+          if (factor == null) {
+            throw new UserException(Type.MFA_NOT_CONFIGURED);
+          }
+          if (Totp.matching((String) factor.get("value"), code, clock) == null) {
+            throw new UserException(Type.MFA_INVALID);
+          }
+          return user.factorMaps().stream()
+              .map(one -> one == factor ? Values.with(one, "confirmed", true) : one)
+              .toList();
+        });
   }
 
   // ── Devices ───────────────────────────────────────────────────────────────

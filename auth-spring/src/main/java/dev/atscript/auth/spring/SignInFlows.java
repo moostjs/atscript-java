@@ -1,5 +1,6 @@
 package dev.atscript.auth.spring;
 
+import dev.atscript.AtDef;
 import dev.atscript.AtJson;
 import dev.atscript.AtModel;
 import dev.atscript.AtNode;
@@ -47,6 +48,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
@@ -87,6 +89,13 @@ final class SignInFlows<T extends AtModel> {
   private final String issuer;
   final AccountFlows<T> accounts;
   private final Map<SignInForm, AtType<Values>> forms = new EnumMap<>(SignInForm.class);
+
+  /** The forms with nothing but a button. They have the hidden field {@code confirmed}. */
+  private static final List<SignInForm> BUTTONS =
+      List.of(
+          SignInForm.LINK_OPENED, SignInForm.SESSION_LIMIT, SignInForm.SEND_CODE, SignInForm.REMOVE_FACTOR);
+
+  private final AtomicBoolean stepUpIgnored = new AtomicBoolean();
 
   /** What a form has: a type of its own, as the bundled forms have no classes. */
   record Values(Map<String, Object> map) {
@@ -150,6 +159,13 @@ final class SignInFlows<T extends AtModel> {
     }
     for (SignInForm form : SignInForm.values()) {
       forms.computeIfAbsent(form, one -> type(one.bundled()));
+    }
+    for (SignInForm form : BUTTONS) {
+      if (!forms.get(form).node().type().propNames().contains("confirmed")) {
+        throw new IllegalArgumentException(
+            "The form for " + form + " does not say that the user has clicked: it has to extend the one it "
+                + "replaces, which has the hidden field `confirmed`");
+      }
     }
     out.flow(AtSignIn.LOGIN, login())
         .flow(AtSignIn.CHANGE_PASSWORD, changePassword())
@@ -463,7 +479,46 @@ final class SignInFlows<T extends AtModel> {
     return refused(410, "Gone", "SIGN_IN_AGAIN");
   }
 
+  /**
+   * Reads a form that has nothing but a button. What was sent for another form is no click on it: the user
+   * is shown the form.
+   */
+  FormInput<Values> click(StepRun<SignInState> step, SignInForm form) {
+    if (step.input() instanceof Map<?, ?> input
+        && !input.containsKey("action")
+        && input.get("formData") != null
+        && !(input.get("formData") instanceof Map<?, ?> sent && "yes".equals(sent.get("confirmed")))) {
+      throw ask(step, form);
+    }
+    return read(step, form);
+  }
+
+  /** (a client may leave out what its form does not show; no answer to what it does show is not a "no") */
+  @SuppressWarnings("unchecked")
+  private void fillHidden(StepRun<SignInState> step, SignInForm form) {
+    if (!(step.input() instanceof Map<?, ?> input && input.get("formData") instanceof Map<?, ?> sent)) {
+      return;
+    }
+    SignInState state = step.context();
+    AtDef type = forms.get(form).node().type();
+    if (!state.asksConsents() && needs(type, "consents") && !sent.containsKey("consents")) {
+      ((Map<String, Object>) sent).put("consents", List.of());
+    }
+    boolean asksTrust =
+        !state.verified
+            && Boolean.TRUE.equals(state.asksTrust)
+            && !Boolean.TRUE.equals(state.newPassword);
+    if (!asksTrust && needs(type, "rememberDevice") && !sent.containsKey("rememberDevice")) {
+      ((Map<String, Object>) sent).put("rememberDevice", false);
+    }
+  }
+
+  private static boolean needs(AtDef type, String field) {
+    return type.propNames().contains(field) && !type.prop(field).optional();
+  }
+
   FormInput<Values> read(StepRun<SignInState> step, SignInForm form) {
+    fillHidden(step, form);
     FormInput<Values> out = step.read(forms.get(form));
     if (out.action() == null) {
       app.received(step.context(), form, out.values());
@@ -494,7 +549,8 @@ final class SignInFlows<T extends AtModel> {
       SignInMessage.Kind kind, String method, String to, String code, String link, Duration time) {
     Translation now = translating.current();
     return new SignInMessage(
-        kind, method, to, code, link, time, now == null ? null : now.language());
+        kind, method, to, code, link, time, now == null ? null : now.language(),
+        kind == SignInMessage.Kind.NEW_DEVICE ? browser() : null);
   }
 
   static String masked(String method, String address) {
@@ -725,12 +781,38 @@ final class SignInFlows<T extends AtModel> {
     state.newPassword = state.passwordReason != null;
     state.consents = List.copyOf(app.consents(state));
     state.trust = app.trust(state);
+    if (state.trust != TrustDevices.NO && !users.knowsDevices()) {
+      LOG.error(
+          "Browsers are to be trusted, but there is no secret for their cookies, so none is: call "
+              + "deviceSecret(...) where the Users are built");
+      state.trust = TrustDevices.NO;
+    }
     state.needsEmail = app.needsEmail(state);
     state.needsPhone = app.needsPhone(state);
     User<T> user = users.get(state.userId);
     state.hadFactor = !factors(user, null).isEmpty();
     state.factors = app.factors(state);
+    if (state.factors.need() == Factors.Need.NONE && !stepUpIgnored.get() && asksInVain(state)) {
+      tellIgnored();
+    }
     return null;
+  }
+
+  /** (asked for the log only: the sign-in does not depend on it) */
+  private boolean asksInVain(SignInState state) {
+    try {
+      return app.stepUp(state) != null;
+    } catch (RuntimeException e) {
+      return false;
+    }
+  }
+
+  private void tellIgnored() {
+    if (!stepUpIgnored.getAndSet(true)) {
+      LOG.warn(
+          "stepUp() asks for a second factor, but factors() offers none: the user signs in without one. "
+              + "Offer at least one, or keep the user out in afterLogin()");
+    }
   }
 
   /** (where there is one second factor to set up, nobody is asked which) */
@@ -1260,11 +1342,14 @@ final class SignInFlows<T extends AtModel> {
   // ── A new second factor ───────────────────────────────────────────────────
 
   private static String mode(SignInState state) {
-    if (state.newMode == null) {
+    if (state.newMode == null || state.newMode.equals("optional")) {
+      // (one the app asks for in stepUp cannot be skipped)
       state.newMode =
           state.manages
               ? "manage"
-              : state.factors.need() == Factors.Need.REQUIRED ? "required" : "optional";
+              : state.factors.need() == Factors.Need.REQUIRED || state.stepUpReason != null
+                  ? "required"
+                  : "optional";
     }
     return state.newMode;
   }
@@ -1301,6 +1386,9 @@ final class SignInFlows<T extends AtModel> {
     state.newMethods = methods;
     if (methods.isEmpty()) {
       // (nothing to offer)
+      if (state.stepUpReason != null) {
+        tellIgnored();
+      }
       state.enrolled = true;
       state.handleDone = true;
       state.verified = true;
@@ -1366,7 +1454,8 @@ final class SignInFlows<T extends AtModel> {
 
   private Pause newFactorSend(StepRun<SignInState> step) {
     SignInState state = step.context();
-    if (app.isKnown(state, state.newMethod, state.newAddress)) {
+    // (that a link was handed over by whoever invites says nothing of an address)
+    if (!state.inviteReturned && app.isKnown(state, state.newMethod, state.newAddress)) {
       state.addressKnown = true;
     } else {
       sendTo(state, state.newMethod, state.newAddress, maySendTo(state, state.newAddress));
@@ -1562,7 +1651,7 @@ final class SignInFlows<T extends AtModel> {
     if (limit.refuses()) {
       return ask(step, SignInForm.SESSION_LIMIT).error(text("SESSION_LIMIT_REACHED"));
     }
-    if (read(step, SignInForm.SESSION_LIMIT).action() != null) {
+    if (click(step, SignInForm.SESSION_LIMIT).action() != null) {
       return ask(step, SignInForm.SESSION_LIMIT);
     }
     sessions.revokeAll(state.userId);
@@ -1595,8 +1684,14 @@ final class SignInFlows<T extends AtModel> {
 
   private Pause signIn(StepRun<SignInState> step) {
     SignInState state = step.context();
-    users.recordLogin(state.userId, false);
+    // (whom the app keeps out has not signed in yet)
     app.afterLogin(state);
+    try {
+      users.checkCanSignIn(state.userId);
+    } catch (UserException e) {
+      throw refused(403, "Forbidden", "AOOTH_ACCOUNT_CANNOT_SIGN_IN");
+    }
+    users.recordLogin(state.userId, false);
     if (users.knowsDevices()) {
       String token = cookie(set.devices().seenName());
       state.seen = token != null && users.isSeen(state.userId, token, set.devices().seenFor());
@@ -1757,7 +1852,7 @@ final class SignInFlows<T extends AtModel> {
   private Pause confirmSend(StepRun<SignInState> step) {
     SignInState state = step.context();
     if (app.asksBeforeSending(state)) {
-      FormInput<Values> in = read(step, SignInForm.SEND_CODE);
+      FormInput<Values> in = click(step, SignInForm.SEND_CODE);
       if ("cancel".equals(in.action())) {
         state.aborted = true;
         return null;
@@ -1881,7 +1976,7 @@ final class SignInFlows<T extends AtModel> {
       state.aborted = true;
       return null;
     }
-    FormInput<Values> in = read(step, SignInForm.REMOVE_FACTOR);
+    FormInput<Values> in = click(step, SignInForm.REMOVE_FACTOR);
     if ("cancel".equals(in.action())) {
       state.aborted = true;
       return null;

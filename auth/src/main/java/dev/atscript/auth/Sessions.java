@@ -59,6 +59,8 @@ public final class Sessions {
     REQUEST
   }
 
+  private static final System.Logger LOG = System.getLogger(Sessions.class.getName());
+
   /** The kind of someone who signed in. */
   public static final String SESSION = "session";
 
@@ -513,7 +515,12 @@ public final class Sessions {
         return next;
       }
     }
-    onReuse.accept(one);
+    try {
+      onReuse.accept(one);
+    } catch (RuntimeException e) {
+      // (the session ends all the same)
+      LOG.log(System.Logger.Level.ERROR, "The app failed to note that a refresh token was used again", e);
+    }
     if (one.sessionId() == null || refresh != null && refresh.endAll()) {
       revokeAll(one.userId());
     } else {
@@ -657,6 +664,17 @@ public final class Sessions {
   /** Ends a session of a user. */
   public void endSession(String userId, String sessionId) {
     sweep(userId, sessionId::equals);
+  }
+
+  /**
+   * Ends the session a token belongs to: an access token or a refresh token, also one that was used before.
+   * One nobody knows ends nothing.
+   */
+  public void endSessionOf(String token) {
+    SessionStore.Kept found = find(token);
+    if (found != null) {
+      endSession(found.credential().userId(), sessionOf(found));
+    }
   }
 
   /** Ends the sessions of a user but one, and gives how many. */

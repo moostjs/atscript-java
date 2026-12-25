@@ -167,7 +167,7 @@ class SignIn extends AuthWorkflow {
     }, users, auth, consents)
   }
   override async deliver(message: any) {
-    events.push(['message', KINDS[message.kind] ?? message.kind, message.channel, message.recipient, message.code ?? null, message.expiresInMs ?? null, message.url ?? null])
+    events.push(['message', KINDS[message.kind] ?? message.kind, message.channel, message.recipient, message.code ?? null, message.expiresInMs ?? null, message.url ?? null, message.deviceLabel ?? null])
   }
   override resolveMfaPolicy() {
     return { mode: ({ NONE: 'disabled', OFFERED: 'optional', REQUIRED: 'required' } as const)[policy.need], availableTransports: policy.methods, issuer: settings[current]!.issuer }
@@ -288,7 +288,7 @@ class Trigger extends WfTriggerProvider {
     this.outlets.push(createAuthEmailOutlet({
       buildMagicLinkUrl: (kind: string, token: string) => `https://app.example/${KINDS[kind]}?wfs=${token}`,
       magicLinkTtlMs: () => 0,
-      emailSender: { send: async (mail: any) => void events.push(['message', KINDS[mail.kind], 'email', mail.recipient, null, mail.expiresAt - now, mail.url]) },
+      emailSender: { send: async (mail: any) => void events.push(['message', KINDS[mail.kind], 'email', mail.recipient, null, mail.expiresAt - now, mail.url, mail.deviceLabel ?? null]) },
     } as never))
   }
   override wfStateSecret() {
@@ -416,12 +416,14 @@ async function input(form: string, context: any, person: TPerson, other: TPerson
     return { newPassword, confirmPassword: chance(0.92) ? newPassword : 'other' }
   }
   const address = (method: string) => (method === 'email' ? pick([person.email, ` new.${person.email} `, 'not one', `${person.name}@other.example`]) : pick(['+31 6 1234 5678', '+49 (30) 123-456', '123', 'x']))
+  // (what was sent for another form is no click)
+  const clicked = () => ({ formData: chance(0.9) ? { confirmed: 'yes' } : pick([{}, { confirmed: 'no' }, { code: '000000' }]) })
   const leave = ['cancel', 'skip', 'useDifferentMethod']
   switch (form) {
     case 'MagicLinkRequestForm':
       return send({ identifier: pick([person.name, person.email, ` ${person.email.toUpperCase()} `, other.email, 'nobody']) })
     case 'MagicLinkConfirmForm':
-      return { formData: {} }
+      return clicked()
     case 'EmailIdentifierForm':
       if (chance(0.04)) return act('backToLogin')
       return send({ email: chance(0.8) ? pick([person.email, person.email.toUpperCase()]) : pick(['nobody@example.com', person.name, other.email]) })
@@ -497,9 +499,9 @@ async function input(form: string, context: any, person: TPerson, other: TPerson
     case 'StepUpConfirmForm':
     case 'RemoveMfaConfirmForm':
       if (chance(0.12)) return act(pick(['cancel', 'useDifferentMethod']))
-      return { formData: {} }
+      return clicked()
     default:
-      return { formData: {} }
+      return clicked()
   }
 }
 

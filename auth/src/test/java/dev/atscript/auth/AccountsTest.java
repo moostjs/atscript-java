@@ -344,6 +344,32 @@ class AccountsTest {
   }
 
   @Test
+  void nobodyHasAnEmptyPassword() {
+    JdbcDatabase database = Recorded.database("empty.db");
+    Users<Row> users = users(database, new Lockout(50, MINUTE));
+    String id = ann(users).id();
+    assertEquals(UserException.Type.POLICY_VIOLATION, refused(() -> users.setPassword(id, "")));
+    // (one that another program has stored signs nobody in)
+    users.update(id, Map.of("password", Map.of("hash", PasswordHashes.DEFAULT.withWork(16, 1, 1).hash(""))));
+    assertEquals(UserException.Type.INVALID_CREDENTIALS, refused(() -> users.login("ann", "")));
+    assertEquals(UserException.Type.INVALID_CREDENTIALS, refused(() -> users.reauthenticate(id, "")));
+  }
+
+  @Test
+  void aTokenOfAnotherKindIsNoSession() {
+    JdbcDatabase database = Recorded.database("empty.db");
+    Sessions sessions =
+        Sessions.in(new TableSessions(Recorded.SESSIONS, database)).refresh(Refresh.sliding(MINUTE)).build();
+    Tokens tokens = sessions.start("u");
+    Rows.of(Recorded.SESSIONS, database).updateMany(Map.of("userId", "u"), Map.of("kind", "magic-link"));
+    assertTrue(sessions.look(tokens.access()).isEmpty());
+    assertThrows(TokenException.class, () -> sessions.refresh(tokens.refresh()));
+    assertTrue(sessions.of("u").isEmpty());
+    sessions.revokeAll("u");
+    assertEquals(0, Rows.of(Recorded.SESSIONS, database).find(Map.of()).size());
+  }
+
+  @Test
   void aCodeIsGoodOnce() throws Exception {
     Users<Row> users = users(Recorded.database("empty.db"), new Lockout(50, MINUTE));
     String id = ann(users).id();
@@ -351,7 +377,7 @@ class AccountsTest {
     users.addFactor(id, new SecondFactor(SecondFactor.TOTP, false, secret));
     assertFalse(users.get(id).hasFactor());
     users.verifyNewTotp(id, Totp.code(secret, Clock.systemUTC()));
-    users.confirmFactor(id, SecondFactor.TOTP);
+    assertTrue(users.get(id).hasFactor());
     assertTrue(users.login("ann", "right").factorDue());
     String code = Totp.code(secret, Clock.systemUTC());
     List<Boolean> out =
@@ -441,7 +467,11 @@ class AccountsTest {
       Sessions sessions =
           Sessions.in(store)
               .refresh(new Refresh(MINUTE, Refresh.Rotation.ALWAYS, Duration.ZERO, false))
-              .onReuse(one -> told.add(one.userId()))
+              .onReuse(
+                  one -> {
+                    told.add(one.userId());
+                    throw new IllegalStateException("no mail today");
+                  })
               .build();
       Tokens other = sessions.start("u");
       String stolen = sessions.start("u").refresh();

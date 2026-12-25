@@ -352,7 +352,10 @@ class AccessTest {
             Map.of(
                 "message", "Not authorized", "code", "ARBAC_NOT_AUTHORIZED", "statusCode", 401L,
                 "error", "Unauthorized"));
-    assertThat(get("broken", "/tickets/query")).isEqualTo(nobody);
+    // (nobody is sent to sign in again because the database is down)
+    Answer broken = get("broken", "/tickets/query");
+    assertThat(broken.status).isEqualTo(500);
+    assertThat(broken.text).doesNotContain("fire");
     assertThat(get("unheard-of", "/tickets/query").status).isEqualTo(403);
     for (String path : List.of("/board/meta", "/levels/query", "/tickets/export", "/tools/choose")) {
       assertThat(get(null, path).status).as(path).isEqualTo(401);

@@ -1,6 +1,8 @@
 package dev.atscript.auth.spring;
 
 import dev.atscript.db.RequestException;
+import java.net.InetAddress;
+import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
 import java.security.GeneralSecurityException;
 import java.security.MessageDigest;
@@ -8,6 +10,7 @@ import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.Base64;
+import java.util.HexFormat;
 import java.util.Locale;
 import java.util.Map;
 import javax.crypto.Mac;
@@ -95,7 +98,28 @@ final class SignInCodes {
   }
 
   private String mine(String key, String ip) {
-    return key + ":" + sha256(ip);
+    return key + ":" + client(ip);
+  }
+
+  /** Who asks, for what is counted. */
+  static String client(String ip) {
+    return sha256(network(ip));
+  }
+
+  /** The /64 of an IPv6 address: one connection has all addresses in it. */
+  static String network(String ip) {
+    if (ip.indexOf(':') < 0) {
+      return ip;
+    }
+    try {
+      // (no name has a colon: nothing is looked up)
+      byte[] address = InetAddress.getByName(ip.split("%", 2)[0]).getAddress();
+      return address.length == 4
+          ? InetAddress.getByAddress(address).getHostAddress()
+          : HexFormat.of().formatHex(address, 0, 8);
+    } catch (UnknownHostException e) {
+      return ip;
+    }
   }
 
   private void refuseTooMany(String target, String ip) {

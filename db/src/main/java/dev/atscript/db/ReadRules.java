@@ -75,7 +75,9 @@ public interface ReadRules {
   /**
    * Called for each relation a query of a client loads the rows of, or filters by, before anything
    * else of the query is looked at. An exception refuses the query. For what is used of the related
-   * rows, the rules for these are asked.
+   * rows, the rules for these are asked as well.
+   *
+   * @param relation its path: {@code author}, and {@code author.books} for one used inside of that
    */
   default void uses(String relation) {}
 

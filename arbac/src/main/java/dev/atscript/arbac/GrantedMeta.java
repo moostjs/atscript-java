@@ -254,6 +254,7 @@ final class GrantedMeta {
                 Map<String, Object> only = with(field, "writeOnly", true);
                 only.put("filterable", false);
                 only.put("sortable", false);
+                only.keySet().removeAll(List.of("groupable", "numeric", "bucketable", "geo"));
                 fields.put(path, only);
               }
             });

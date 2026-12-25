@@ -7,9 +7,22 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class MemoryCountersTest {
+  /** (one connection has all addresses of a /64) */
+  @Test
+  void manyAddressesOfOneClientAreOne() {
+    assertThat(SignInCodes.network("2001:db8:1:2::1"))
+        .isEqualTo(SignInCodes.network("2001:DB8:1:2:ffff:0:0:9%en0"))
+        .isNotEqualTo(SignInCodes.network("2001:db8:1:3::1"));
+    assertThat(SignInCodes.network("::ffff:203.0.113.9")).isEqualTo("203.0.113.9");
+    for (String as : List.of("203.0.113.9", "", "unknown", "a:b")) {
+      assertThat(SignInCodes.network(as)).isEqualTo(as);
+    }
+  }
+
   private long now = 1000;
 
   private final Clock clock =

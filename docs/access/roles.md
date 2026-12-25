@@ -41,6 +41,9 @@ Role<Staff> agent = Role.<Staff>named("agent")
 - A hidden field does not exist for the user: not in rows, `/meta`, filters or sorting.
 - Hiding a foreign key (`authorId`) does not hide the relation (`author`), and the related row tells the same. To keep it from someone, hide both.
 - With `.only`, related rows carry their id where it is named, where the request asks for it, or where it is what they are joined by.
+- `.without("author.salary")` is refused where `author` is a relation: every request that asks this role gets a 500, and the log says what to write. Hide the field with `.related("author", Scope.ALL.without("salary"))`, or where the role reads the other table.
+- A field the table does not have hides nothing. The log warns of it once.
+- `.loads("books")` counts for filters as well. A filter that goes on to the author of a book needs `"books.author"` too.
 - Without `.related`, a relation shows what the user may read of the other table. Without a right to read that one, the relation does not exist.
 
 ### What a write changes

@@ -204,7 +204,8 @@ class RecordedSignInTest {
       EVENTS.add(
           Arrays.asList(
               "message", message.kind().name(), message.method(), message.recipient(), message.code(),
-              message.expiresIn() == null ? null : message.expiresIn().toMillis(), message.link()));
+              message.expiresIn() == null ? null : message.expiresIn().toMillis(), message.link(),
+              message.device()));
     }
 
     @Override

@@ -176,11 +176,57 @@ class AuthControllerTest {
     assertThat(response.getHeaders("Set-Cookie")).hasSize(2).allMatch(one -> one.contains("Max-Age=0"));
     refused(ask(get("/who"), tokens), 401, "AOOTH_CREDENTIAL_INVALID");
     refused(ask(post("/api/auth/refresh"), tokens), 401, "INVALID_REFRESH_TOKEN");
-    MockHttpServletResponse late = ask(post("/api/auth/logout"), tokens);
+    MockHttpServletResponse late =
+        ask(post("/api/auth/logout").cookie(new Cookie("aooth_session", tokens.access())), null);
     refused(late, 401, "AOOTH_NOT_AUTHENTICATED");
     // (the browser may still have a token to refresh the session with)
     assertThat(late.getHeaders("Set-Cookie")).hasSize(2).allMatch(one -> one.contains("Max-Age=0"));
     assertThat(ask(get("/who"), other).getStatus()).isEqualTo(200);
+  }
+
+  @Test
+  void aRefreshTokenAloneEndsItsSession() throws Exception {
+    // (also one that was used before)
+    Tokens first = sessions.start(ann);
+    Tokens next = sessions.refresh(first.refresh());
+    sessions.revoke(first.access());
+    MockHttpServletResponse program =
+        ask(
+            post("/api/auth/logout")
+                .contentType(JSON)
+                .content(AtJson.write(Map.of("refreshToken", first.refresh()))),
+            null);
+    assertThat(body(program)).isEqualTo(Map.of("ok", true));
+    assertThat(sessions.look(next.access())).isEmpty();
+    refused(ask(post("/api/auth/refresh"), next), 401, "INVALID_REFRESH_TOKEN");
+    // (it says nothing of the browser that sends it)
+    assertThat(program.getHeaders("Set-Cookie")).isEmpty();
+    // a browser, by its cookie
+    Tokens browser = sessions.start(ann);
+    MockHttpServletResponse response =
+        ask(post("/api/auth/logout").cookie(new Cookie("aooth_refresh", browser.refresh())), null);
+    assertThat(body(response)).isEqualTo(Map.of("ok", true));
+    assertThat(response.getHeaders("Set-Cookie")).hasSize(2);
+    assertThat(sessions.look(browser.access())).isEmpty();
+    // (but not for a page of another site)
+    Tokens kept = sessions.start(ann);
+    refused(
+        ask(
+            post("/api/auth/logout")
+                .header("Sec-Fetch-Site", "cross-site")
+                .cookie(new Cookie("aooth_refresh", kept.refresh())),
+            null),
+        401,
+        "AOOTH_NOT_AUTHENTICATED");
+    assertThat(sessions.look(kept.access())).isPresent();
+    // (the button of a plain page sends a form, and a token may be no text)
+    assertThat(
+            ask(post("/api/auth/logout").contentType("application/x-www-form-urlencoded"), kept).getStatus())
+        .isEqualTo(200);
+    refused(
+        ask(post("/api/auth/logout").contentType(JSON).content("{\"refreshToken\":{\"$ne\":\"\"}}"), null),
+        401,
+        "AOOTH_NOT_AUTHENTICATED");
   }
 
   @Test

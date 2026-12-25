@@ -33,10 +33,11 @@ public final class PasswordRule {
    * A rule of the app, checked on the server.
    *
    * @param description what the form lists: {@code "Not the name of the company"}
-   * @param message what someone is told whose password is not like that
+   * @param message what someone is told whose password is not like that; null for the description
    */
   public static PasswordRule of(String description, String message, Predicate<String> check) {
-    return new PasswordRule(null, description, message, Map.of(), check, null);
+    return new PasswordRule(
+        null, description, message == null || message.isEmpty() ? description : message, Map.of(), check, null);
   }
 
   /**

@@ -43,9 +43,17 @@ final class UsedRelations {
         });
   }
 
+  private void named(String around, ReadRules rules) {
+    of.forEach(
+        (name, inside) -> {
+          rules.uses(around + name);
+          inside.named(around + name + ".", rules);
+        });
+  }
+
   /** Those of related rows only where there is such a relation for this request. */
   void tell(AtTable table, ReadRules rules) {
-    of.keySet().forEach(rules::uses);
+    named("", rules);
     of.forEach(
         (name, inside) -> {
           AtTable.Relation relation = table.relationNamed(name);

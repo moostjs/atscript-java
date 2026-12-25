@@ -25,8 +25,8 @@ protected Factors factors(SignInState state) {
 
 | Method | |
 | --- | --- |
-| `trust` | `TrustDevices.ASK` or `ALWAYS`: no second factor in the same browser for `atscript.auth.devices.trusted-for` (a day) |
-| `stepUp` | a reason to show a factor again, as for a sign-in from an unusual place. A trusted browser is not enough then |
+| `trust` | `TrustDevices.ASK` or `ALWAYS`: no second factor in the same browser for `atscript.auth.devices.trusted-for` (a day). It needs the `deviceSecret` of the `Users`; without it no browser is trusted, and the log says so |
+| `stepUp` | a reason to show a factor again, as for a sign-in from an unusual place. A trusted browser is not enough then, and a user without a factor has to set one up. With `Factors.none()` it has no effect, and the log warns of that |
 | `fixedFactors` | factors the user can neither remove nor replace |
 | `addressOf` | the address of a factor where the user has no choice, as that of their company |
 | `needsEmail`, `needsPhone` | the user has to give an address when they sign in, and show that it is theirs |
@@ -98,6 +98,8 @@ protected void received(SignInState state, SignInForm form, Map<String, Object> 
 }
 ```
 
+The forms with nothing but a button (`LINK_OPENED`, `SESSION_LIMIT`, `SEND_CODE`, `REMOVE_FACTOR`) have a hidden field `confirmed` that says the user has clicked. A form of the app in their place keeps it by extending them; without it the app does not start. A client that is written by hand sends `{"formData": {"confirmed": "yes"}}`.
+
 `firstLogin` is for more forms before a user signs in for the first time. It is a step as in any [workflow](/workflows/forms): return `step.ask(Welcome.class)` until the user has sent it, and then null.
 
 ::: warning
@@ -106,7 +108,7 @@ protected void received(SignInState state, SignInForm form, Map<String, Object> 
 
 ## Messages
 
-`deliver` gets a `SignInMessage`: its `kind`, the `method` (`email` or `sms`), the `recipient`, a `code` or a `link`, how long that is good, and the `language` of the request. The app writes the text. If it throws, the error goes to the log, and the user reads that nothing was sent and can ask again. Texts of forms and errors are translated as [elsewhere](/guide/setup), by a `Translator` with the codes of aooth.
+`deliver` gets a `SignInMessage`: its `kind`, the `method` (`email` or `sms`), the `recipient`, a `code` or a `link`, how long that is good, and the `language` of the request. One about a sign-in from a new device has the `device`, such as `Firefox on Windows`. The app writes the text. If it throws, the error goes to the log, and the user reads that nothing was sent and can ask again. Texts of forms and errors are translated as [elsewhere](/guide/setup), by a `Translator` with the codes of aooth.
 
 ## See also
 

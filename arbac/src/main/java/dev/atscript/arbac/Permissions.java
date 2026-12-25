@@ -23,6 +23,8 @@ import java.util.function.Supplier;
  * only.
  */
 public final class Permissions<A> {
+  private static final System.Logger LOG = System.getLogger(Permissions.class.getName());
+
   private record Question(GovernedTable table, String action) {}
 
   private final Arbac<A> arbac;
@@ -53,9 +55,61 @@ public final class Permissions<A> {
       GovernedTable.Name name = table.name(action);
       grants.put(
           question,
-          arbac.evaluate(name.resource(), name.action(), subject, table::fieldsIn));
+          arbac.evaluate(
+              name.resource(),
+              name.action(),
+              subject,
+              table::fieldsIn,
+              grant -> checkFields(grant, table.table(), name)));
     }
     return grants.get(question);
+  }
+
+  /** (a fixed list has no relations) */
+  private void checkFields(Grant grant, AtTable table, GovernedTable.Name name) {
+    if (table != null) {
+      grant.scopes().forEach(scope -> checkFields(scope, table, name));
+    }
+  }
+
+  /**
+   * Looks at the fields a scope names. One that is hidden below a relation would not be: its rows follow
+   * {@link Scope#related}, or what the role may read of the other table. A name the table does not have is
+   * only told of, as a rule may be for several tables.
+   */
+  private void checkFields(Scope scope, AtTable table, GovernedTable.Name name) {
+    for (String path : scope.projection.paths) {
+      AtTable.Relation relation = table.relation(path);
+      if (scope.projection.mode == Projection.Mode.EXCEPT
+          && relation != null
+          && !relation.name().equals(path)) {
+        throw new IllegalStateException(
+            "A role hides \"" + path + "\" for \"" + name.action() + "\" on \"" + name.resource()
+                + "\", but \"" + relation.name() + "\" is a relation, and its rows would still have it. Write "
+                + ".related(\"" + relation.name() + "\", Scope.ALL.without(\""
+                + path.substring(relation.name().length() + 1)
+                + "\")), or hide it where the role reads the other table");
+      }
+      if (!table.exists(path)) {
+        tables.known(
+            "no field " + table.type().id() + " " + path,
+            () -> {
+              LOG.log(
+                  System.Logger.Level.WARNING,
+                  "A role names the field \"{0}\", which {1} does not have: it neither shows nor hides anything",
+                  path,
+                  table.type().id());
+              return true;
+            });
+      }
+    }
+    scope.related.forEach(
+        (relation, inside) -> {
+          AtTable.Relation found = table.relation(relation);
+          if (found != null && found.name().equals(relation)) {
+            checkFields(inside, table.related(found), name);
+          }
+        });
   }
 
   /** {@link #grant(GovernedTable, String)}, refusing the request if there is none. */
@@ -124,6 +178,7 @@ public final class Permissions<A> {
    * so are the values of {@link Grant#set()}.
    */
   public <T extends AtModel> Rows<T> rows(Rows<T> all, Grant grant) {
+    checkFields(grant, all.table(), new GovernedTable.Name(all.table().type().id(), "rows"));
     return all.within(
         grant.filter(),
         new GrantedWrites(all.table(), grant, this, true),

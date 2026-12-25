@@ -11,6 +11,7 @@ import java.time.Duration;
  * @param link for the user to open, or null. It is good once
  * @param expiresIn how long the code or the link is good, or null
  * @param language the one of the request where the app has a {@link dev.atscript.Translator}, or null
+ * @param device for {@link Kind#NEW_DEVICE}: what the user knows it by, as {@code Firefox on Windows}; or null
  */
 public record SignInMessage(
     Kind kind,
@@ -19,7 +20,8 @@ public record SignInMessage(
     String code,
     String link,
     Duration expiresIn,
-    String language) {
+    String language,
+    String device) {
   public enum Kind {
     /** A code to sign in with. */
     CODE,

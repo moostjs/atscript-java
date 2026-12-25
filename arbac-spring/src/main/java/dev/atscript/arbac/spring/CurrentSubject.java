@@ -22,7 +22,10 @@ import dev.atscript.arbac.UserTable;
  */
 @FunctionalInterface
 public interface CurrentSubject<A> {
-  /** Null when nobody is signed in: the request is answered with 401. */
+  /**
+   * Null when nobody is signed in, or the user is not there any more: the request is answered with 401. What
+   * it throws is an error of the server.
+   */
   Subject<A> get();
 
   /** The user in a table with the name that Spring Security knows them by. */

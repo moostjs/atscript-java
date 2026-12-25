@@ -100,8 +100,11 @@ public final class TableSessions implements SessionStore {
     return rows.first(Map.of("token", key)).map(AtModel::toMap).filter(this::live).map(this::read).orElse(null);
   }
 
+  /** (a token the app has stored with a kind of its own, as for a link in an email, is nobody's session) */
   private boolean live(Map<String, Object> row) {
-    return Values.number(row.get("expiresAt")) > clock.millis();
+    Object kind = row.get("kind");
+    return (kind == null || kind.equals("access") || kind.equals("refresh"))
+        && Values.number(row.get("expiresAt")) > clock.millis();
   }
 
   private Credential read(Map<String, Object> row) {

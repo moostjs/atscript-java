@@ -250,7 +250,7 @@ final class AccountFlows<T extends AtModel> {
     boolean bound = login && set.links().sameBrowser();
     String key = SignInCodes.sha256((login ? "login|" : "recovery|") + who);
     // (who asks elsewhere does not keep the user from asking)
-    String here = key + ":" + SignInCodes.sha256(SignInFlows.ip());
+    String here = key + ":" + SignInCodes.client(SignInFlows.ip());
     boolean first =
         counters.hit("link:" + here, set.codes().resendAfter()) == 1
             && state.linkAddress != null
@@ -313,7 +313,7 @@ final class AccountFlows<T extends AtModel> {
   /** A program that looks at links opens them as well: only the button uses one up. */
   private Pause linkOpened(StepRun<SignInState> step) {
     SignInState state = step.context();
-    if (flows.read(step, SignInForm.LINK_OPENED).action() != null) {
+    if (flows.click(step, SignInForm.LINK_OPENED).action() != null) {
       return flows.ask(step, SignInForm.LINK_OPENED);
     }
     state.linkOpened = true;
@@ -583,8 +583,9 @@ final class AccountFlows<T extends AtModel> {
   private void signIn(StepRun<SignInState> step, User<T> user, String message) {
     SignInState state = step.context();
     state.firstLogin = user.lastLogin() == 0;
-    users.recordLogin(user.id(), false);
+    // (whom the app keeps out has not signed in yet)
     app.afterLogin(state);
+    users.recordLogin(user.id(), false);
     if (!maySignIn(users.get(user.id()))) {
       throw inactive();
     }
@@ -702,7 +703,7 @@ final class AccountFlows<T extends AtModel> {
   }
 
   private static RequestException inactive() {
-    return RequestException.forbidden("Account is not active", null, null);
+    return SignInFlows.refused(403, "Forbidden", "AOOTH_ACCOUNT_NOT_ACTIVE");
   }
 
   /** The new user signs in by themselves. */
@@ -741,6 +742,12 @@ final class AccountFlows<T extends AtModel> {
     SignInForm form = SignInForm.INVITATION;
     Session session = AtAuthController.signedIn();
     if (!app.mayInvite(state, session)) {
+      throw SignInFlows.refused(403, "Forbidden", "AOOTH_INVITE_NOT_ALLOWED");
+    }
+    // (what the app has noted when the form was opened is about who did)
+    if (state.inviter == null) {
+      state.inviter = session.userId();
+    } else if (!state.inviter.equals(session.userId())) {
       throw SignInFlows.refused(403, "Forbidden", "AOOTH_INVITE_NOT_ALLOWED");
     }
     state.rolesToGive = List.copyOf(app.rolesToGive(state, session));
@@ -846,6 +853,7 @@ final class AccountFlows<T extends AtModel> {
     state.inviteReturned = app.returnsInvitations(state);
     // (what follows is for someone else)
     state.rolesToGive = null;
+    state.inviter = null;
     flows.once(step);
     Duration time = set.links().invitationTime();
     return Pause.outlet(

@@ -81,6 +81,9 @@ public final class SignInState {
 
   // An invitation
   boolean invited;
+  /** Who has opened the form. */
+  String inviter;
+
   List<String> rolesToGive;
   List<String> roles;
   String inviteNonce;

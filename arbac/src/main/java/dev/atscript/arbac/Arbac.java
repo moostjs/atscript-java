@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.regex.Pattern;
@@ -45,17 +46,24 @@ public final class Arbac<A> {
 
   /** What the subject may do of an action, or null if nothing. */
   public Grant evaluate(String resource, String action, Subject<A> subject) {
-    return evaluate(resource, action, subject, path -> List.of());
+    return evaluate(resource, action, subject, path -> List.of(), grant -> {});
   }
 
-  /** {@code children}: as in {@link Projection#intersect}, for a credential that hides fields. */
+  /**
+   * {@code children}: as in {@link Projection#intersect}, for a credential that hides fields. {@code
+   * check}: looks at what the roles say before that is one.
+   */
   Grant evaluate(
       String resource,
       String action,
       Subject<A> subject,
-      Function<String, List<String>> children) {
+      Function<String, List<String>> children,
+      Consumer<Grant> check) {
     Grant full =
         evaluate(resource, action, subject.roles(), subject.id(), subject.attributes());
+    if (full != null) {
+      check.accept(full);
+    }
     Subject.Narrowing<A> narrowing = subject.narrowing();
     if (full == null || narrowing == null) {
       return full;
@@ -76,7 +84,11 @@ public final class Arbac<A> {
             narrowing.attributes() == null
                 ? subject.attributes()
                 : Subject.once(() -> narrowing.attributes().apply(subject.attributes().get())));
-    return narrowed == null ? null : full.and(narrowed, children);
+    if (narrowed == null) {
+      return null;
+    }
+    check.accept(narrowed);
+    return full.and(narrowed, children);
   }
 
   private Grant evaluate(

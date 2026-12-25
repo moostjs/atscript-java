@@ -46,7 +46,7 @@ import org.springframework.web.bind.annotation.RequestParam;
  * <caption>The endpoints</caption>
  * <tr><td>{@code GET status}</td><td>who is signed in, or 401</td></tr>
  * <tr><td>{@code POST refresh}</td><td>new tokens for the refresh token</td></tr>
- * <tr><td>{@code POST logout}</td><td>ends the session</td></tr>
+ * <tr><td>{@code POST logout}</td><td>ends the session, also with nothing but a refresh token</td></tr>
  * <tr><td>{@code GET sessions}</td><td>where the user is signed in</td></tr>
  * <tr><td>{@code DELETE sessions/{id}}</td><td>ends one of these sessions</td></tr>
  * <tr><td>{@code DELETE sessions?others=true}</td><td>ends all but the current one</td></tr>
@@ -239,15 +239,40 @@ public abstract class AtAuthController implements SmartInitializingSingleton {
 
   @AuthPaths.Open
   @PostMapping("logout")
-  ResponseEntity<byte[]> logout(HttpServletRequest request, HttpServletResponse response) {
+  ResponseEntity<byte[]> logout(
+      HttpServletRequest request,
+      HttpServletResponse response,
+      @RequestBody(required = false) byte[] body) {
+    Session session = current();
+    String sent = sent(object(body));
     // (also when the access token is over: the browser may still have one to refresh it with)
     // (but not for a page of another site that sends the browser here)
-    if (!SessionCookies.fromElsewhere(request)) {
+    if (!SessionCookies.fromElsewhere(request) && (session != null || sent == null)) {
       cookies.clear(request, response);
     }
-    Session session = signedIn();
-    sessions.endSession(session.userId(), session.sessionId());
+    String token = sent == null ? cookies.refresh(request) : sent;
+    if (token == null) {
+      session = signedIn();
+    }
+    if (session != null) {
+      sessions.endSession(session.userId(), session.sessionId());
+    }
+    if (token != null) {
+      sessions.endSessionOf(token);
+    }
     return json(Map.of("ok", true));
+  }
+
+  /** What was sent, or null for anything but a JSON object: a button of a plain page sends a form. */
+  @SuppressWarnings("unchecked")
+  private static Map<String, Object> object(byte[] body) {
+    try {
+      return body != null && AtJson.parse(new String(body, StandardCharsets.UTF_8)) instanceof Map<?, ?> out
+          ? (Map<String, Object>) out
+          : null;
+    } catch (IllegalArgumentException e) {
+      return null;
+    }
   }
 
   /** @param kind the kinds of sessions, separated by commas; those of people by default */

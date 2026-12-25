@@ -174,6 +174,8 @@ class SignInTest {
     boolean signsInRecovered;
     boolean again;
     boolean chooses;
+    boolean returnsLinks;
+    boolean known;
     RuntimeException sendsNothing;
     final BlockingQueue<Thread> senders = new LinkedBlockingQueue<>();
     final List<SignInMessage> sent = new ArrayList<>();
@@ -210,6 +212,16 @@ class SignInTest {
     @Override
     protected boolean mayInvite(SignInState state, Session by) {
       return invites;
+    }
+
+    @Override
+    protected boolean returnsInvitations(SignInState state) {
+      return returnsLinks;
+    }
+
+    @Override
+    protected boolean isKnown(SignInState state, String method, String address) {
+      return known;
     }
 
     @Override
@@ -318,6 +330,7 @@ class SignInTest {
     app.recovery = RecoveryWay.CODE;
     app.inBackground = false;
     app.invites = app.takesSignUps = app.signsInRecovered = app.chooses = false;
+    app.returnsLinks = app.known = false;
     app.again = true;
     app.sendsNothing = null;
     app.senders.clear();
@@ -421,6 +434,7 @@ class SignInTest {
         .hasRootCauseMessage("no");
     assertThat(sessions.of(ann)).isEmpty();
     assertThat(jar).isEmpty();
+    assertThat(users.get(ann).lastLogin()).as("the first time is still to come").isZero();
   }
 
   /** (in @aooth/auth-moost the browser is enough) */
@@ -463,8 +477,8 @@ class SignInTest {
     assertThat(form(two)).isEqualTo("ManageMfaForm");
     one = send("add-mfa", one, Map.of("operation", "remove:email"));
     two = send("add-mfa", two, Map.of("operation", "remove:totp"));
-    assertThat(send("add-mfa", one, Map.of())).containsEntry("data", Map.of("removed", true, "method", "email"));
-    assertThat(send("add-mfa", two, Map.of()))
+    assertThat(send("add-mfa", one, CLICK)).containsEntry("data", Map.of("removed", true, "method", "email"));
+    assertThat(send("add-mfa", two, CLICK))
         .containsEntry("data", Map.of("added", false, "reason", "last-required-factor"));
     assertThat(users.get(ann).factors()).extracting(SecondFactor::name).containsExactly("totp");
   }
@@ -534,6 +548,9 @@ class SignInTest {
   private static final Map<String, Object> PASSWORDS =
       Map.of("newPassword", "longer99", "confirmPassword", "longer99", "consents", List.of());
 
+  /** What the button of a form sends that has nothing else. */
+  private static final Map<String, Object> CLICK = Map.of("confirmed", "yes");
+
   private Map<String, Object> askForLink(String name) throws Exception {
     Map<String, Object> asked = begin("trigger", "auth/login/flow");
     asked = ask("trigger", Map.of("wfs", asked.get("wfs"), "input", Map.of("action", "magicLink")), 201);
@@ -564,7 +581,15 @@ class SignInTest {
     // (a mail program that looks at the page does not use it up)
     assertThat(form(open(link()))).isEqualTo("MagicLinkConfirmForm");
     assertThat(form(open(link()))).isEqualTo("MagicLinkConfirmForm");
-    assertThat(map(send("trigger", link(), Map.of()).get("data"))).containsEntry("userId", ann);
+    // (nor does what was sent for another form)
+    Map<String, Object> no = Map.of("confirmed", "no");
+    for (Map<String, Object> other : List.of(Map.<String, Object>of(), code("123456"), no)) {
+      Map<String, Object> again = send("trigger", link(), other);
+      assertThat(form(again)).isEqualTo("MagicLinkConfirmForm");
+      assertThat(again.toString()).doesNotContain("rror");
+    }
+    assertThat(sessions.of(ann)).isEmpty();
+    assertThat(map(send("trigger", link(), CLICK).get("data"))).containsEntry("userId", ann);
     ask("trigger", link(), 410);
   }
 
@@ -574,7 +599,7 @@ class SignInTest {
     askForLink("ann");
     users.setVerifiedEmail(ann, "ann@new.example");
     open(link());
-    assertThat(message(send("trigger", link(), Map.of())))
+    assertThat(message(send("trigger", link(), CLICK)))
         .isEqualTo("This link is invalid or has expired. Please request a new one.");
     assertThat(sessions.of(ann)).isEmpty();
   }
@@ -586,7 +611,7 @@ class SignInTest {
     send("trigger", begin("trigger", "auth/recovery/flow"), Map.of("email", "ann@example.com"));
     users.update(ann, Map.of("email", "ann@new.example"));
     open(link());
-    assertThat(message(send("trigger", link(), Map.of())))
+    assertThat(message(send("trigger", link(), CLICK)))
         .isEqualTo("This link is invalid or has expired. Please request a new one.");
     assertThat(users.get(ann).verifiedEmail()).isNull();
     users.update(ann, Map.of("email", "ann@example.com"));
@@ -595,7 +620,7 @@ class SignInTest {
     app.sent.clear();
     send("trigger", begin("trigger", "auth/recovery/flow"), Map.of("email", "ann@example.com"));
     open(link());
-    assertThat(form(send("trigger", link(), Map.of()))).isEqualTo("SetPasswordForm");
+    assertThat(form(send("trigger", link(), CLICK))).isEqualTo("SetPasswordForm");
   }
 
   @Test
@@ -621,7 +646,7 @@ class SignInTest {
     assertThat(app.sent.get(0).recipient()).isEqualTo("ann@example.com");
     assertThat(app.sent.get(0).link()).startsWith("https://app.example/recover?from=mail&wfs=").endsWith("#form");
     open(link());
-    Map<String, Object> asked = send("trigger", link(), Map.of());
+    Map<String, Object> asked = send("trigger", link(), CLICK);
     assertThat(form(asked)).isEqualTo("SetPasswordForm");
     ask("trigger", link(), 410);
     assertThat(sessions.of(ann)).hasSize(1);
@@ -659,6 +684,64 @@ class SignInTest {
     ask("trigger", start, 403);
     ask("trigger", Map.of("wfs", asked.get("wfs"), "input", Map.of("formData", form)), 403);
     assertThat(users.findByHandle("bea@example.com")).isEmpty();
+  }
+
+  @Test
+  void aFormToInviteIsForWhoHasOpenedIt() throws Exception {
+    app.invites = true;
+    jar.put("aooth_session", sessions.start(ann).access());
+    Map<String, Object> asked = begin("trigger", "auth/invite/start");
+    Map<String, Object> form = Map.of("email", "bea@example.com", "roles", List.of("editor"));
+    jar.put("aooth_session", sessions.start("carl").access());
+    assertThat(ask("trigger", Map.of("wfs", asked.get("wfs"), "input", Map.of("formData", form)), 403))
+        .containsEntry("code", "AOOTH_INVITE_NOT_ALLOWED");
+    assertThat(users.findByHandle("bea@example.com")).isEmpty();
+  }
+
+  /** (whoever invites has the link then: the address is not theirs to vouch for) */
+  @Test
+  void aLinkThatIsHandedOverConfirmsNoAddress() throws Exception {
+    app.invites = app.returnsLinks = app.known = true;
+    app.factors = Factors.required("email");
+    jar.put("aooth_session", sessions.start(ann).access());
+    Map<String, Object> form = Map.of("email", "bea@example.com", "roles", List.of("editor"));
+    String link = (String) map(send("trigger", begin("trigger", "auth/invite/start"), form).get("data")).get("inviteLink");
+    jar.clear();
+    Map<String, Object> asked = open(Map.of("wfs", link.substring(link.indexOf("wfs=") + 4)));
+    asked = send("trigger", asked, PASSWORDS);
+    assertThat(form(asked)).isEqualTo("EnrollAddressForm");
+    asked = send("trigger", asked, Map.of("address", "bea@example.com"));
+    assertThat(form(asked)).isEqualTo("EnrollConfirmForm");
+    assertThat(users.findByHandle("bea@example.com").orElseThrow().hasFactor()).isFalse();
+  }
+
+  @Test
+  void aFactorTheAppInsistsOnCannotBeSkipped() throws Exception {
+    app.factors = Factors.offered("email", "totp");
+    Map<String, Object> skip = Map.of("action", "skip");
+    Map<String, Object> asked = login();
+    assertThat(told(asked).get("mfaEnroll").toString()).contains("optional");
+    assertThat(resend(asked, skip, 201)).containsKey("data");
+    jar.clear();
+    app.stepUp = "unusual";
+    asked = resend(login(), skip, 201);
+    assertThat(form(asked)).isEqualTo("EnrollPickMethodForm");
+    assertThat(told(asked).get("mfaEnroll").toString()).contains("required");
+    asked = resend(asked, skip, 201);
+    assertThat(asked).doesNotContainKey("data");
+  }
+
+  @Test
+  void whatAFormDoesNotShowMayBeLeftOut() throws Exception {
+    users.addFactor(ann, new SecondFactor("totp", true, SECRET));
+    app.factors = Factors.offered("totp");
+    assertThat(send("trigger", login(), Map.of("code", Totp.code(SECRET, Clock.systemUTC())))).containsKey("data");
+    // (what it shows needs an answer)
+    app.trust = TrustDevices.ASK;
+    jar.clear();
+    Map<String, Object> asked = login();
+    String code = Totp.code(SECRET, Clock.offset(Clock.systemUTC(), Duration.ofSeconds(30)));
+    assertThat(send("trigger", asked, Map.of("code", code))).doesNotContainKey("data");
   }
 
   @Test
@@ -932,6 +1015,21 @@ class SignInTest {
   @Import({Base.class, Auth.class, SignIn.class})
   static class WithoutStates {}
 
+  @Import({Base.class, Auth.class, WithoutAButton.SignIn.class})
+  static class WithoutAButton {
+    static class SignIn extends SignInTest.SignIn {
+      @Override
+      protected Map<SignInForm, Class<?>> forms() {
+        return Map.of(SignInForm.LINK_OPENED, OwnLoginForm.class);
+      }
+    }
+
+    @Bean
+    HeldStates states(Database database) {
+      return new HeldStates(new TableStates(AppState.TYPE, database), Duration.ofHours(1));
+    }
+  }
+
   private static org.springframework.context.ConfigurableApplicationContext run(
       Class<?> app, String... properties) {
     List<String> all = new ArrayList<>(List.of(properties));
@@ -945,6 +1043,8 @@ class SignInTest {
         "Signing in needs a secret: set atscript.workflow.secret to what `openssl rand -hex 32` gives");
     assertThatThrownBy(() -> run(WithoutStates.class, "atscript.workflow.secret=" + "0123456789abcdef".repeat(4)))
         .hasMessageContaining("HeldStates");
+    assertThatThrownBy(() -> run(WithoutAButton.class, "atscript.workflow.secret=" + "0123456789abcdef".repeat(4)))
+        .hasStackTraceContaining("The form for LINK_OPENED does not say that the user has clicked");
     try (var context = run(WithoutSignIn.class)) {
       MockMvc web =
           MockMvcBuilders.webAppContextSetup((WebApplicationContext) context)

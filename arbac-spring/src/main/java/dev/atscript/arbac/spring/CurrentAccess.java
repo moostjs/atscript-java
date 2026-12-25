@@ -9,8 +9,6 @@ import dev.atscript.arbac.Subject;
 import dev.atscript.db.RequestException;
 import dev.atscript.db.Rows;
 import java.util.List;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.web.context.request.RequestAttributes;
 import org.springframework.web.context.request.RequestContextHolder;
 
@@ -27,7 +25,6 @@ import org.springframework.web.context.request.RequestContextHolder;
  * @param <A> what is known about a user
  */
 public final class CurrentAccess<A> {
-  private static final Logger LOG = LoggerFactory.getLogger(CurrentAccess.class);
   private static final String KEPT = CurrentAccess.class.getName();
 
   private final Arbac<A> arbac;
@@ -108,23 +105,11 @@ public final class CurrentAccess<A> {
   }
 
   private Subject<A> asked() {
-    Subject<A> out;
-    try {
-      out = subject.get();
-    } catch (RequestException e) {
-      throw e;
-    } catch (RuntimeException e) {
-      // (what went wrong is nothing to tell someone who may not even be signed in)
-      LOG.warn("It could not be found out who a request is from", e);
-      throw unknown();
-    }
+    // (what goes wrong here is an error of the server: to sign in again would not help)
+    Subject<A> out = subject.get();
     if (out == null) {
-      throw unknown();
+      throw RequestException.unauthorized("Not authorized", "ARBAC_NOT_AUTHORIZED");
     }
     return out;
-  }
-
-  private static RequestException unknown() {
-    return RequestException.unauthorized("Not authorized", "ARBAC_NOT_AUTHORIZED");
   }
 }

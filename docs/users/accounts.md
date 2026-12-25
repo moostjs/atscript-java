@@ -21,7 +21,7 @@ atscript.auth.links:
 
 - Only the pages in use are needed. Without one, asking for such a link fails with an exception that names the property.
 - A user gets 10 links to sign in with an hour, and as many for a forgotten password (`atscript.auth.links.sent`); up to three times as many when they are asked for from different places.
-- Opening a link does not use it up, as mail programs open links to check them. The button on the page does, or for an invitation the new password.
+- Opening a link does not use it up, as mail programs open links to check them. The button on the page does, which sends `{"formData": {"confirmed": "yes"}}`, or for an invitation the new password.
 
 ## A forgotten password
 
@@ -113,7 +113,7 @@ protected List<String> rolesToGive(SignInState state, Session by) {
 }
 ```
 
-Nobody may invite others until `mayInvite` says so. It is asked at the start and again when the form is sent. `by` can also be a token of another kind, such as one for scripts: look at `by.kind()` if only people may.
+Nobody may invite others until `mayInvite` says so. It is asked at the start and again when the form is sent, and so is `rolesToGive`. The form works only for the user who opened it. `by` can also be a token of another kind, such as one for scripts: look at `by.kind()` if only people may.
 
 A user who may invite others fills in the form of `auth/invite/start`. The new user is stored, not active yet, and gets a link of kind `INVITATION`. There they choose a password and, if `factors` says so, a second factor.
 
@@ -124,7 +124,7 @@ Return only roles this user may give. Otherwise an editor could invite an admin.
 | Method | Default | |
 | --- | --- | --- |
 | `newUser` | nothing | more fields of the new user. `state.email()` and `state.roles()` are what was filled in; the chosen roles go to the field `roles` |
-| `returnsInvitations` | no | the link is shown to who invites, to hand it over, and no message is sent |
+| `returnsInvitations` | no | the link is shown to who invites, to hand it over, and no message is sent. It does not confirm the address |
 | `invitesAgain` | yes | someone invited already gets another link, and the older one is good no more |
 | `choosesUsername` | no | the new user chooses a name to sign in with; otherwise it is their address. The address goes to the field with `@aooth.user.email` |
 | `signsInAfterInvitation` | yes | the new user is signed in at once |
