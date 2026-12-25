@@ -403,10 +403,22 @@ class WorkflowControllerTest {
             201,
             Map.of(
                 "wfid", "drafts/edit",
-                "input", Map.of("action", "save", "formData", Map.of("pages", 3, "other", 1))));
+                "input",
+                    Map.of(
+                        "action", "save",
+                        "formData", Map.of("pages", 3, "title", "", "guests", List.of(), "other", 1))));
     assertThat(told(saved)).isEqualTo(Map.of("errors", Map.of("__form", "Saved so far")));
     Map<String, Object> sent =
-        ask(201, Map.of("wfs", saved.get("wfs"), "input", form("title", "A book", "pages", 3)));
+        ask(
+            201,
+            Map.of(
+                "wfs", saved.get("wfs"),
+                "input",
+                    form(
+                        "title", "A book", "pages", 3, "mail", "a@b.co", "size", "s",
+                        "price", "1.5", "nick", "Al", "terms", true,
+                        "guests", List.of(Map.of("name", "Ann", "age", 3)),
+                        "spot", List.of(1, 2), "contact", "x")));
     assertThat(map(sent.get("data"))).containsEntry("title", "A book");
     assertThat(ask(201, Map.of("wfs", saved.get("wfs"), "input", Map.of("action", "cancel"))))
         .isEqualTo(Map.of("finished", true, "aborted", true, "reason", "cancelled"));
