@@ -20,6 +20,8 @@ import dev.atscript.auth.Users;
 import dev.atscript.db.Database;
 import dev.atscript.db.Rows;
 import dev.atscript.workflow.HeldStates;
+import dev.atscript.workflow.StoredState;
+import dev.atscript.workflow.SealedStates;
 import dev.atscript.workflow.Pause;
 import dev.atscript.workflow.StepRun;
 import dev.atscript.workflow.TableStates;
@@ -696,6 +698,27 @@ class SignInTest {
     assertThat(ask("trigger", Map.of("wfs", asked.get("wfs"), "input", Map.of("formData", form)), 403))
         .containsEntry("code", "AOOTH_INVITE_NOT_ALLOWED");
     assertThat(users.findByHandle("bea@example.com")).isEmpty();
+  }
+
+  /** (one that was open while the server got this version) */
+  @Test
+  void aFormToInviteThatDoesNotSayWhoHasOpenedItIsRefused() throws Exception {
+    app.invites = true;
+    jar.put("aooth_session", sessions.start(ann).access());
+    String token = (String) begin("trigger", "auth/invite/start").get("wfs");
+    int dot = token.indexOf('.');
+    SealedStates states = new SealedStates("0123456789abcdef".repeat(4), Duration.ofHours(1));
+    StoredState state = states.look(token.substring(dot + 1)).state();
+    Map<String, Object> context = new LinkedHashMap<>(map(state.context()));
+    assertThat(context.remove("inviter")).isEqualTo(ann);
+    String old = states.keep(new StoredState(state.flow(), context, state.indexes(), state.meta()), 0, null);
+    Map<String, Object> form = Map.of("email", "bea@example.com", "roles", List.of("editor"));
+    assertThat(
+            ask(
+                "trigger",
+                Map.of("wfs", token.substring(0, dot + 1) + old, "input", Map.of("formData", form)),
+                403))
+        .containsEntry("code", "AOOTH_INVITE_NOT_ALLOWED");
   }
 
   /** (whoever invites has the link then: the address is not theirs to vouch for) */

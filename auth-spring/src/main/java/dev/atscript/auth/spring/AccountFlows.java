@@ -745,9 +745,9 @@ final class AccountFlows<T extends AtModel> {
       throw SignInFlows.refused(403, "Forbidden", "AOOTH_INVITE_NOT_ALLOWED");
     }
     // (what the app has noted when the form was opened is about who did)
-    if (state.inviter == null) {
+    if (state.inviter == null && !step.resumed()) {
       state.inviter = session.userId();
-    } else if (!state.inviter.equals(session.userId())) {
+    } else if (!session.userId().equals(state.inviter)) {
       throw SignInFlows.refused(403, "Forbidden", "AOOTH_INVITE_NOT_ALLOWED");
     }
     state.rolesToGive = List.copyOf(app.rolesToGive(state, session));
