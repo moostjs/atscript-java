@@ -186,6 +186,7 @@ public final class TableReader {
         page(found, controls, source.sorting.orderBy(controls), excerpt, rules),
         limit,
         skip,
+        rules,
         relations.plan(table, request.with, rules),
         listed(request, rules, actionRules));
   }
@@ -209,6 +210,7 @@ public final class TableReader {
         ? (Object) source.count(where, near, limit)
         : loaded(
             columns,
+            rules,
             relations.plan(table, request.with, rules),
             listed(request, rules, actionRules),
             keys -> source.near(columns.columns(), keys, where, near, order, limit, started(skip)));
@@ -251,6 +253,7 @@ public final class TableReader {
       List<Map<String, Object>> data =
           loaded(
               columns,
+              rules,
               relations.plan(table, request.with, rules),
               listed(request, rules, actionRules),
               keys -> source.near(columns.columns(), keys, around, near, order, limit, started(skip)));
@@ -263,6 +266,7 @@ public final class TableReader {
             page(found, controls, source.sorting.pageOrder(controls), excerpt, rules),
             limit,
             skip,
+            rules,
             relations.plan(table, request.with, rules),
             listed(request, rules, actionRules));
     return page(
@@ -321,6 +325,7 @@ public final class TableReader {
     List<Map<String, Object>> data =
         loaded(
             columns,
+            rules,
             relations.plan(table, request.with, rules),
             listed(request, rules, actionRules),
             keys -> source.near(columns.columns(), keys, where, near, List.of(), limit, skip));
@@ -387,6 +392,7 @@ public final class TableReader {
               new Page(none, source.where(key, rules), List.of(), false, null),
               1L,
               null,
+              rules,
               with,
               listed);
       if (!found.isEmpty()) {
@@ -683,9 +689,16 @@ public final class TableReader {
   }
 
   private List<Map<String, Object>> rows(
-      Selected columns, Page page, Long limit, Long skip, List<Load> with, RowActions listed) {
+      Selected columns,
+      Page page,
+      Long limit,
+      Long skip,
+      ReadRules rules,
+      List<Load> with,
+      RowActions listed) {
     return loaded(
         columns,
+        rules,
         with,
         listed,
         keys ->
@@ -695,6 +708,7 @@ public final class TableReader {
   /** The rows {@code read} gives for the columns it is to read too, and what belongs to them. */
   private List<Map<String, Object>> loaded(
       Selected columns,
+      ReadRules rules,
       List<Load> with,
       RowActions listed,
       Function<List<AtColumn>, RowSource.Found> read) {
@@ -717,6 +731,7 @@ public final class TableReader {
     if (listed != null) {
       listed.addTo(found);
     }
+    HiddenObjects.leaveOut(found.rows(), table, rules, with);
     table.host().fill(found, columns, host);
     if (last != null && !found.rows().isEmpty()) {
       last.accept(found.rows());

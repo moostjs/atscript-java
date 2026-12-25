@@ -108,6 +108,19 @@ class MongoTest {
         assertFalse(((Map<?, ?>) rows.get(0)).containsKey("place"));
         assertEquals(Map.of("city", "c"), ((Map<?, ?>) rows.get(1)).get("place"));
       }
+      // (for those who may not see the city it is as if there were no place at all)
+      ReadRules rules =
+          new ReadRules() {
+            @Override
+            public boolean visible(String path) {
+              return !path.equals("place.city");
+            }
+          };
+      List<?> rows =
+          (List<?>)
+              new TableReader(tasks, database)
+                  .query("teamId=" + FIRST + "&$sort=id&$select=id,place", rules);
+      assertEquals(List.of(Set.of("id"), Set.of("id")), rows.stream().map(row -> ((Map<?, ?>) row).keySet()).toList());
     } finally {
       raw.deleteMany(new Document(teamId, FIRST));
     }

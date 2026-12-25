@@ -41,12 +41,6 @@ final class MongoRows extends RowSource {
     final AtColumn column;
     final Map<String, Field> fields = new LinkedHashMap<>();
 
-    /**
-     * An object that may be missing, with a field in it that is never read: left out where nothing else is
-     * in it, or it would tell that this field has a value.
-     */
-    boolean hides;
-
     Field(String name, AtColumn column) {
       this.name = name;
       this.column = column;
@@ -86,25 +80,6 @@ final class MongoRows extends RowSource {
       around.put(column, all);
     }
     objects = known;
-    for (String path : table.objects().keySet()) {
-      Field object = known.get(path);
-      if (object != null
-          && missing(path)
-          && table.below(path).stream().anyMatch(one -> one.writeOnly() || one.sealed())) {
-        object.hides = true;
-      }
-    }
-  }
-
-  /** Whether a row may be without an object, or without one around it. */
-  private boolean missing(String path) {
-    for (int dot = path.length(); dot > 0; dot = path.lastIndexOf('.', dot - 1)) {
-      if (table.objects().getOrDefault(path.substring(0, dot), AtTable.Empty.REQUIRED)
-          != AtTable.Empty.REQUIRED) {
-        return true;
-      }
-    }
-    return false;
   }
 
   // ── Conditions ────────────────────────────────────────────────────────────
@@ -614,10 +589,7 @@ final class MongoRows extends RowSource {
             }
           } else if (whole.contains(field)
               || wanted.contains(field) && !(field.column != null && field.column.encrypted())) {
-            Object shown = shown(field, stored, wanted, whole);
-            if (!field.hides || !(shown instanceof Map<?, ?> object && object.isEmpty())) {
-              out.put(field.name, shown);
-            }
+            out.put(field.name, shown(field, stored, wanted, whole));
           }
         });
     return out;

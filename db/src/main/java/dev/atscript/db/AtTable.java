@@ -82,6 +82,7 @@ public final class AtTable {
   private final Set<String> wholeObjects;
 
   private volatile FieldGate gate;
+  private volatile HiddenObjects hidden;
 
   private AtTable(AtNode type, Map<AtNode, AtTable> known) {
     this.type = type;
@@ -320,6 +321,11 @@ public final class AtTable {
   /** Known paths without a column of their own: those inside JSON columns. */
   Set<String> inside() {
     return inside;
+  }
+
+  HiddenObjects hiddenObjects() {
+    HiddenObjects known = hidden;
+    return known != null ? known : (hidden = new HiddenObjects(this));
   }
 
   /** The fields that are never read back, as annotated: those inside JSON columns too. */
