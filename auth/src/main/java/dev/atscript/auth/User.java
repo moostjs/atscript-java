@@ -18,6 +18,7 @@ public final class User<T extends AtModel> {
   private final Map<String, Object> account;
   private final Map<String, Object> password;
   private final Map<String, Object> mfa;
+  private final List<Map<String, Object>> passkeys;
 
   User(T row) {
     this.row = row;
@@ -25,6 +26,7 @@ public final class User<T extends AtModel> {
     this.account = Values.map(values.get("account"));
     this.password = Values.map(values.get("password"));
     this.mfa = Values.map(values.get("mfa"));
+    this.passkeys = Values.maps(values.get("passkeys"));
   }
 
   /** The row of the table, with the fields of the app. */
@@ -111,12 +113,14 @@ public final class User<T extends AtModel> {
     return hasPasskey() || factors().stream().anyMatch(SecondFactor::confirmed);
   }
 
-  /**
-   * Whether the user has a passkey, from a server with TypeScript on the same table. This library cannot check
-   * one: do not let someone in with their password alone who has no other second factor.
-   */
+  /** Whether the user has a passkey. */
   public boolean hasPasskey() {
-    return values.get("passkeys") instanceof List<?> passkeys && !passkeys.isEmpty();
+    return !passkeyMaps().isEmpty();
+  }
+
+  /** The passkeys, the oldest first. */
+  public List<Passkey> passkeys() {
+    return passkeyMaps().stream().map(Passkey::of).toList();
   }
 
   /** The devices that need no second factor any more. */
@@ -156,6 +160,10 @@ public final class User<T extends AtModel> {
 
   List<Map<String, Object>> factorMaps() {
     return Values.maps(mfa.get("methods"));
+  }
+
+  List<Map<String, Object>> passkeyMaps() {
+    return passkeys;
   }
 
   List<Map<String, Object>> deviceMaps(String list) {

@@ -18,6 +18,14 @@ public final class UserException extends RuntimeException {
     PASSWORD_IN_HISTORY("PASSWORD_IN_HISTORY", "Password was recently used"),
     MFA_INVALID("MFA_INVALID", "Invalid MFA code"),
     MFA_NOT_CONFIGURED("MFA_NOT_CONFIGURED", "MFA method is not configured"),
+    PASSKEY_INVALID("PASSKEY_INVALID", "This passkey was not accepted. Please try again."),
+    PASSKEY_EXPIRED("PASSKEY_EXPIRED", "This took too long. Please try again."),
+    PASSKEY_ALREADY_ADDED("PASSKEY_ALREADY_ADDED", "This passkey is already added"),
+    PASSKEY_LIMIT_REACHED("PASSKEY_LIMIT_REACHED", "Too many passkeys. Remove one first."),
+    PASSKEY_NOT_FOUND("PASSKEY_NOT_FOUND", "Passkey not found"),
+    LAST_SIGN_IN_METHOD(
+        "LAST_SIGN_IN_METHOD",
+        "Cannot remove your only sign-in method. Set a password first, or link another provider."),
     BUSY("AOOTH_USER_CAS_EXHAUSTED", "Update conflict — please retry");
 
     private final String code;
@@ -57,7 +65,8 @@ public final class UserException extends RuntimeException {
 
   /**
    * More about it: {@code lockEnds} for a lock, in milliseconds since 1970 and 0 for one without end,
-   * its {@code reason}, and the {@code policies} a password was checked by.
+   * its {@code reason}, and the {@code policies} a password was checked by. The {@code reason} of a
+   * refused passkey is for the log of the server only.
    */
   public Map<String, Object> details() {
     return details == null ? Map.of() : details;
@@ -73,8 +82,14 @@ public final class UserException extends RuntimeException {
   public RequestException answer() {
     int status =
         switch (type) {
-          case NOT_FOUND -> 404;
-          case ALREADY_EXISTS, USERNAME_TAKEN, BUSY -> 409;
+          case NOT_FOUND, PASSKEY_NOT_FOUND -> 404;
+          case ALREADY_EXISTS,
+                  USERNAME_TAKEN,
+                  PASSKEY_ALREADY_ADDED,
+                  PASSKEY_LIMIT_REACHED,
+                  LAST_SIGN_IN_METHOD,
+                  BUSY ->
+              409;
           case INACTIVE, LOCKED -> 403;
           case POLICY_VIOLATION -> 422;
           default -> 400;

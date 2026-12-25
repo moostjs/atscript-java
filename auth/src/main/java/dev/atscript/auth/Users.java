@@ -428,7 +428,7 @@ public final class Users<T extends AtModel> {
    * @param change the patch, or null for none
    * @return whether something was changed
    */
-  private boolean change(String id, int retries, Function<User<T>, Map<String, Object>> change) {
+  boolean change(String id, int retries, Function<User<T>, Map<String, Object>> change) {
     for (int i = 0; i < retries; i++) {
       User<T> user = get(id);
       Map<String, Object> patch = change.apply(user);
@@ -679,6 +679,20 @@ public final class Users<T extends AtModel> {
     return Values.of("locked", false, "lockReason", "", "lockEnds", 0, "failedLoginAttempts", 0);
   }
 
+  /**
+   * @return what lifts a lock that is over; empty without one
+   * @throws UserException {@code INACTIVE} or {@code LOCKED}
+   */
+  Map<String, Object> usable(User<T> user) {
+    if (!user.active()) {
+      throw new UserException(Type.INACTIVE);
+    }
+    if (user.locked() && holds(user)) {
+      throw locked(user);
+    }
+    return user.locked() ? unlocked() : new LinkedHashMap<>();
+  }
+
   private boolean holds(User<T> user) {
     return !(user.lockEnds() > 0 && user.lockEnds() < clock.millis());
   }
@@ -844,7 +858,7 @@ public final class Users<T extends AtModel> {
     return changed(password);
   }
 
-  private static Map<String, Object> untrusted(User<?> user, Map<String, Object> patch) {
+  static Map<String, Object> untrusted(User<?> user, Map<String, Object> patch) {
     if (!user.trustedDevices().isEmpty()) {
       patch.put("trustedDevices", List.of());
     }
@@ -1027,7 +1041,7 @@ public final class Users<T extends AtModel> {
   }
 
   /**
-   * Invites someone again. If a link has set a password already, everything starts over: without
+   * Invites someone again. Passkeys added with an earlier link are removed. If a link has set a password already, everything starts over: without
    * password, second factors and devices.
    *
    * @param patch the new mark {@code account.inviteNonce}, and what else changes
@@ -1041,10 +1055,14 @@ public final class Users<T extends AtModel> {
           if (!user.invited()) {
             return null;
           }
-          if (user.initialPassword()) {
-            return patch;
-          }
           Map<String, Object> out = new LinkedHashMap<>(patch);
+          if (user.hasPasskey()) {
+            // (of whoever had an earlier link: each one is enough to sign in)
+            out.put("passkeys", List.of());
+          }
+          if (user.initialPassword()) {
+            return out;
+          }
           out.put("password", initial);
           out.put("mfa", noFactors());
           out.put("account", Values.with(Values.map(patch.get("account")), "verifiedEmail", null));
@@ -1080,12 +1098,15 @@ public final class Users<T extends AtModel> {
           List<Map<String, Object>> next = change.apply(user);
           Map<String, Object> mfa = Values.of("methods", next);
           String chosen = user.defaultFactor();
-          if (chosen != null && next.stream().noneMatch(one -> chosen.equals(one.get("name")))) {
+          if (chosen != null
+              && !chosen.equals(Passkeys.FACTOR)
+              && next.stream().noneMatch(one -> chosen.equals(one.get("name")))) {
             mfa.put("defaultMethod", "");
           }
           Map<String, Object> patch = Values.of("mfa", mfa);
           // (those there are did not show a second factor: none was asked for)
-          return !user.hasFactor() && next.stream().anyMatch(one -> Values.is(one.get("confirmed")))
+          return user.factors().stream().noneMatch(SecondFactor::confirmed)
+                  && next.stream().anyMatch(one -> Values.is(one.get("confirmed")))
               ? untrusted(user, patch)
               : patch;
         });
@@ -1144,14 +1165,14 @@ public final class Users<T extends AtModel> {
   }
 
   /**
-   * @param name the factor to ask for first, or null for none
+   * @param name the factor to ask for first, {@link Passkeys#FACTOR} for the passkeys, or null for none
    * @throws UserException {@code MFA_NOT_CONFIGURED}
    */
   public void setDefaultFactor(String id, String name) {
     change(
         id,
         user -> {
-          if (name != null) {
+          if (name != null && !(name.equals(Passkeys.FACTOR) && user.hasPasskey())) {
             each(user, name, one -> one);
           }
           return Map.of("mfa", Values.of("defaultMethod", name == null ? "" : name, "autoSend", false));
