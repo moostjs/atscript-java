@@ -468,7 +468,7 @@ public final class WorkflowTrigger {
       boolean same =
           pause.strategy().equals(usedStrategy) && !outlet.elsewhere() && !pause.renewed();
       Map<String, Object> meta = meta(usedMeta, pause.outlet(), run);
-      long over = pause.expiresAt();
+      long over = pause.expiresAt(strategy);
       if (same) {
         if (restores != null && usedMeta.get(RESTORES) instanceof Number count) {
           meta.put(RESTORES, count);

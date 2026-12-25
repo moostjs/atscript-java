@@ -1,6 +1,7 @@
 {
  "INVALID_CREDENTIALS": "Invalid credentials",
  "AOOTH_ACCOUNT_LOCKED": "Account locked, please try again later",
+ "PASSKEY_INVALID": "This passkey was not accepted. Please try again.",
  "INVALID_PASSWORD": "Invalid password",
  "INCORRECT_PASSWORD": "Incorrect password",
  "SESSION_LIMIT_REACHED": "Session limit reached",
@@ -33,6 +34,7 @@
  "MFA_METHOD_TOTP": "Authenticator app",
  "MFA_METHOD_EMAIL": "Email code",
  "MFA_METHOD_SMS": "Text-message code",
+ "MFA_METHOD_PASSKEY": "Passkey",
  "MFA_METHOD_ADDED": "{method} added.",
  "MFA_METHOD_UPDATED": "{method} updated.",
  "MFA_METHOD_REMOVED": "{method} removed.",

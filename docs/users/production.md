@@ -95,6 +95,8 @@ A client can send the headers of a request and keep the body back for minutes. I
 
 A Java server and one with `@aooth/auth-moost` can share the tables of users and sessions, and users stay signed in at both. The one with TypeScript needs `tokens: { hashAtRest: true }`; until all its sessions are over, use `Sessions…keys(Keys.MIGRATING)`.
 
+Passkeys work on the TypeScript server only. An account that has a passkey and no other second factor cannot sign in at a Java server that asks for second factors: it answers 403 `AOOTH_ACCOUNT_CANNOT_SIGN_IN`. With an authenticator app or a code added as well, the user can sign in at both. In code of your own, look at `user.hasPasskey()`.
+
 One thing is stricter in Java: `login` and the other methods named above refuse to run in a transaction.
 
 ## See also

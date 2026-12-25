@@ -23,6 +23,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -322,6 +323,42 @@ class StatesTest {
       for (int i = 0; i < 2; i++) {
         trigger.handle(WorkflowRequest.of(sent(token, "x")));
         assertEquals(over, states.look(raw).expiresAt());
+      }
+    }
+  }
+
+  /** Each answer would let it wait anew. */
+  @SuppressWarnings({"unchecked", "rawtypes"})
+  @Test
+  void aWorkflowEndsWhenAStepSaysSo() {
+    Class<Map<String, Object>> context = (Class) Map.class;
+    for (boolean soon : new boolean[] {true, false}) {
+      Instant end = Instant.now().plus(soon ? Duration.ofMinutes(5) : Duration.ofDays(3));
+      Workflows workflows =
+          Workflows.builder()
+              .flow("ask", Flow.of(context).step("ask"))
+              .step(
+                  "ask",
+                  context,
+                  step -> {
+                    step.endsBy(end);
+                    step.input(Recorded.form("NameForm"));
+                    return null;
+                  })
+              .build();
+      for (Duration kept : new Duration[] {HOUR, null}) {
+        HeldStates states = new HeldStates(new MemoryStates(), kept);
+        WorkflowTrigger trigger = WorkflowTrigger.of(workflows).states(states).build();
+        String token =
+            (String)
+                map(trigger.handle(WorkflowRequest.of(new HashMap<>(Map.of("wfid", "ask")))).body())
+                    .get("wfs");
+        long over = states.look(token.substring("default.".length())).expiresAt();
+        if (soon || kept == null) {
+          assertEquals(end.toEpochMilli(), over);
+        } else {
+          assertTrue(Math.abs(over - System.currentTimeMillis() - kept.toMillis()) < 5000);
+        }
       }
     }
   }

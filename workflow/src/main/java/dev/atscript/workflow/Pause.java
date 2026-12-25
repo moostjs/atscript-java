@@ -37,6 +37,7 @@ public final class Pause extends RuntimeException {
   private transient String message;
   private transient Map<String, Object> params = Map.of();
   private long expiresAt;
+  private long latest;
   private String strategy;
   private boolean renewed;
 
@@ -153,6 +154,12 @@ public final class Pause extends RuntimeException {
         : expiresAt;
   }
 
+  /** The time to keep the state for, as {@link StateStrategy#keep} takes it. */
+  long expiresAt(StateStrategy strategy) {
+    long over = latest == 0 ? 0 : strategy.over(expiresAt);
+    return latest != 0 && (over == 0 || over > latest) ? latest : expiresAt;
+  }
+
   /** The name of the {@link StateStrategy} the state is kept with. */
   public String strategy() {
     return strategy;
@@ -182,6 +189,7 @@ public final class Pause extends RuntimeException {
       out = new Pause(HTTP, form, texts.form(form, types.of(form)), null, null, told);
     }
     out.expiresAt = expiresAt(run);
+    out.latest = run.latest;
     out.strategy = run.strategy;
     out.renewed = run.renewed;
     return out;

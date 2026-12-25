@@ -56,9 +56,11 @@ A user who is signed in adds, replaces and removes factors with `auth/add-mfa/fl
 | `Users…maxAge(…)` | a password has to be changed after this time |
 | `Users…lockout(…)` | when wrong passwords lock an account; after 10 for 15 minutes by default |
 | `mustChangePassword` | whether this user needs a new password now |
-| `atscript.auth.lockouts` | what is said of a locked account. `alike` (the default) counts the tries with every name, whether there is an account or not, so the message tells nobody which exist. Only a user locked by the app itself, as with `users.lock`, reads that at the first try |
+| `atscript.auth.lockouts` | what is said of a locked account. `alike` (the default) counts the tries with every name, whether there is an account or not, so the message tells nobody which exist. Only a user locked by the app itself, as with `users.lock`, reads that at the first try with the right password |
 
 A user with a second factor shows it before they choose a new password. Changing a password ends the other sessions of the user, unless `endsOtherSessions` says no.
+
+A sign-in that is left open ends a day after the password, code or link was accepted, whatever `atscript.workflow.expires-after` says. It ends at once with 410 `SIGN_IN_AGAIN` when the second factor it has shown is taken off the account.
 
 ## What users agree to
 

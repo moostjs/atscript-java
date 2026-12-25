@@ -22,6 +22,15 @@ public final class SignInState {
   /** The one of the password that was checked: with another one now, someone else may have the account. */
   Long passwordStamp;
 
+  /** When this is over, in milliseconds, once someone has shown something; 0 before. */
+  long expiresBy;
+
+  /**
+   * The second factors that were shown or set up here, as {@link SignInFlows#mark} has them: one of them has
+   * to be the user's still.
+   */
+  List<String> shown;
+
   /** Signed in already, and changing how: only the same user goes on. */
   boolean own;
 
@@ -60,6 +69,10 @@ public final class SignInState {
   long codeUntil;
   String codeAddress;
   String codeMethod;
+
+  /** The second factor the code was sent to, as in {@link #shown}; or null. */
+  String codeFactor;
+
   String sentTo;
   boolean notSent;
   int codeLength;
@@ -87,6 +100,10 @@ public final class SignInState {
   List<String> rolesToGive;
   List<String> roles;
   String inviteNonce;
+
+  /** When the link of the invitation is over. */
+  long inviteUntil;
+
   boolean inviteReturned;
   boolean inviteSent;
   boolean usernameChosen;
@@ -118,6 +135,10 @@ public final class SignInState {
   boolean appShown;
   boolean addressKnown;
   boolean enrolled;
+
+  /** The user set up none and has shown none: {@link #verified} says only that they go on. */
+  boolean skipped;
+
   boolean keepsDefault;
   boolean handleDone;
 
@@ -163,6 +184,10 @@ public final class SignInState {
   List<String> candidates;
   List<String> fixed;
   boolean removeBlocked;
+
+  /** The menu was asked for. */
+  boolean listed;
+
   String action;
   String target;
   String removed;
@@ -319,6 +344,8 @@ public final class SignInState {
     group(out, "manage",
         "candidates", candidates,
         "locked", fixed,
+        // (none can be used here)
+        "passkeys", listed ? List.of() : null,
         "removeBlocked", removeBlocked ? true : null);
     group(out, "admin", "availableRoles", rolesToGive);
     group(out, "defaults", "email", prefilled);

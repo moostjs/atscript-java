@@ -6,6 +6,7 @@ import dev.atscript.Normalizer;
 import dev.atscript.ValidationError;
 import dev.atscript.ValidatorOptions;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 
@@ -29,6 +30,9 @@ public final class StepRun<C> {
   boolean renewed;
   Finish finish;
   Duration waits;
+
+  /** When the workflow is over at the latest, in milliseconds; 0 for never. */
+  long latest;
 
   StepRun(Workflows workflows, Workflows.Definition<C> flow, C context, Object input) {
     this.workflows = workflows;
@@ -234,6 +238,14 @@ public final class StepRun<C> {
   /** How long the workflow waits if this step pauses, unless the pause says so itself. */
   public void expiresIn(Duration time) {
     waits = time;
+  }
+
+  /**
+   * When this workflow stops waiting at the latest, whatever the pause or the step says. It holds for the
+   * next pause only: a step that is to end a workflow at some time says so each time it runs.
+   */
+  public void endsBy(Instant end) {
+    latest = end.toEpochMilli();
   }
 
   /**

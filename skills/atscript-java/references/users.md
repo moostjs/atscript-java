@@ -127,7 +127,7 @@ sessions.start(me.userId(), new Sessions.Grant()
 | 6 | Exactly one bean that keeps states for tokens used once (`HeldStates`), whatever its name. Use it for your own workflows too: `run.keepIn("states")`. A second one stops the app. |
 | 7 | A `SecurityFilterChain` of the app without `http.with(new AtscriptSignIn(), …)` does not know the sessions: everyone is a stranger. |
 | 8 | `create` makes a user who is not active and asks no password rules: call `checkRules` before and `activate` after. A password of null lets nobody in until they choose one. |
-| 9 | `deactivate`, `lock` and `setPassword` leave access tokens good: `revokeAll` too. |
+| 9 | `deactivate`, `lock` and `setPassword` leave access tokens good: `revokeAll` too. A lock set with `lock` is told to the right password only; a wrong one is `INVALID_CREDENTIALS`. |
 | 10 | `UserException` is not made into an answer in endpoints of your own: catch it (`code()`), or the client gets a 500. |
 | 11 | `login`, `check`, `changePassword`, `reauthenticate`, `verifyTotp` refuse to run in a transaction. |
 | 12 | Never write `password`, `account` or `mfa` with `Rows`: use `Users`. A table controller for this model shows them to whoever may read it: hide `password`, `account`, `mfa`, `trustedDevices`, `seenDevices`, and make their fields not writable. |

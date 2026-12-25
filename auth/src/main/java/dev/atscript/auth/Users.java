@@ -65,7 +65,8 @@ public final class Users<T extends AtModel> {
   private static final SecureRandom RANDOM = new SecureRandom();
 
   /** An attempt that was counted before it was looked at. */
-  private record Attempt<T extends AtModel>(User<T> user, boolean counted, Lockout lockout, Long lockEnds) {
+  private record Attempt<T extends AtModel>(
+      User<T> user, boolean counted, Lockout lockout, Long lockEnds, boolean lockedByHand) {
     /** (many may be made at the same time, and each has to be counted) */
     int retries() {
       return retries(lockout);
@@ -458,6 +459,10 @@ public final class Users<T extends AtModel> {
    * <p>Where {@link SignIn#factorDue}, that is half of it: ask for the second factor before there is a
    * session.
    *
+   * <p>A lock set with {@link #lock} is told to the right password only: a wrong one is {@code
+   * INVALID_CREDENTIALS}, and so is every one once as many wrong ones as {@link Lockout} allows were tried
+   * during the lock.
+   *
    * @param handle their name, address or number
    * @throws UserException {@code NOT_FOUND}, {@code INACTIVE}, {@code LOCKED} or {@code
    *     INVALID_CREDENTIALS}. All take the same time. Tell clients the same as well: which one it was says
@@ -479,7 +484,7 @@ public final class Users<T extends AtModel> {
     noTransaction();
     Attempt<T> attempt;
     try {
-      attempt = attempt(findByHandle(handle).map(User::id).orElse(NOBODY), lockout);
+      attempt = attempt(findByHandle(handle).map(User::id).orElse(NOBODY), lockout, true);
     } catch (UserException e) {
       if (e.type() != Type.BUSY) {
         hashes.matches(password, noHash());
@@ -492,6 +497,9 @@ public final class Users<T extends AtModel> {
       throw failed(attempt, Type.INVALID_CREDENTIALS);
     }
     release(attempt);
+    if (attempt.lockedByHand) {
+      throw locked(user);
+    }
     strengthen(user, password);
     return new SignIn<>(user, user.hasFactor(), user.lastLogin() == 0);
   }
@@ -568,16 +576,29 @@ public final class Users<T extends AtModel> {
    */
   public User<T> reauthenticate(String id, String password) {
     noTransaction();
-    Attempt<T> attempt = attempt(id, lockout);
+    Attempt<T> attempt = attempt(id, lockout, true);
     if (!isPassword(password, attempt.user)) {
       throw failed(attempt, Type.INVALID_CREDENTIALS);
     }
     release(attempt);
+    if (attempt.lockedByHand) {
+      throw locked(attempt.user);
+    }
     return attempt.user;
   }
 
-  /** Counts an attempt, and locks the account with the last one allowed: a right one takes that back. */
   private Attempt<T> attempt(String id, Lockout lockout) {
+    return attempt(id, lockout, false);
+  }
+
+  /**
+   * Counts an attempt, and locks the account with the last one allowed: a right one takes that back.
+   *
+   * @param password whether it is one with a password: then a lock set by hand is left to the caller, who
+   *     tells it to the right one only. Once all attempts are used up, no password is looked at: the two
+   *     answers would let a stranger search for it
+   */
+  private Attempt<T> attempt(String id, Lockout lockout, boolean password) {
     List<Attempt<T>> out = new ArrayList<>();
     change(
         id,
@@ -587,11 +608,20 @@ public final class Users<T extends AtModel> {
           if (!user.active()) {
             throw new UserException(Type.INACTIVE);
           }
-          if (user.locked() && holds(user)) {
-            throw locked(user);
+          boolean counts = lockout.attempts() > 0;
+          if (isLocked(user)) {
+            if (!password || user.lockedByAttempts()) {
+              throw locked(user);
+            }
+            if (counts && user.failedAttempts() >= lockout.attempts()) {
+              throw new UserException(Type.INVALID_CREDENTIALS);
+            }
+            out.add(new Attempt<>(user, counts, lockout, null, true));
+            return counts
+                ? Map.of("account", Map.of("failedLoginAttempts", user.failedAttempts() + 1))
+                : null;
           }
           Map<String, Object> account = user.locked() ? unlocked() : new LinkedHashMap<>();
-          boolean counts = lockout.attempts() > 0;
           Long ends = null;
           if (counts) {
             long failed = (user.locked() ? 0 : user.failedAttempts()) + 1;
@@ -603,7 +633,7 @@ public final class Users<T extends AtModel> {
               account.put("lockEnds", ends);
             }
           }
-          out.add(new Attempt<>(user, counts, lockout, ends));
+          out.add(new Attempt<>(user, counts, lockout, ends, false));
           return account.isEmpty() ? null : Map.of("account", account);
         });
     return out.get(0);
@@ -663,13 +693,19 @@ public final class Users<T extends AtModel> {
     return user.locked() && holds(user);
   }
 
-  /** @param time how long, or null until {@link #unlock} */
+  /**
+   * Locks an account. The failed attempts start over: they are how many passwords are looked at during the
+   * lock.
+   *
+   * @param time how long, or null until {@link #unlock}
+   */
   public void lock(String id, String reason, Duration time) {
     account(
         id,
         "locked", true,
         "lockReason", reason,
-        "lockEnds", time == null || time.isZero() ? 0 : clock.millis() + time.toMillis());
+        "lockEnds", time == null || time.isZero() ? 0 : clock.millis() + time.toMillis(),
+        "failedLoginAttempts", 0);
   }
 
   public void unlock(String id) {

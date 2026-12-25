@@ -319,7 +319,7 @@ final class AccountFlows<T extends AtModel> {
     }
     state.linkOpened = true;
     // (who has the link has no part in what follows)
-    step.renewToken();
+    SignInFlows.proven(step);
     return null;
   }
 
@@ -509,7 +509,7 @@ final class AccountFlows<T extends AtModel> {
       return flows.wrong(step, SignInForm.CODE, "code", flows.text(wrong.message));
     }
     // (whoever started this and has the token does not have the code)
-    step.renewToken();
+    SignInFlows.proven(step);
     state.verified = true;
     state.notSent = false;
     if (account != null) {
@@ -868,6 +868,7 @@ final class AccountFlows<T extends AtModel> {
     state.inviter = null;
     flows.once(step);
     Duration time = set.links().invitationTime();
+    state.inviteUntil = System.currentTimeMillis() + time.toMillis();
     return Pause.outlet(
             LINKS,
             new Link(
@@ -1000,7 +1001,9 @@ final class AccountFlows<T extends AtModel> {
     }
     state.passwordStamp = claimed.getAsLong();
     state.inviteNonce = next;
-    step.renewToken();
+    // (as long as the link would have been good)
+    state.expiresBy = state.inviteUntil;
+    SignInFlows.proven(step);
   }
 
   void addFactor(SignInState state, SecondFactor factor) {

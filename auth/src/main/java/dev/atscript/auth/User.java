@@ -106,9 +106,17 @@ public final class User<T extends AtModel> {
     return Values.is(mfa.get("autoSend"));
   }
 
-  /** Whether signing in needs a second factor. */
+  /** Whether signing in needs a second factor: one of {@link #factors}, or a passkey. */
   public boolean hasFactor() {
-    return factors().stream().anyMatch(SecondFactor::confirmed);
+    return hasPasskey() || factors().stream().anyMatch(SecondFactor::confirmed);
+  }
+
+  /**
+   * Whether the user has a passkey, from a server with TypeScript on the same table. This library cannot check
+   * one: do not let someone in with their password alone who has no other second factor.
+   */
+  public boolean hasPasskey() {
+    return values.get("passkeys") instanceof List<?> passkeys && !passkeys.isEmpty();
   }
 
   /** The devices that need no second factor any more. */

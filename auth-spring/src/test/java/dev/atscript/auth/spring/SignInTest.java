@@ -908,6 +908,87 @@ class SignInTest {
     assertThat(send("trigger", next, Map.of())).containsKey("data");
   }
 
+  /** The user takes it off the account because someone else has it, who is about to sign in. */
+  @Test
+  void aSignInEndsWithTheFactorItHasShown() throws Exception {
+    app.factors = Factors.offered("totp", "email");
+    app.welcomes = true;
+    users.addFactor(ann, new SecondFactor("totp", true, SECRET));
+    Map<String, Object> open = appCode(login(), "trigger", -30);
+    assertThat(form(open)).isEqualTo("OwnLoginForm");
+    // (another one next to it says nothing)
+    users.addFactor(ann, new SecondFactor("email", true, "ann@example.com"));
+    Map<String, Object> done = send("trigger", open, Map.of());
+    assertThat(done).containsKey("data");
+    users.recordLogin(ann, false);
+    sessions.revokeAll(ann);
+    users.remove(ann);
+    ann = users.create("ann", "right", Map.of("email", "ann@example.com")).id();
+    users.activate(ann);
+    users.addFactor(ann, new SecondFactor("totp", true, SECRET));
+    open = appCode(login(), "trigger", 0);
+    users.addFactor(ann, new SecondFactor("totp", true, "MFRGGZDFMZTWQ2LKMFRGGZDFMZTWQ2LK"));
+    done = send("trigger", open, Map.of());
+    assertThat(done).doesNotContainKey("data");
+    assertThat(message(done)).contains("sign in again");
+    assertThat(sessions.of(ann)).isEmpty();
+  }
+
+  /** A server with TypeScript on the same table lets nobody in there with the password alone. */
+  @Test
+  void aPasskeyIsAFactorThatCannotBeShownHere() throws Exception {
+    app.factors = Factors.offered("totp", "email");
+    Rows.of(AppUser.TYPE, database)
+        .updateMany(
+            Map.of("id", ann),
+            Map.of(
+                "passkeys",
+                List.of(
+                    Map.of(
+                        "id", "k1", "publicKey", "x", "alg", -7, "signCount", 0, "backedUp", true,
+                        "name", "Phone", "createdAt", 1))));
+    assertThat(users.check("ann", "right", users.lockout()).factorDue()).isTrue();
+    Map<String, Object> begun = begin("trigger", "auth/login/flow");
+    Map<String, Object> form = Map.of("username", "ann", "password", "right");
+    ask("trigger", Map.of("wfs", begun.get("wfs"), "input", Map.of("formData", form)), 403);
+    assertThat(sessions.of(ann)).isEmpty();
+    users.addFactor(ann, new SecondFactor("totp", true, SECRET));
+    assertThat(appCode(login(), "trigger", 0)).containsKey("data");
+  }
+
+  @Test
+  void aSignInThatSkippedAFactorEndsWhenThereIsOne() throws Exception {
+    app.factors = Factors.offered("totp", "email");
+    app.welcomes = true;
+    Map<String, Object> open = resend(login(), Map.of("action", "skip"), 201);
+    assertThat(form(open)).isEqualTo("OwnLoginForm");
+    users.addFactor(ann, new SecondFactor("totp", true, SECRET));
+    assertThat(send("trigger", open, Map.of())).doesNotContainKey("data");
+    assertThat(sessions.of(ann)).isEmpty();
+  }
+
+  @Test
+  void aSignInIsNotLeftOpenForEver() throws Exception {
+    app.factors = Factors.offered("totp", "email");
+    app.welcomes = true;
+    Map<String, Object> open = login();
+    Object end = end();
+    assertThat(((Number) end).longValue() - System.currentTimeMillis())
+        .isBetween(Duration.ofHours(23).toMillis(), Duration.ofDays(1).toMillis());
+    resend(open, Map.of("action", "skip"), 201);
+    assertThat(end()).isEqualTo(end);
+  }
+
+  /** (each test has a user of its own) */
+  private Object end() {
+    return Rows.of(AppState.TYPE, database).find(Map.of()).stream()
+        .map(row -> map(map(row.toMap().get("state")).get("context")))
+        .filter(state -> ann.equals(state.get("userId")))
+        .map(state -> state.get("expiresBy"))
+        .findFirst()
+        .orElseThrow();
+  }
+
   @Test
   void aLockHoldsForWhoHasANewPassword() throws Exception {
     app.signsInRecovered = true;
