@@ -283,7 +283,9 @@ export async function configRuntime(
   const { adapter, options } = config.db as { adapter: string; options?: object }
   const { createAdapter } = await load(adapter)
   // (nothing is asked of the database: one that needs an address gets any)
-  const address = adapter.endsWith('/db-sqlite') ? ':memory:' : `${adapter.endsWith('/db-mysql') ? 'mysql' : 'postgresql'}://localhost/none`
+  const address =
+    { 'db-sqlite': ':memory:', 'db-mysql': 'mysql://localhost/none', 'db-mongo': 'mongodb://localhost/none' }[adapter.split('/').pop()!] ??
+    'postgresql://localhost/none'
   return { db, rel, space: createAdapter(address, options) }
 }
 

@@ -16,7 +16,7 @@ For maintainers. A version on Maven Central can never be changed or removed.
 ## Each time
 
 1. Set `atscriptJavaVersion` in `gradle.properties` to the version, without `-SNAPSHOT`, and the same version in `packages/java/package.json` and where `example/` and `docs/` name it.
-2. `./gradlew build` and `node scripts/try-example.mjs <empty directory>`. The build asks no database: also run `node conformance/live.ts <address>` for PostgreSQL, MySQL and MongoDB, and `node as-test/run.ts` for each database.
+2. `./gradlew build`, `pnpm test:generator` and `node scripts/try-example.mjs <empty directory>`. The build asks no database: also run `node conformance/live.ts <address>` for PostgreSQL, MySQL and MongoDB, and `node as-test/run.ts` for each database.
 3. Unlock the key: gpg asks for the passphrase and remembers it for ten minutes. Then sign the modules and collect them in `build/central`:
 
    ```sh
