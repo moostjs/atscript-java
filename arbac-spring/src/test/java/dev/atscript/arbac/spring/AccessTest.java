@@ -78,6 +78,10 @@ class AccessTest {
           role(
               "triage",
               Access.<String>to("Ticket").actions(user -> agent(2), "approve", "close", "peek")),
+          role(
+              "closer-alone",
+              Access.<String>to("Ticket").read(user -> Scope.ALL.loads()).actions("close")),
+          role("agents", Access.<String>to("Agent").read()),
           role("closer", Access.<String>to("Ticket").actions("close")),
           role(
               "blind",
@@ -511,6 +515,16 @@ class AccessTest {
     assertThat(get("triage", "/board/query").status).isEqualTo(403);
     assertThat(get("triage", "/board/meta/actions?id=2"))
         .isEqualTo(get("triage", "/tickets/meta/actions/2"));
+  }
+
+  @Test
+  void theRowsOfAnActionAreFoundByNoOtherRelationThanThoseOfAQuery() throws Exception {
+    String through = "agent=$some(id=2)";
+    Answer refused = query("closer-alone,agents", "/tickets/actions/close", through, true);
+    assertThat(refused.status).as(refused.text).isEqualTo(403);
+    Answer found = query("triage,lead,agents", "/tickets/actions/close", through, true);
+    assertThat(found.status).as(found.text).isEqualTo(200);
+    assertThat(CALLS).isEmpty();
   }
 
   @Test

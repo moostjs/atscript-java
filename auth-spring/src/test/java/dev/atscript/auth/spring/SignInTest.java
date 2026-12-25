@@ -744,6 +744,33 @@ class SignInTest {
     assertThat(invite(form, true)).containsEntry("sent", true);
   }
 
+  /** (whoever invites may have the link, and with it the account) */
+  @Test
+  void anInvitationWithMoreRolesIsNotSentAgainByAnother() throws Exception {
+    app.invites = app.returnsLinks = true;
+    app.roles = null;
+    app.given = Map.of("roles", List.of("admin"));
+    Map<String, Object> form = Map.of("email", "bea@example.com");
+    jar.put("aooth_session", sessions.start(ann).access());
+    assertThat(invite(form, false)).containsKey("data");
+    // (what the app gives depends on who invites)
+    for (Map<String, Object> given : List.of(Map.<String, Object>of("roles", List.of("viewer")), Map.<String, Object>of())) {
+      app.given = given;
+      jar.put("aooth_session", sessions.start("carl").access());
+      assertThat(invite(form, true)).doesNotContainKey("data");
+      jar.put("aooth_session", sessions.start(ann).access());
+      assertThat(invite(form, true)).containsKey("data");
+    }
+    jar.put("aooth_session", sessions.start("carl").access());
+    assertThat(invite(form, false)).doesNotContainKey("data");
+    app.given = Map.of("roles", List.of("viewer", "admin"));
+    assertThat(invite(form, true)).containsKey("data");
+    assertThat(rolesOfBea()).isEqualTo(List.of("admin"));
+    app.given = Map.of("roles", List.of("viewer"));
+    assertThat(invite(form, false)).containsKey("data");
+    assertThat(rolesOfBea()).isEqualTo(List.of("viewer"));
+  }
+
   /** (one that was open while the server got this version) */
   @Test
   void aFormToInviteThatDoesNotSayWhoHasOpenedItIsRefused() throws Exception {

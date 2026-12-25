@@ -82,6 +82,19 @@ class HeldBodyTest {
       WRITTEN.add(session.userId() + total);
     }
 
+    @PostMapping("/both")
+    void both(HttpServletRequest request, @AuthenticationPrincipal Session session, Sum sum) {
+      WRITTEN.add(session.userId() + sum.total);
+    }
+
+    static class Sum {
+      private String total;
+
+      public void setTotal(String total) {
+        this.total = total;
+      }
+    }
+
     @PostMapping("/file")
     void file(@AuthenticationPrincipal Session session, @RequestParam("total") MultipartFile total) throws Exception {
       WRITTEN.add(session.userId() + new String(total.getBytes(), StandardCharsets.UTF_8));
@@ -156,6 +169,7 @@ class HeldBodyTest {
                     Arguments.of("/object", "application/json", chunked, "{\"total\":\"1\"}", "ann{total=1}"),
                     Arguments.of("/bytes", "application/json", chunked, "{\"total\":\"1\"}", "ann{\"total\":\"1\"}"),
                     Arguments.of("/form", "application/x-www-form-urlencoded", chunked, "total=1", "ann1"),
+                    Arguments.of("/both", "application/x-www-form-urlencoded", chunked, "total=1", "ann1"),
                     Arguments.of("/file", "multipart/form-data; boundary=b", chunked, FILE, "ann1")));
   }
 
