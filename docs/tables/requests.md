@@ -120,6 +120,8 @@ GET /api/orders/query?$groupBy=status&$select=status,count(*):orders,sum(total):
 ]
 ```
 
+Orders in several currencies cannot be added up. When the model names the field with the currency, by `@db.amount.currency.ref 'currency'` or for amounts in cents `@db.amount.minor.ref 'currency'`, a total has to have `currency` in its `$groupBy`, else the answer is 400. See [Amounts and units](https://db.atscript.dev/api/quantities).
+
 ## Write rows
 
 An order with its lines is stored as a whole or not at all:
