@@ -371,6 +371,8 @@ export const liveWrites: Record<string, Array<[string, string, unknown?]>> = {
     ['PATCH', '/', { id: 2, plan: { owner: null } }], ['PATCH', '/', { id: 2, plan: {} }], ['PATCH', '/', { id: 2, plan: { owner: {} } }],
     ['PATCH', '/', { id: 2, ref: 'ref-other', status: 'done' }], ['PATCH', '/', { ref: ' ref-3 ', status: 'done' }],
     ['PATCH', '/', { id: 2, closedBy: 'me', draft: 'dropped' }],
+    ['PATCH', '/', { id: 2, teamId: { $inc: 1 } }], ['PATCH', '/', { id: 2, teamId: { $mul: 1000 } }], ['PATCH', '/', [{ id: 2, teamId: { $dec: 0 } }]],
+    ['PATCH', '/', { id: 2, reviewTeamId: { $inc: 1 } }],
     ...[2, 3, 4, 5, 6, 7, 8, 9].flatMap((id): Array<[string, string, unknown]> => [
       ['PATCH', '/', { id, place: { city: 'new' } }], ['PATCH', '/', { id, place: { city: 'new', code: 'c' } }], ['PATCH', '/', { id, place: null }],
       ['PATCH', '/', { id, lines: { $update: [{ sku: 's1', qty: 9 }], $insert: [{ sku: 's1' }, { sku: 'n', text: 'UP' }], $remove: [{ sku: 's0' }] } }],

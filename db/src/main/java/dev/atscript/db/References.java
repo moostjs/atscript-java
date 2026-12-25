@@ -48,7 +48,7 @@ final class References {
       }
       Map<String, List<Object>> wanted = new LinkedHashMap<>();
       for (Map<String, Object> row : rows) {
-        List<Object> values = key.fields().stream().map(field -> value(row, field)).toList();
+        List<Object> values = key.fields().stream().map(field -> known(row, field)).toList();
         if (values.stream().noneMatch(java.util.Objects::isNull)) {
           wanted.putIfAbsent(Values.canonical(values), values);
         }
@@ -62,6 +62,18 @@ final class References {
         }
       }
     }
+  }
+
+  private static Object known(Map<String, Object> row, String field) {
+    Object value = value(row, field);
+    if (Values.fieldOp(value) != null) {
+      throw RequestException.unsupported(
+          field,
+          "Field operations ($inc/$dec/$mul) are not supported on foreign key \"" + field
+              + "\": its reference is checked before the write, which cannot know the result — set the"
+              + " value instead");
+    }
+    return value;
   }
 
   static Object value(Map<String, Object> row, String field) {
