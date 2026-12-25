@@ -523,6 +523,11 @@ public final class TableReader {
     }
     allow(QueryKind.QUERY, controls, rules);
     Map<String, Object> filter = Values.object(parsed.get("filter"));
+    if (rules != ReadRules.ALL) {
+      UsedRelations uses = new UsedRelations();
+      uses.filter(filter);
+      uses.tell(table, rules);
+    }
     check(new Request(filter, controls, List.of(), insights(parsed)), rules);
     Search search = table.search().of(filter, controls, rules);
     // (without it the action would be for every row)

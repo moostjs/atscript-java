@@ -15,6 +15,10 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.Reader;
+import java.lang.annotation.ElementType;
+import java.lang.annotation.Retention;
+import java.lang.annotation.RetentionPolicy;
+import java.lang.annotation.Target;
 import java.lang.reflect.Method;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
@@ -23,6 +27,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.core.MethodParameter;
@@ -32,16 +37,19 @@ import org.springframework.http.HttpEntity;
 import org.springframework.http.MediaType;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.http.server.ServletServerHttpRequest;
-import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.context.request.WebRequest;
 import org.springframework.web.filter.OncePerRequestFilter;
 import org.springframework.web.method.HandlerMethod;
+import org.springframework.web.method.annotation.ModelAttributeMethodProcessor;
+import org.springframework.web.method.annotation.RequestParamMapMethodArgumentResolver;
+import org.springframework.web.method.annotation.RequestParamMethodArgumentResolver;
+import org.springframework.web.method.support.HandlerMethodArgumentResolver;
 import org.springframework.web.multipart.MultipartRequest;
 import org.springframework.web.servlet.HandlerInterceptor;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
+import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerAdapter;
 import org.springframework.web.util.WebUtils;
 
 /**
@@ -56,7 +64,16 @@ final class LateBodies implements WebMvcConfigurer, HandlerInterceptor {
 
   private static final String BEGAN = LateBodies.class.getName() + ".began";
 
+  /** Set once a body is in, and whoever is to be asked again was. */
+  private static final String IN = LateBodies.class.getName() + ".in";
+
+  /** An endpoint that reads the body itself, and is to have the whole of it. */
+  @Target(ElementType.METHOD)
+  @Retention(RetentionPolicy.RUNTIME)
+  @interface Whole {}
+
   private final ObjectProvider<LateBodyCheck> beans;
+  private final ObjectProvider<RequestMappingHandlerAdapter> adapters;
   private volatile List<LateBodyCheck> checks;
 
   /** What an endpoint makes of a body. */
@@ -64,8 +81,10 @@ final class LateBodies implements WebMvcConfigurer, HandlerInterceptor {
 
   private record Takes(boolean body, boolean form) {}
 
-  LateBodies(ObjectProvider<LateBodyCheck> beans) {
+  LateBodies(
+      ObjectProvider<LateBodyCheck> beans, ObjectProvider<RequestMappingHandlerAdapter> adapters) {
     this.beans = beans;
+    this.adapters = adapters;
   }
 
   /** Notes when a request began: before any filter asks who it is from. */
@@ -83,11 +102,18 @@ final class LateBodies implements WebMvcConfigurer, HandlerInterceptor {
       return Ordered.LOWEST_PRECEDENCE;
     }
 
+    /** (a filter before this one may have put the request off) */
+    @Override
+    protected boolean shouldNotFilterAsyncDispatch() {
+      return false;
+    }
+
     @Override
     protected void doFilterInternal(
         HttpServletRequest request, HttpServletResponse response, FilterChain chain)
         throws ServletException, IOException {
-      chain.doFilter(new Held(request), response);
+      boolean held = WebUtils.getNativeRequest(request, Held.class) != null;
+      chain.doFilter(held ? request : new Held(request), response);
     }
   }
 
@@ -146,8 +172,9 @@ final class LateBodies implements WebMvcConfigurer, HandlerInterceptor {
   public boolean preHandle(
       HttpServletRequest request, HttpServletResponse response, Object handler) {
     if (!(handler instanceof HandlerMethod method)
-        || request.getDispatcherType() != DispatcherType.REQUEST
-        || InnerRequest.progress(request) != null) {
+        || request.getDispatcherType() == DispatcherType.ERROR
+        || InnerRequest.progress(request) != null
+        || request.getAttribute(IN) != null) {
       return true;
     }
     List<LateBodyCheck> checks = this.checks;
@@ -155,15 +182,22 @@ final class LateBodies implements WebMvcConfigurer, HandlerInterceptor {
       this.checks = checks = beans.orderedStream().toList();
     }
     Held held = checks.isEmpty() ? null : WebUtils.getNativeRequest(request, Held.class);
-    if (held != null && isIn(request, held, method) && held.slow()) {
-      checks.forEach(check -> check.checkAgain(request, method));
+    if (held != null && isIn(request, held, method)) {
+      if (held.slow()) {
+        checks.forEach(check -> check.checkAgain(request, method));
+      }
+      // (a request that is passed on inside the app comes here again)
+      request.setAttribute(IN, true);
     }
     return true;
   }
 
   /** Reads the body if the endpoint is to get what is in it; false if it is not, or reads it itself. */
   private boolean isIn(HttpServletRequest request, Held held, HandlerMethod method) {
-    if (WebUtils.getNativeRequest(request, MultipartRequest.class) != null) {
+    MultipartRequest files = WebUtils.getNativeRequest(request, MultipartRequest.class);
+    if (files != null) {
+      // (with spring.servlet.multipart.resolve-lazily they are read only now)
+      files.getFileMap();
       return true;
     }
     Takes takes = taken.computeIfAbsent(method.getMethod(), key -> takes(method));
@@ -187,19 +221,28 @@ final class LateBodies implements WebMvcConfigurer, HandlerInterceptor {
     return takes.body() || form && takes.form();
   }
 
-  private static Takes takes(HandlerMethod method) {
+  private Takes takes(HandlerMethod method) {
     MethodParameter[] all = method.getMethodParameters();
     boolean body =
         method.hasMethodAnnotation(AtAction.class)
+            || method.hasMethodAnnotation(Whole.class)
             || Arrays.stream(all).anyMatch(LateBodies::isBody);
     boolean raw = Arrays.stream(all).anyMatch(LateBodies::isRaw);
-    boolean fields =
-        Arrays.stream(all)
-            .anyMatch(
-                one ->
-                    one.hasParameterAnnotation(RequestParam.class)
-                        || one.hasParameterAnnotation(ModelAttribute.class));
-    return new Takes(body, body || fields || !raw);
+    return new Takes(body, body || !raw || Arrays.stream(all).anyMatch(this::isField));
+  }
+
+  /** Whether Spring MVC takes a parameter of a method from the fields of a form. */
+  private boolean isField(MethodParameter parameter) {
+    for (RequestMappingHandlerAdapter adapter : adapters) {
+      for (HandlerMethodArgumentResolver one : Objects.requireNonNull(adapter.getArgumentResolvers())) {
+        if (one.supportsParameter(parameter)) {
+          return one instanceof RequestParamMethodArgumentResolver
+              || one instanceof RequestParamMapMethodArgumentResolver
+              || one instanceof ModelAttributeMethodProcessor;
+        }
+      }
+    }
+    return false;
   }
 
   private static boolean isBody(MethodParameter parameter) {

@@ -32,6 +32,7 @@ import org.springframework.jdbc.datasource.TransactionAwareDataSourceProxy;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerAdapter;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 
 /** Everything a Spring MVC app needs to serve Atscript models. */
@@ -71,8 +72,9 @@ public class AtscriptAutoConfiguration {
   }
 
   @Bean
-  LateBodies atscriptLateBodies(ObjectProvider<LateBodyCheck> checks) {
-    return new LateBodies(checks);
+  LateBodies atscriptLateBodies(
+      ObjectProvider<LateBodyCheck> checks, ObjectProvider<RequestMappingHandlerAdapter> adapters) {
+    return new LateBodies(checks, adapters);
   }
 
   @Bean

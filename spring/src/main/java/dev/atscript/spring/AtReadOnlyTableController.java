@@ -339,6 +339,7 @@ public abstract class AtReadOnlyTableController<T extends AtModel> {
    * Runs an action of another table, offered by {@link AtActionsFrom}, on the rows of that one which a
    * query of this view names.
    */
+  @LateBodies.Whole
   @Endpoint(TableGuard.QUERY)
   @PostMapping("/delegated-actions/{name}")
   public ResponseEntity<byte[]> runOffered(

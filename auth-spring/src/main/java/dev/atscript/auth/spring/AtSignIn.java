@@ -370,7 +370,8 @@ public abstract class AtSignIn<T extends AtModel> implements WorkflowSource {
    * Who may not give all roles of someone invited already cannot send that invitation again.
    *
    * <p>An app without this method offers no roles: nobody can choose one, and those that {@link #newUser}
-   * gives stay when an invitation is sent again.
+   * gives stay when an invitation is sent again. Only whoever invited first, or someone whose own invitation
+   * would get these roles from {@link #newUser}, can do that.
    *
    * @param by their session
    */
