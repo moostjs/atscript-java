@@ -39,8 +39,9 @@ const checks = {
   'db.ts': ['TableReaderTest.answersAsTheT*', 'TotalsReaderTest.answersAsTheT*', 'TableMetaTest.answersAsTheT*'],
   'writes.ts': ['TableWriterTest.answersAsTheT*'],
 }
-const compare = (out: string, tests: string[]) =>
-  run(path.join(here, '..'), './gradlew', ':atscript-db:test', `-Ptables.dir=${out}`, `-Pdatabase.url=${address}`, ...tests.flatMap(test => ['--tests', `*${test}`]))
+const own = mongo ? 'MongoTest' : url.protocol === 'postgresql:' ? 'PostgresTest' : 'MysqlTest'
+const compare = (out: string, tests: string[], module = 'atscript-db') =>
+  run(path.join(here, '..'), './gradlew', `:${module}:test`, `-Ptables.dir=${out}`, `-Pdatabase.url=${address}`, ...tests.flatMap(test => ['--tests', `*${test}`]))
 let right = true
 for (const [script, tests] of Object.entries(checks)) {
   const out = mkdtempSync(path.join(tmpdir(), 'atscript-live-'))
@@ -49,7 +50,8 @@ for (const [script, tests] of Object.entries(checks)) {
     compare(out, tests) &&
     right
   // (last: it changes a row the answers are about)
-  if (script === 'writes.ts' && url.protocol !== 'postgresql:') right = compare(out, [mongo ? 'MongoTest' : 'MysqlTest']) && right
+  if (script === 'writes.ts') right = compare(out, [own]) && right
+  if (script === 'writes.ts' && own === 'PostgresTest') right = compare(out, ['AtscriptAutoConfigurationTest'], 'atscript-spring-boot-starter') && right
   rmSync(out, { recursive: true })
 }
 process.exit(right ? 0 : 1)

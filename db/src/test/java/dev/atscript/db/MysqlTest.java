@@ -13,9 +13,13 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -186,6 +190,74 @@ class MysqlTest {
     back.put("id", 1);
     back.put("labels", had);
     writer.update(back, ReadRules.ALL, WriteRules.ALL);
+  }
+
+  /**
+   * The server takes back the whole transaction of the one it picks, and would store what that one does
+   * next.
+   */
+  @Test
+  void aDeadlockEndsTheTransactionThatCatchesIt() throws Exception {
+    AtTable table = table("library.as#Author");
+    TableWriter writer = new TableWriter(table, database);
+    TableReader reader = new TableReader(table, database);
+    List<Integer> ids = List.of(390_000_011, 390_000_012);
+    ids.forEach(id -> insert(table, author(id, "before"), null));
+    CyclicBarrier both = new CyclicBarrier(2);
+    AtomicInteger caught = new AtomicInteger();
+    ExecutorService threads = Executors.newFixedThreadPool(2);
+    try {
+      List<Future<?>> all = new ArrayList<>();
+      for (int i = 0; i < 2; i++) {
+        int mine = ids.get(i);
+        int other = ids.get(1 - i);
+        all.add(
+            threads.submit(
+                () ->
+                    database.transaction(
+                        () -> {
+                          writer.update(author(mine, "by " + mine), ReadRules.ALL, WriteRules.ALL);
+                          await(both);
+                          try {
+                            writer.update(author(other, "by " + mine), ReadRules.ALL, WriteRules.ALL);
+                          } catch (RequestException e) {
+                            caught.incrementAndGet();
+                            assertThrows(
+                                RequestException.class,
+                                () -> insert(table, author(mine + 10, "after"), null));
+                          }
+                          return null;
+                        })));
+      }
+      List<Object> refused = new ArrayList<>();
+      for (Future<?> each : all) {
+        try {
+          each.get();
+        } catch (ExecutionException e) {
+          refused.add(((RequestException) e.getCause()).body().get("code"));
+        }
+      }
+      assertEquals(1, caught.get());
+      assertEquals(List.of("DEADLOCK"), refused);
+      Object won = reader.one(ids.get(0).toString(), null, ReadRules.ALL).get("name");
+      assertEquals(won, reader.one(ids.get(1).toString(), null, ReadRules.ALL).get("name"));
+      for (int id : ids) {
+        assertEquals(List.of(), reader.query("id=" + (id + 10), ReadRules.ALL));
+      }
+    } finally {
+      threads.shutdown();
+      for (int id : ids) {
+        writer.remove(String.valueOf(id), ReadRules.ALL, WriteRules.ALL);
+      }
+    }
+  }
+
+  private static void await(CyclicBarrier both) {
+    try {
+      both.await(20, TimeUnit.SECONDS);
+    } catch (Exception e) {
+      throw new IllegalStateException(e);
+    }
   }
 
   /** A statement may not read the table it writes to: rules may ask it to. */

@@ -142,6 +142,54 @@ class SqliteTest {
     }
   }
 
+  /** The trigger takes back what came before as well: nothing after it may be stored without that. */
+  @Test
+  void aTriggerThatEndsTheTransactionEndsItsWork() throws Exception {
+    AtTable table = table("orders.as#Team");
+    try (HikariDataSource source = SqliteTables.source("")) {
+      Database database = new JdbcDatabase(source, null, TableReaderTest.CIPHER);
+      database.update(
+          new Sql(
+              "CREATE TRIGGER own BEFORE INSERT ON teams WHEN NEW.id = 902"
+                  + " BEGIN SELECT RAISE(ROLLBACK, 'no'); END",
+              List.of()));
+      TableReader reader = new TableReader(table, database);
+      Object before = reader.query("$count", ReadRules.ALL);
+      List<RequestException> caught = new ArrayList<>();
+      for (boolean goesOn : new boolean[] {false, true}) {
+        RequestException refused =
+            assertThrows(
+                RequestException.class,
+                () ->
+                    database.transaction(
+                        () -> {
+                          insert(table, database, 901);
+                          try {
+                            return insert(table, database, 902);
+                          } catch (RequestException e) {
+                            if (!goesOn) {
+                              throw e;
+                            }
+                          }
+                          caught.add(
+                              assertThrows(
+                                  RequestException.class, () -> insert(table, database, 903)));
+                          return null;
+                        }));
+        assertEquals("RULE_VIOLATION", refused.body().get("code"));
+        assertEquals(before, reader.query("$count", ReadRules.ALL));
+      }
+      assertEquals("RULE_VIOLATION", caught.get(0).body().get("code"));
+      // (the connection is as good as before)
+      database.transaction(() -> insert(table, database, 904));
+      assertEquals("new", one(database, table, "904").get("name"));
+    }
+  }
+
+  private static Object insert(AtTable table, Database database, int id) {
+    return new TableWriter(table, database).insert(row(id), null, ReadRules.ALL, WriteRules.ALL);
+  }
+
   /** What no request asks for: writes of the application by a filter. */
   @Test
   void theApplicationChangesNoAppendOnlyRowsEither() throws Exception {

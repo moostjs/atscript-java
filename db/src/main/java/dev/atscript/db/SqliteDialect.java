@@ -15,6 +15,7 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.ResultSetMetaData;
 import java.sql.SQLException;
+import java.sql.Statement;
 import java.sql.Types;
 import java.util.ArrayList;
 import java.util.List;
@@ -343,6 +344,20 @@ final class SqliteDialect extends Dialect {
   }
 
   // ── Errors ────────────────────────────────────────────────────────────────
+
+  /**
+   * (a trigger does it with RAISE(ROLLBACK), and a full disk) The transaction begun to find out is there
+   * for the ROLLBACK to come, which fails without one.
+   */
+  @Override
+  boolean over(Connection connection, SQLException e) {
+    try (Statement statement = connection.createStatement()) {
+      statement.execute("BEGIN");
+      return true;
+    } catch (SQLException within) {
+      return false;
+    }
+  }
 
   @Override
   String rule(SQLException e) {

@@ -4,6 +4,7 @@ import dev.atscript.AtJson;
 import dev.atscript.db.GeoSearch.Point;
 import dev.atscript.db.TotalsLevel.Bucket;
 import dev.atscript.internal.JsValues;
+import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.ResultSetMetaData;
@@ -18,7 +19,10 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.postgresql.core.BaseConnection;
+import org.postgresql.core.TransactionState;
 import org.postgresql.util.PSQLException;
+import org.postgresql.util.PSQLState;
 import org.postgresql.util.ServerErrorMessage;
 
 /** PostgreSQL, with PostGIS for places. */
@@ -312,6 +316,17 @@ final class PostgresDialect extends Dialect {
   }
 
   /** (a trigger that gives its error a code of its own means that one) */
+  /** (after an error the server answers a COMMIT with ROLLBACK, which the driver does not tell) */
+  @Override
+  void committing(Connection connection) throws SQLException {
+    if (connection.unwrap(BaseConnection.class).getTransactionState() == TransactionState.FAILED) {
+      throw new SQLException(
+          "The transaction was not stored: an error in it was caught, and PostgreSQL undoes the whole "
+              + "transaction after an error. Catch it outside of the transaction",
+          PSQLState.IN_FAILED_SQL_TRANSACTION.getState());
+    }
+  }
+
   @Override
   String rule(SQLException e) {
     ServerErrorMessage server = e instanceof PSQLException pg ? pg.getServerErrorMessage() : null;

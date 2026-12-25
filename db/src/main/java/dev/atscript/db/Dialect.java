@@ -75,6 +75,17 @@ abstract class Dialect {
     connection.setAutoCommit(false);
   }
 
+  /**
+   * Whether the database took back the whole transaction with this error, and would store what follows
+   * without what came before.
+   */
+  boolean over(Connection connection, SQLException e) throws SQLException {
+    return false;
+  }
+
+  /** Refuses the COMMIT to come, where the database would store nothing and not say so. */
+  void committing(Connection connection) throws SQLException {}
+
   // ── Conditions ────────────────────────────────────────────────────────────
 
   /**

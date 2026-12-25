@@ -552,6 +552,19 @@ final class MysqlDialect extends Dialect {
     return OF_DRIVER.matcher(String.valueOf(e.getMessage())).replaceFirst("");
   }
 
+  /** (a wait that took too long takes back the statement only, unless the server is set up otherwise) */
+  @Override
+  boolean over(Connection connection, SQLException e) throws SQLException {
+    int code = e.getErrorCode();
+    if (code != 1205) {
+      return code == 1213 || code == 1020 || code == 1206;
+    }
+    try (Statement statement = connection.createStatement();
+        ResultSet result = statement.executeQuery("SELECT @@innodb_rollback_on_timeout")) {
+      return result.next() && result.getBoolean(1);
+    }
+  }
+
   /** (a CHECK of MySQL, one of MariaDB, and what a trigger says with SIGNAL) */
   @Override
   String rule(SQLException e) {

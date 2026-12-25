@@ -30,6 +30,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.core.annotation.Order;
 import org.springframework.jdbc.datasource.TransactionAwareDataSourceProxy;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerAdapter;
@@ -113,8 +114,44 @@ public class AtscriptAutoConfiguration {
             public boolean active() {
               return TransactionSynchronizationManager.isActualTransactionActive();
             }
+
+            @Override
+            public void over(RuntimeException error) {
+              TransactionSynchronizationManager.registerSynchronization(new Over(error));
+            }
+
+            @Override
+            public void beforeCommit(Runnable check) {
+              TransactionSynchronizationManager.registerSynchronization(
+                  new TransactionSynchronization() {
+                    @Override
+                    public void beforeCommit(boolean readOnly) {
+                      check.run();
+                    }
+                  });
+            }
+
+            @Override
+            public RuntimeException over() {
+              if (TransactionSynchronizationManager.isSynchronizationActive()) {
+                for (Object each : TransactionSynchronizationManager.getSynchronizations()) {
+                  if (each instanceof Over over) {
+                    return over.error;
+                  }
+                }
+              }
+              return null;
+            }
           },
           cipher.getIfAvailable());
+    }
+
+    /** Lets a transaction the database has taken back end with the error of that. */
+    private record Over(RuntimeException error) implements TransactionSynchronization {
+      @Override
+      public void beforeCommit(boolean readOnly) {
+        throw error;
+      }
     }
   }
 

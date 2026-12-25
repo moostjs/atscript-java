@@ -19,8 +19,19 @@ public final class JdbcDatabase implements Database {
   /** Known from the first connection on. */
   private volatile Dialect dialect;
 
-  /** The connection of the transaction this thread is in, when they are this object's own. */
-  private final ThreadLocal<Connection> open = new ThreadLocal<>();
+  /** The transaction this thread is in, when they are this object's own. */
+  private final ThreadLocal<Open> open = new ThreadLocal<>();
+
+  private static final class Open {
+    final Connection connection;
+
+    /** What the database took it back with. */
+    RuntimeException over;
+
+    Open(Connection connection) {
+      this.connection = connection;
+    }
+  }
 
   /** Transactions are this object's own. */
   public JdbcDatabase(DataSource source) {
@@ -139,9 +150,14 @@ public final class JdbcDatabase implements Database {
       ready(connection);
       boolean auto = connection.getAutoCommit();
       dialect.begin(connection);
-      open.set(connection);
+      Open own = new Open(connection);
+      open.set(own);
       try {
         T out = work.get();
+        if (own.over != null) {
+          throw own.over;
+        }
+        dialect.committing(connection);
         connection.commit();
         return out;
       } catch (Throwable e) {
@@ -172,6 +188,14 @@ public final class JdbcDatabase implements Database {
             ? null
             : dialect.rule(e);
     return rule == null ? refused : RequestException.rule(rule, e);
+  }
+
+  private void committing() {
+    try (Connection connection = source.getConnection()) {
+      dialect.committing(connection);
+    } catch (SQLException e) {
+      throw refused(new Sql("COMMIT", List.of()), e);
+    }
   }
 
   private void ready(Connection connection) throws SQLException {
@@ -206,10 +230,15 @@ public final class JdbcDatabase implements Database {
   }
 
   private <R> R prepared(Sql sql, boolean keys, Run<R> run) {
-    Connection own = open.get();
+    Open own = open.get();
+    RuntimeException over =
+        own != null ? own.over : transactions != null ? transactions.over() : null;
+    if (over != null) {
+      throw over;
+    }
     try {
       if (own != null) {
-        return prepared(own, sql, keys, run);
+        return prepared(own.connection, sql, keys, run);
       }
       try (Connection connection = source.getConnection()) {
         ready(connection);
@@ -232,6 +261,20 @@ public final class JdbcDatabase implements Database {
         dialect.bind(statement, at++, param);
       }
       return run.with(statement);
+    } catch (SQLException e) {
+      if (inTransaction() && dialect.over(connection, e)) {
+        RuntimeException over = refused(sql, e);
+        if (transactions == null) {
+          open.get().over = over;
+        } else {
+          transactions.over(over);
+        }
+        throw over;
+      }
+      if (transactions != null && transactions.active()) {
+        transactions.beforeCommit(this::committing);
+      }
+      throw e;
     }
   }
 }

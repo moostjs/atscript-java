@@ -203,6 +203,16 @@ readings.removeMany(Map.of("sensorId", 7, "at", Map.of("$lt", before)));
 
 A write request is stored as a whole or not at all, with its related rows. `database.transaction(() -> …)` does the same for application code; on SQL databases `@Transactional` works too.
 
+Catch the error of a write outside of the transaction, not in it. Inside, the databases differ:
+
+| | After an error your code catches inside the transaction |
+| --- | --- |
+| PostgreSQL | every further call fails, and so does the transaction |
+| MySQL, MariaDB, SQLite | the transaction goes on without that write |
+| MongoDB | the work runs again, for up to two minutes |
+
+When MySQL or MariaDB has undone the whole transaction, as after a deadlock, further calls and the transaction itself fail with the same error, `DEADLOCK`. The same holds on SQLite after a trigger with `RAISE(ROLLBACK, …)`.
+
 MongoDB does not check references itself: the library looks up the row a foreign key names before it writes. So `$inc`, `$dec` and `$mul` on a foreign key are refused there with 400 `NOT_SUPPORTED`; send the new value instead.
 
 On MongoDB, transactions need a replica set; on a standalone server every write stands alone. MongoDB may run a transaction's work again after a conflict, so the work passed to `database.transaction` must do nothing outside the database that may not happen twice.

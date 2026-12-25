@@ -28,4 +28,6 @@ tasks.test {
   inputs.dir("../conformance/golden/presets")
   // (others that conformance/presets.ts recorded)
   providers.gradleProperty("presets.dir").orNull?.let { systemProperty("presets.dir", it) }
+  // (conformance/live.ts gives one)
+  providers.gradleProperty("database.url").orNull?.let { systemProperty("database.url", it) }
 }

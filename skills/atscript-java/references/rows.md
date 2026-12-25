@@ -59,7 +59,7 @@ Order place(long customerId, long productId, int pieces) {
 | 6 | `BigDecimal` or text for a `decimal`; a `double` is refused. A `long`, an enum constant or their text for the others. |
 | 7 | `update` of a missing row throws nothing: look at `matched()`. |
 | 8 | The rows are validated as those of clients. A refused write throws `RequestException` or `ValidationException`, which a controller answers with the right status: do not wrap them. |
-| 9 | Several writes belong into `database.transaction(…)`, or on SQL into a `@Transactional` method. `@Transactional` does nothing for MongoDB tables. |
+| 9 | Several writes belong into `database.transaction(…)`, or on SQL into a `@Transactional` method. `@Transactional` does nothing for MongoDB tables. Catch a refused write outside of it, never inside: PostgreSQL then fails the whole transaction, MongoDB runs the work again, the others store the rest. |
 | 10 | On MongoDB the work of a transaction may run again: send no email and call no other service in it. Without a replica set nothing is undone. |
 | 11 | A loop of `updateMany(filter, patch, Take.first(500))` ends only if the patch takes the rows out of the filter. `removeMany` with a limit is safe to loop until 0. |
 | 12 | A view can be read, not written. `Rows` cannot read a view with `@db.compute.host` fields. |
