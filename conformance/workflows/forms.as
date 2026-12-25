@@ -18,6 +18,7 @@ export interface NameForm {
 }
 
 @wf.context.pass 'NameForm'
+@ui.form.submit.hidden
 export interface ActionForm {
     @meta.required 'Code is required'
     code: string
