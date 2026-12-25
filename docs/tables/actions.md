@@ -95,7 +95,7 @@ Map<String, Object> close(ActionTarget target) {
 
 A client sends `{"query": {"q": "status=open"}}`, or `{"ids": [{"id": 1}, {"id": 2}]}` for some rows.
 
-`target.fail(row, reason)` notes a row that did not work, and the others go on:
+`target.fail(row, reason)` notes a row that did not work, and the others go on (the action has `fields = "customerId"`, or the row would not have it):
 
 ```java
 for (List<ActionRow> batch : target.batches()) {

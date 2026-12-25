@@ -47,7 +47,7 @@ public String controls(QueryKind kind, Map<String, Object> controls) {
 }
 ```
 
-`kind` is `QUERY`, `PAGES`, `ONE`, `GEO` or `NESTED`. The query that names the rows of an action is a `QUERY` too. For totals of totals (`$from`) it is called for the outer level, and as `NESTED` for the inner one.
+`kind` is `QUERY`, `PAGES`, `ONE`, `GEO`, `RELATED` (what `$with` says of a relation) or `NESTED`. The query that names the rows of an action is a `QUERY` too. For totals of totals (`$from`) it is called for the outer level, and as `NESTED` for the inner one.
 
 `nestedTotals()` returning false switches `$from` off: such a query is answered with 400 `AGG_NESTED_NOT_SUPPORTED`, and `/meta` does not offer it.
 

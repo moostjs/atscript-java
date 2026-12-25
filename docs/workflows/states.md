@@ -44,6 +44,7 @@ StateStrategy table(Database database) {
 The name of the bean, here `table`, is what steps know it by. The duration is how long a workflow waits by default.
 
 - Workflows begin with sealed states where `atscript.workflow.secret` is set. `run.keepIn("table")` in a step goes over to the table from then on.
+- One such bean is enough for the app. With the [sign-in starter](/users/#the-beans), which needs one as well, it is the same bean: with two of them the app does not start.
 - Without the secret and with only one such bean, all workflows use that one.
 - The table has a hash of each token: reading the table gives nobody a link that works. The contexts are in it as plain text, so keep no passwords or codes there, only their hashes.
 - A Java and a TypeScript server can share the table, if the latter has `hashHandles` on.
@@ -119,7 +120,7 @@ WorkflowTrigger.Minted link = workflowsController.mint("users/invite", invite, D
 send("https://shop.example/invitation?wfs=" + link.token());
 ```
 
-The link works once. Where workflows begin with sealed states, it is kept in the table all the same. With no such table, or with several, `mint` says so; a fourth argument names the strategy. A form that is asked for again does not make the link last longer.
+The link works once. Where workflows begin with sealed states, it is kept in the table all the same. With no such table, or with several, `mint` says so. A form that is asked for again does not make the link last longer.
 
 ## Settings of a controller
 

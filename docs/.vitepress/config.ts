@@ -85,7 +85,7 @@ export default defineConfig({
   lang: 'en-US',
   lastUpdated: true,
   cleanUrls: true,
-  vite: { plugins: [llmstxtPlugin({ hostname: 'java.atscript.dev' })] },
+  vite: { plugins: [llmstxtPlugin({ hostname: 'https://java.atscript.dev' })] },
   head: [
     ['link', { rel: 'icon', href: '/logo.svg' }],
     ['meta', { name: 'theme-color', content: '#471AEC' }],

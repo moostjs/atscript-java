@@ -84,11 +84,12 @@ A client can send the headers of a request and keep the body back for minutes. I
 
 - This holds for JSON, forms, uploaded files and `HttpEntity`. The body of such a request is held in memory before the endpoint is called, so let your gateway or proxy limit its size.
 - An endpoint that reads the body itself, from an `InputStream` or the `HttpServletRequest`, gets it as it arrives, and nobody asks again. With roles it can do so: `access.refresh()`, then `access.require(resource, action)`, before it keeps the result.
+- This is for methods of controllers. An endpoint made of a `RouterFunction` asks again itself, in the same way.
 - Someone signed in by other means than the auth starter is not looked up again, but what your `CurrentSubject` reads is. If your app finds out something about the user before the body is read, and keeps it for the request, declare a bean of type `LateBodyCheck`.
 
 ## Transactions
 
-`login`, `changePassword`, `reauthenticate` and `verifyTotp` of `Users` refuse to run in a transaction. If one is rolled back, the count of wrong tries would go with it.
+`login`, `check`, `changePassword`, `reauthenticate` and `verifyTotp` of `Users` refuse to run in a transaction. If one is rolled back, the count of wrong tries would go with it.
 
 ## One table for Java and TypeScript
 

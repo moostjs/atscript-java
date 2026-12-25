@@ -71,7 +71,7 @@ For Ann of team 1:
 | `PATCH {"id": 2, "title": "Front door"}`, of someone else in the team | 404 |
 | `DELETE /1` | 403 |
 
-`scope` counts for all that follows it; a scope inside `read` or `write` narrows it further.
+`scope` counts for all parts of this `Access`; a scope inside `read` or `write` narrows it further.
 
 ## Hide a field
 

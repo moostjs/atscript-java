@@ -36,7 +36,7 @@ class PresetsController extends AtPresetsController<TablePreset> {
 | `currentUser()` | the user's id, or null for nobody (answered with 401) | the name Spring Security has |
 | `presetLimit(app, tableKey, user)` | how many presets a user may have for a table | 10 |
 | `canPublish(app, tableKey, user)` | whether the user may share presets with everyone | yes |
-| `userLabel(user)` | the name others see on shared presets | none |
+| `userLabel(user)` | the name others see on shared presets | null: they see what `currentUser` gives |
 
 The id of a user is stored with the presets, so it must not change, and must never go to someone else.
 

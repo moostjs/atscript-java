@@ -35,6 +35,10 @@ export interface AppUser extends AoothUserCredentials {
     @db.index.unique 'email_idx'
     @aooth.user.email
     email?: string
+
+    // for the roles of the app
+    @arbac.role
+    roles?: string[]
 }
 
 @db.table 'sessions'
@@ -195,7 +199,7 @@ SecurityFilterChain security(HttpSecurity http) throws Exception {
 }
 ```
 
-In a controller of the app, `@AuthenticationPrincipal Session session` is who is signed in. For what each user may do, add [roles](/access/): `CurrentSubject.in(new UserTable<>(AppUser.TYPE, database))` reads them from the same table.
+In a controller of the app, `@AuthenticationPrincipal Session session` is who is signed in. For what each user may do, add [roles](/access/): `CurrentSubject.in(new UserTable<>(AppUser.TYPE, database))` reads them from the field with `@arbac.role` of the same table.
 
 ## Next
 
