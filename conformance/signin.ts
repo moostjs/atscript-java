@@ -94,8 +94,9 @@ interface TPolicy {
   unlocks: boolean
   signsInRecovered: boolean
   signUps: boolean
-  newUser: Record<string, string>
-  roles: string[]
+  newUser: Record<string, unknown>
+  /** null: the app offers none at an invitation */
+  roles: string[] | null
   again: boolean
   returnsLink: boolean
   choosesName: boolean
@@ -232,9 +233,6 @@ class SignIn extends AuthWorkflow {
   override prepareUser() {
     return policy.newUser
   }
-  override getAvailableRoles() {
-    return policy.roles
-  }
   override async resolveInvitePermission() {
     return policy.mayInvite
   }
@@ -276,6 +274,9 @@ Object.defineProperty(signIn, 'opts', { get: () => ({
   ...options[current], autoLoginOnInvite: policy.signsInInvited, autoLoginOnRecover: policy.signsInRecovered, inviteDelivery: policy.returnsLink ? 'return-link' : 'deliver',
   inviteUsername: policy.choosesName ? 'choose' : 'email', inviteLinkUrl: (token: string) => `https://app.example/INVITATION?wfs=${token}`,
 }) })
+
+// (an app that offers no roles does not have the method)
+Object.defineProperty(signIn, 'getAvailableRoles', { get: () => policy.roles ? () => policy.roles : (AuthWorkflow.prototype as any).getAvailableRoles })
 
 const app = new Moost({ diagnostics: { paramTypes: 'off' } } as never)
 const http = new MoostHttp()
@@ -373,7 +374,7 @@ const policyOf = (person: TPerson): TPolicy => {
     disclosure: chance(0.2) ? 'We send you codes' : null, asksFirst: chance(0.6), endsOthers: chance(0.6),
     recoveryUrl: chance(0.7) ? '/recover' : null, signupUrl: chance(0.5) ? '/signup' : null,
     link: chance(0.5), recovery: pick(['CODE', 'CODE', 'LINK', 'CHOICE']), byFactor: chance(0.25), unlocks: chance(0.4), signsInRecovered: chance(0.5), signUps: chance(0.9),
-    newUser: chance(0.3) ? { phone: person.phone.replace('+31', '+32') } : {}, roles: pick([[], ['editor'], ['admin', 'editor']]), again: chance(0.7), returnsLink: chance(0.25),
+    newUser: { ...(chance(0.3) && { phone: person.phone.replace('+31', '+32') }), ...(chance(0.3) && { roles: ['viewer'] }) }, roles: pick([null, [], ['editor'], ['admin', 'editor'], ['viewer', 'editor']]), again: chance(0.7), returnsLink: chance(0.25),
     choosesName: chance(0.35), namesThemselves: chance(0.5), signsInInvited: chance(0.7), mayInvite: chance(0.95),
   }
 }
@@ -442,7 +443,7 @@ async function input(form: string, context: any, person: TPerson, other: TPerson
     case 'InviteForm': {
       const formData = {
         email: chance(0.85) ? other.email : pick([person.email, 'not one', other.email.toUpperCase()]),
-        roles: chance(0.9) && policy.roles.length > 0 ? pick([[], policy.roles, [policy.roles[0]]]) : pick([[], [], ['other']]),
+        roles: chance(0.9) && policy.roles?.length ? pick([[], policy.roles, [policy.roles[0]]]) : pick([[], [], ['other']]),
       }
       return chance(0.2) ? act('resend', formData) : send(formData)
     }

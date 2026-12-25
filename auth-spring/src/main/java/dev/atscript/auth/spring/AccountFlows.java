@@ -750,15 +750,12 @@ final class AccountFlows<T extends AtModel> {
     } else if (!session.userId().equals(state.inviter)) {
       throw SignInFlows.refused(403, "Forbidden", "AOOTH_INVITE_NOT_ALLOWED");
     }
-    state.rolesToGive = List.copyOf(app.rolesToGive(state, session));
+    List<String> offered = app.rolesToGive(state, session);
+    state.rolesToGive = List.copyOf(offered);
     FormInput<SignInFlows.Values> in = flows.read(step, form);
     boolean resend = "resend".equals(in.action());
     if (in.action() != null && !resend || !(in.values().get("email") instanceof String email)) {
       return flows.ask(step, form);
-    }
-    List<String> chosen = roles(in.values().get("roles"));
-    if (!state.rolesToGive.containsAll(chosen)) {
-      return flows.wrong(step, form, "roles", flows.text("AOOTH_INVALID_ROLE"));
     }
     User<T> there = users.findByHandle(email).orElse(null);
     if (there != null
@@ -770,13 +767,18 @@ final class AccountFlows<T extends AtModel> {
       if (!app.invitesAgain(state, session, there, resend)) {
         return flows.wrong(step, form, "email", flows.text("INVITE_ALREADY_PENDING"));
       }
-      if (resend || chosen.isEmpty()) {
-        List<String> kept = roles(there.row().toMap().get("roles"));
-        if (!state.rolesToGive.containsAll(kept)) {
-          // (nobody gives a role they may not give, by sending the invitation of another again)
-          return flows.wrong(step, form, "roles", flows.text("AOOTH_INVALID_ROLE"));
-        }
-        chosen = kept;
+    }
+    // (an invitation sent as it was takes no other roles)
+    List<String> chosen = resend ? List.of() : roles(in.values().get("roles"));
+    if (!state.rolesToGive.containsAll(chosen)) {
+      return flows.wrong(step, form, "roles", flows.text("AOOTH_INVALID_ROLE"));
+    }
+    if (there != null && there.invited() && chosen.isEmpty()) {
+      chosen = roles(there.row().toMap().get("roles"));
+      // (nobody gives a role they may not give, by sending the invitation of another again; where the app
+      // offers none, it has given them itself)
+      if (offered != AtSignIn.NO_ROLES && !state.rolesToGive.containsAll(chosen)) {
+        return flows.wrong(step, form, "roles", flows.text("AOOTH_INVALID_ROLE"));
       }
     }
     state.roles = chosen;

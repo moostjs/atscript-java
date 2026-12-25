@@ -261,7 +261,7 @@ class RecordedSignInTest {
 
     @Override
     protected List<String> rolesToGive(SignInState state, Session by) {
-      return texts("roles");
+      return policy.get("roles") == null ? super.rolesToGive(state, by) : texts("roles");
     }
 
     @Override

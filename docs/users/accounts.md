@@ -121,6 +121,8 @@ A user who may invite others fills in the form of `auth/invite/start`. The new u
 Return only roles this user may give. Otherwise an editor could invite an admin.
 :::
 
+Without `rolesToGive` nobody can choose a role. An app can give roles itself, in `newUser`; `rolesToGive` does not limit those. With `rolesToGive`, an invitation can be sent again only by a user who may give all roles it has, so name the roles of `newUser` there too.
+
 | Method | Default | |
 | --- | --- | --- |
 | `newUser` | nothing | more fields of the new user. `state.email()` and `state.roles()` are what was filled in; the chosen roles go to the field `roles` |

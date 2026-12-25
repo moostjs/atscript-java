@@ -11,6 +11,8 @@ import dev.atscript.workflow.StepRun;
 import dev.atscript.workflow.Workflows;
 import dev.atscript.workflow.spring.WorkflowSource;
 import dev.atscript.workflow.spring.WorkflowSupport;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -49,6 +51,9 @@ import org.springframework.beans.factory.annotation.Value;
  * @param <T> the model of the users
  */
 public abstract class AtSignIn<T extends AtModel> implements WorkflowSource {
+  /** What an app that offers no roles answers; another empty list is that of a user who may give none. */
+  static final List<String> NO_ROLES = Collections.unmodifiableList(new ArrayList<>());
+
   static final String LOGIN = "auth/login/flow";
   static final String CHANGE_PASSWORD = "auth/change-password/flow";
   static final String FACTORS = "auth/add-mfa/flow";
@@ -362,11 +367,15 @@ public abstract class AtSignIn<T extends AtModel> implements WorkflowSource {
 
   /**
    * The roles this user may give to someone they invite; they go to the field {@code roles} of the new user.
+   * Who may not give all roles of someone invited already cannot send that invitation again.
+   *
+   * <p>An app without this method offers no roles: nobody can choose one, and those that {@link #newUser}
+   * gives stay when an invitation is sent again.
    *
    * @param by their session
    */
   protected List<String> rolesToGive(SignInState state, Session by) {
-    return List.of();
+    return NO_ROLES;
   }
 
   /**

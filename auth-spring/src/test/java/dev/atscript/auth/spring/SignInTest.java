@@ -182,6 +182,8 @@ class SignInTest {
     final BlockingQueue<Thread> senders = new LinkedBlockingQueue<>();
     final List<SignInMessage> sent = new ArrayList<>();
     final List<String> newUsers = new ArrayList<>();
+    Map<String, Object> given = Map.of();
+    List<String> roles;
 
     @Override
     protected void deliver(SignInMessage message) {
@@ -249,7 +251,7 @@ class SignInTest {
     @Override
     protected Map<String, Object> newUser(SignInState state) {
       newUsers.add(state.email() + " is " + state.username());
-      return Map.of();
+      return given;
     }
 
     @Override
@@ -259,7 +261,7 @@ class SignInTest {
 
     @Override
     protected List<String> rolesToGive(SignInState state, Session by) {
-      return List.of("editor");
+      return roles == null ? super.rolesToGive(state, by) : roles;
     }
 
     @Override
@@ -338,6 +340,8 @@ class SignInTest {
     app.senders.clear();
     app.sent.clear();
     app.newUsers.clear();
+    app.given = Map.of();
+    app.roles = List.of("editor");
     users.findByHandle("bea@example.com").map(User::id).ifPresent(users::remove);
     users.findByHandle("ann").map(User::id).ifPresent(users::remove);
     ann = users.create("ann", "right", Map.of("email", "ann@example.com")).id();
@@ -698,6 +702,46 @@ class SignInTest {
     assertThat(ask("trigger", Map.of("wfs", asked.get("wfs"), "input", Map.of("formData", form)), 403))
         .containsEntry("code", "AOOTH_INVITE_NOT_ALLOWED");
     assertThat(users.findByHandle("bea@example.com")).isEmpty();
+  }
+
+  private Map<String, Object> invite(Map<String, Object> form, boolean again) throws Exception {
+    Map<String, Object> input = again ? Map.of("action", "resend", "formData", form) : Map.of("formData", form);
+    return ask("trigger", Map.of("wfs", begin("trigger", "auth/invite/start").get("wfs"), "input", input), 201);
+  }
+
+  private Object rolesOfBea() {
+    return users.findByHandle("bea@example.com").orElseThrow().row().toMap().get("roles");
+  }
+
+  @Test
+  void anAppThatOffersNoRolesGivesThemItself() throws Exception {
+    app.invites = true;
+    app.roles = null;
+    app.given = Map.of("roles", List.of("viewer"));
+    jar.put("aooth_session", sessions.start(ann).access());
+    Map<String, Object> admin = Map.of("email", "bea@example.com", "roles", List.of("admin"));
+    assertThat(invite(admin, false)).doesNotContainKey("sent");
+    assertThat(users.findByHandle("bea@example.com")).isEmpty();
+    assertThat(invite(Map.of("email", "bea@example.com"), false)).containsEntry("sent", true);
+    // (a page may send the whole row back)
+    assertThat(invite(admin, true)).containsEntry("sent", true);
+    assertThat(rolesOfBea()).isEqualTo(List.of("viewer"));
+  }
+
+  @Test
+  void whoMayNotGiveARoleSendsNoInvitationThatHasIt() throws Exception {
+    app.invites = true;
+    app.given = Map.of("roles", List.of("viewer"));
+    jar.put("aooth_session", sessions.start(ann).access());
+    Map<String, Object> form = Map.of("email", "bea@example.com");
+    assertThat(invite(form, false)).containsEntry("sent", true);
+    for (List<String> roles : List.of(List.of("editor"), List.<String>of())) {
+      app.roles = roles;
+      assertThat(invite(form, true)).doesNotContainKey("sent");
+      assertThat(invite(form, false)).doesNotContainKey("sent");
+    }
+    app.roles = List.of("viewer");
+    assertThat(invite(form, true)).containsEntry("sent", true);
   }
 
   /** (one that was open while the server got this version) */
