@@ -60,6 +60,14 @@ You need a JDK and Gradle or Maven. The build fetches Node, on which the Atscrip
 
 The documentation is at [java.atscript.dev](https://java.atscript.dev).
 
+## AI agent skill
+
+A short reference for coding agents (Claude Code, Cursor, Codex and others) that build an application with these libraries:
+
+```sh
+npx skills add moostjs/atscript-java
+```
+
 ## Working on this repository
 
 ```sh
