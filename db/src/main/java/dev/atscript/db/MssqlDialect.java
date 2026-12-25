@@ -549,9 +549,10 @@ final class MssqlDialect extends Dialect {
     return "";
   }
 
+  /** (an UPDLOCK gets along with a share lock: two that then write the row would block each other) */
   @Override
   String lockedTable() {
-    return " WITH (UPDLOCK, ROWLOCK)";
+    return " WITH (XLOCK, ROWLOCK)";
   }
 
   /** (as the server keeps a point: the reference system, two marks, and here the latitude first) */
