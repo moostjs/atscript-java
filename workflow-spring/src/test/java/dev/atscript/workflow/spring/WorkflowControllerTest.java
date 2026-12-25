@@ -454,10 +454,18 @@ class WorkflowControllerTest {
     MockHttpServletResponse other =
         send(MockMvcRequestBuilders.post("/api/cookies").cookie(edit), Map.of("wfid", "users/invite"));
     assertThat(other.getCookie("wfs").getValue()).isNotEqualTo(edit.getValue());
-    MockHttpServletResponse done =
+    Map<String, Object> cancels = Map.of("action", "cancel");
+    // (who names the workflow does not know that it waits: what they send is no answer to its form)
+    MockHttpServletResponse again =
         send(
             MockMvcRequestBuilders.post("/api/cookies").cookie(edit),
-            Map.of("wfid", "/drafts/edit", "input", Map.of("action", "cancel")));
+            Map.of("wfid", "/drafts/edit", "input", cancels));
+    assertThat(again.getContentAsString(StandardCharsets.UTF_8)).contains("inputRequired");
+    assertThat(again.getCookie("wfs").getMaxAge()).isNotZero();
+    MockHttpServletResponse done =
+        send(
+            MockMvcRequestBuilders.post("/api/cookies").cookie(again.getCookie("wfs")),
+            Map.of("input", cancels));
     assertThat(done.getCookie("wfs").getMaxAge()).isZero();
   }
 

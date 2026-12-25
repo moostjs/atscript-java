@@ -140,7 +140,7 @@ protected void configure(WorkflowTrigger.Builder trigger) {
 | `block(ids)` | never these |
 | `startIn(id -> name)` | which strategy a workflow begins with |
 | `restoreAfter(which, times)` | a used token is good again after such a failure. The step is done once more, so it must bear that |
-| `tokenCookie(secure)` | the browser keeps the token in an HttpOnly cookie; `<AsWfForm token-transport="cookie">`. Browsers drop cookies over 4 KB: use stored states with it |
+| `tokenCookie(secure)` | the browser keeps the token in an HttpOnly cookie; `<AsWfForm token-transport="cookie">`. Browsers drop cookies over 4 KB: use stored states with it. A client of your own sends answers without `wfid`: a request that names the workflow shows the form that waits again, and its `input` is not used |
 | `context((id, body) -> …)` | what a workflow knows at first |
 | `beforeResume`, `beforeKeep` | checks before a token is used or a state is kept |
 | `around` | something around each request, as a measurement. Not a transaction: a step that fails would make its token good again and forget what was counted |

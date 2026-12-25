@@ -383,7 +383,9 @@ public final class WorkflowTrigger {
 
     private <C> Object goOn(Workflows.Definition<C> flow, StoredState state, String strategy) {
       C context = workflows.mapper.read(state.context(), flow.flow().context);
-      StepRun<C> run = new StepRun<>(workflows, flow, context, body.get("input"));
+      // (who asks for a workflow by its name does not know of the one behind the cookie: what they sent is
+      // no answer to its form)
+      StepRun<C> run = new StepRun<>(workflows, flow, context, maybeStart ? null : body.get("input"));
       run.resumed = true;
       run.strategy = strategy;
       return settle(run, go(run, state.indexes()));
