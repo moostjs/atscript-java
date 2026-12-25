@@ -120,6 +120,13 @@ public final class Tables {
     return found;
   }
 
+  /** Stores a value in a document as it is. */
+  public void setRaw(String collection, Object id, String field, Object value) {
+    ((MongoDatabase) database)
+        .collection(collection)
+        .updateOne(new Document("id", id), new Document("$set", new Document(field, value)));
+  }
+
   /** How often each index of a collection was used. */
   public Map<String, Object> indexUses(String collection) {
     Map<String, Object> out = new LinkedHashMap<>();

@@ -82,6 +82,10 @@ final class WriteChecks implements ValidatorPlugin {
         "Field operations ($inc/$dec/$mul) can only be applied to numeric fields");
     TEXTS.put(
         "FIELD_OP_NOT_FINITE", "Field operation operand must be a finite number, got {operand}");
+    TEXTS.put(
+        "FIELD_OP_NOT_INTEGER",
+        "Field operation operand must be an integer for an integer field, got {operand}");
+    TEXTS.put("VECTOR_LENGTH", "Expected a vector of {expected} numbers, got {actual}");
     TEXTS.put("NAV_NULL", "Cannot process null navigation property '{field}'");
     TEXTS.put(
         "NAV_STORE_WRITE",
@@ -169,6 +173,12 @@ final class WriteChecks implements ValidatorPlugin {
       if (pass.mode != WriteMode.PATCH && context.path().equals("_id")) {
         return true;
       }
+    }
+    if (value instanceof List<?> list
+        && type.meta("db.search.vector") instanceof Map<?, ?> vector
+        && vector.get("dimensions") instanceof Number size
+        && list.size() != size.intValue()) {
+      return fail(context, "VECTOR_LENGTH", Map.of("expected", size, "actual", list.size()));
     }
     if (TypeShape.relation(type)) {
       return relation(context, type, value, pass);
@@ -444,6 +454,9 @@ final class WriteChecks implements ValidatorPlugin {
           context,
           "FIELD_OP_NOT_FINITE",
           Map.of("operand", op.operand() > 0 ? "Infinity" : "-Infinity"));
+    }
+    if (type.metadata().containsKey("expect.int") && op.operand() != Math.rint(op.operand())) {
+      return fail(context, "FIELD_OP_NOT_INTEGER", Map.of("operand", Numbers.number(op.operand())));
     }
     return true;
   }

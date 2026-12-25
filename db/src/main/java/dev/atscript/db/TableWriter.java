@@ -56,15 +56,22 @@ public final class TableWriter {
    * @throws IllegalArgumentException as {@link #TableWriter(AtTable, Database)}
    */
   public TableWriter(AtTable table, Database database, RowIdResolver ids) {
-    this(table, database, Clock.systemUTC(), () -> UUID.randomUUID().toString(), ids);
+    this(table, database, Clock.systemUTC(), () -> UUID.randomUUID().toString(), ids, false);
   }
 
   TableWriter(AtTable read, Database database, Clock clock, Supplier<String> uuids) {
-    this(read, database, clock, uuids, null);
+    this(read, database, clock, uuids, null, false);
+  }
+
+  /** One for the application itself. */
+  static TableWriter own(
+      AtTable table, Database database, Clock clock, Supplier<String> uuids) {
+    return new TableWriter(table, database, clock, uuids, null, true);
   }
 
   private TableWriter(
-      AtTable read, Database database, Clock clock, Supplier<String> uuids, RowIdResolver ids) {
+      AtTable read, Database database, Clock clock, Supplier<String> uuids, RowIdResolver ids,
+      boolean own) {
     this.view = read.entry() == null ? null : RowSource.of(read, database);
     AtTable table = view == null ? read : read.entry();
     String problem = RowWriter.problem(table, database);
@@ -74,7 +81,7 @@ public final class TableWriter {
     this.table = table;
     this.database = database;
     this.clock = clock;
-    this.writer = new RowWriters(database, clock, uuids).of(table);
+    this.writer = new RowWriters(database, clock, uuids, own).of(table);
     this.keys = new RowKeys(table, ids);
     this.store = writer.store();
   }
@@ -107,7 +114,7 @@ public final class TableWriter {
     boolean single =
         table.series() != null
             || writes.check() == null
-            && writes.guard() == null
+            && (writes.guard() == null || table.capped())
             && (!ignore || rows.size() < 2)
             && !writer.checks().in(rows);
     Supplier<List<Object>> insert =
@@ -118,9 +125,9 @@ public final class TableWriter {
                   ? rows
                   : rows.stream().map(row -> Values.object(Values.copy(row))).toList();
           guard(writes, WriteAction.INSERT, rows, List.of(), ignore);
-          List<Object> ids = writer.insert(fresh, level, ignore).ids();
-          check(writes, WriteAction.INSERT, filters(ids));
-          return ids;
+          RowWriter.Stored stored = writer.insert(fresh, level, ignore);
+          check(writes, WriteAction.INSERT, filters(stored.ids()));
+          return told(stored);
         };
     List<Object> ids = single ? insert.get() : database.transaction(insert);
     if (ignore) {
@@ -459,6 +466,22 @@ public final class TableWriter {
   // ── After the write ───────────────────────────────────────────────────────
 
   /** The filters of rows by the ids an insert gave. */
+  /** The ids an answer gives. */
+  private List<Object> told(RowWriter.Stored stored) {
+    String field = table.toldId();
+    if (field == null) {
+      return stored.ids();
+    }
+    List<Object> out = new ArrayList<>(stored.ids());
+    for (int i = 0; i < out.size(); i++) {
+      Object own = stored.rows().get(i).get(field);
+      if (own != null && out.get(i) != InsertIgnoring.CONFLICT) {
+        out.set(i, own);
+      }
+    }
+    return out;
+  }
+
   private List<Map<String, Object>> filters(List<Object> ids) {
     List<Map<String, Object>> out = new ArrayList<>();
     if (table.primaryKey().isEmpty()) {

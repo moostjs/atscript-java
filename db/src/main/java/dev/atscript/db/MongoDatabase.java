@@ -31,7 +31,7 @@ public final class MongoDatabase implements Database {
   private static final System.Logger LOG = System.getLogger(MongoDatabase.class.getName());
 
   /** The server has no Atlas Search. */
-  private static final int NO_SEARCH = 31082;
+  private static final Set<Integer> NO_SEARCH = Set.of(31082, 6047401);
 
   /** Another transaction changes the same document. */
   private static final int WRITE_CONFLICT = 112;
@@ -147,9 +147,12 @@ public final class MongoDatabase implements Database {
     if (BAD_SELECT.contains(code)) {
       return RequestException.invalidQuery("$select", own(message));
     }
-    if (code == NO_SEARCH) {
-      return RequestException.unavailable(
-          "$search", "This MongoDB server has no Atlas Search", "SEARCH_NOT_SUPPORTED");
+    if (NO_SEARCH.contains(code)) {
+      return RequestException.badRequest(
+          "",
+          "Text and vector search need Atlas Search, which this MongoDB server does not have",
+          "NOT_SUPPORTED",
+          null);
     }
     if (code == UNKNOWN_ZONE) {
       Matcher zone = ZONE.matcher(message);

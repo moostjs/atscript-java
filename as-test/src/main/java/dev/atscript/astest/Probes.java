@@ -388,6 +388,20 @@ class Probes {
     return jdbc.sql("SELECT * FROM versioned_renamed_tasks WHERE id = ?").param(id).query().singleRow();
   }
 
+  /** (past the encryption) */
+  @PostMapping("/db/secret-docs/probe/store-token")
+  Map<String, Object> token(@RequestBody Map<String, Object> body) {
+    if (tables.documents()) {
+      tables.setRaw("secret_docs", body.get("id"), "apiToken", body.get("value"));
+    } else {
+      database.update(
+          new Sql(
+              "UPDATE secret_docs SET \"apiToken\" = ? WHERE id = ?",
+              List.of(body.get("value"), body.get("id"))));
+    }
+    return Map.of("ok", true);
+  }
+
   @GetMapping("/db/rf-probes/index-ops/{table}")
   Map<String, Object> indexUses(@PathVariable("table") String table) {
     return tables.indexUses(table);

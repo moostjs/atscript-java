@@ -188,10 +188,13 @@ final class MongoStore extends RowStore {
       all.forEach(document -> document.putIfAbsent(version, 0));
     }
     if (ignore) {
-      return ignoring(all);
+      List<Object> ids = ignoring(all);
+      number(rows, all);
+      return ids;
     }
     count(all);
-    if (all.size() == 1 || table.series() != null) {
+    number(rows, all);
+    if (all.size() == 1 || table.series() != null || table.capped()) {
       store(all);
     } else {
       // (several documents are not stored as one: a refused one would leave those before it)
@@ -202,6 +205,15 @@ final class MongoStore extends RowStore {
           });
     }
     return all.stream().map(this::id).toList();
+  }
+
+  /** Tells the rows the number they were given, where it is not that of their primary key. */
+  private void number(List<Map<String, Object>> rows, List<Document> all) {
+    AtColumn own = table.toldId() == null ? null : table.columns().get(table.toldId());
+    for (int i = 0; own != null && i < all.size(); i++) {
+      Object value = MongoValues.read(own, MongoValues.at(all.get(i), own.name()));
+      rows.get(i).putIfAbsent(own.path(), value);
+    }
   }
 
   private void store(List<Document> all) {
@@ -526,6 +538,8 @@ final class MongoStore extends RowStore {
     WriteLayout layout = table.writes();
     out.kept = new ArrayList<>();
     out.set.putAll(document(row));
+    // (null is one left out: the document keeps its own)
+    out.set.remove("_id", null);
     for (AtColumn column : stored) {
       if (column.path().indexOf('.') < 0 && layout.count.contains(column.path())) {
         out.set.remove(column.name());

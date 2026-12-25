@@ -64,6 +64,7 @@ public final class AtTable {
   private final Map<String, AtColumn> columns;
   private final Map<String, Empty> objects;
   private final List<RowId> rowIds;
+  private final List<RowId> openIds;
   private final List<Relation> relations;
   private final Set<String> inside;
   private final WriteLayout writes;
@@ -140,6 +141,11 @@ public final class AtTable {
     this.columns = Collections.unmodifiableMap(columns);
     this.objects = Collections.unmodifiableMap(objects);
     this.rowIds = List.copyOf(rowIds);
+    Set<String> secrets = writeOnly();
+    this.openIds =
+        this.rowIds.stream()
+            .filter(id -> id.fields().stream().noneMatch(field -> within(secrets, field)))
+            .toList();
     this.relations = List.copyOf(relations);
     Object writes = layout.get("writes");
     this.writes = writes == null ? WriteLayout.none() : new WriteLayout(object(writes));
@@ -226,6 +232,16 @@ public final class AtTable {
     return layout.containsKey("series");
   }
 
+  /** The field an insert answers with, where that is not the primary key; else null. */
+  String toldId() {
+    return (String) layout.get("told");
+  }
+
+  /** Whether MongoDB writes to it in no transaction, as to those of {@code @db.mongo.capped}. */
+  boolean capped() {
+    return layout.containsKey("capped");
+  }
+
   /** What MongoDB makes the collection of such a table with: {@code timeseries} and more. */
   Map<String, Object> series() {
     Map<String, Object> series = object(layout.get("series"));
@@ -254,6 +270,15 @@ public final class AtTable {
   /** The primary key, then each unique index. */
   public List<RowId> rowIds() {
     return rowIds;
+  }
+
+  /** Those a client may name a row by: none with a {@code @db.writeOnly} field. */
+  public List<RowId> openIds() {
+    return openIds;
+  }
+
+  private static boolean within(Set<String> fields, String path) {
+    return fields.stream().anyMatch(field -> path.equals(field) || path.startsWith(field + "."));
   }
 
   /** The field counting the changes of a row, or null. */
@@ -387,6 +412,17 @@ public final class AtTable {
     for (int dot = path.indexOf('.'); dot > 0; dot = path.indexOf('.', dot + 1)) {
       AtColumn column = columns.get(path.substring(0, dot));
       if (column != null) {
+        return column;
+      }
+    }
+    return null;
+  }
+
+  /** The encrypted field a path is inside of, or null: it is stored as one value everywhere. */
+  AtColumn sealedAround(String path) {
+    for (int dot = path.indexOf('.'); dot > 0; dot = path.indexOf('.', dot + 1)) {
+      AtColumn column = columns.get(path.substring(0, dot));
+      if (column != null && column.encrypted()) {
         return column;
       }
     }

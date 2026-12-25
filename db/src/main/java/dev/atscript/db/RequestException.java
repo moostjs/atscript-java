@@ -217,11 +217,6 @@ public final class RequestException extends RuntimeException {
         400, "Bad Request", message, "FK_VIOLATION", List.of(entry(path, message, null, null)));
   }
 
-  /** A row that does not say which one it is. */
-  static RequestException missingKey(String path, String message) {
-    return of(400, "Bad Request", message, "NOT_FOUND", List.of(entry(path, message, null, null)));
-  }
-
   /** Deeper than any request may go. */
   static RequestException beyondDepth(String path, int limit) {
     String message =
@@ -323,11 +318,7 @@ public final class RequestException extends RuntimeException {
         List.of(entry));
   }
 
-  /** A control the validator refused. Its text is translated as it is, so it has no code on top. */
-  static RequestException badControl(String message) {
-    return badControl("", message);
-  }
-
+  /** A control the rules refused. Its text is translated as it is, so it has no code on top. */
   static RequestException badControl(String path, String message) {
     Map<String, Object> entry = new LinkedHashMap<>();
     entry.put("path", path);
@@ -343,16 +334,12 @@ public final class RequestException extends RuntimeException {
   }
 
   static RequestException duplicateKey(String key) {
-    String message = "Duplicate key \"" + key + "\"";
-    Map<String, Object> body = new LinkedHashMap<>();
-    body.put("statusCode", 400);
-    body.put("message", message);
-    body.put("error", "Bad Request");
-    return new RequestException(400, message, body);
+    return invalidQuery(key, "Duplicate key \"" + key + "\"");
   }
 
-  /** Ids of rows that are none; {@code errors} are entries without a code. */
+  /** Ids of rows that are none; {@code errors} are entries, which get their code here. */
   static RequestException badIds(List<Map<String, Object>> errors) {
+    errors.forEach(error -> error.put("code", "INVALID_QUERY"));
     Map<String, Object> first = errors.get(0);
     String message =
         "".equals(first.get("path"))
@@ -361,6 +348,7 @@ public final class RequestException extends RuntimeException {
     Map<String, Object> body = new LinkedHashMap<>();
     body.put("message", message);
     body.put("statusCode", 400);
+    body.put("code", "INVALID_QUERY");
     body.put("errors", errors);
     body.put("error", "Bad Request");
     return new RequestException(400, message, body);
@@ -420,6 +408,11 @@ public final class RequestException extends RuntimeException {
     }
     if (reasons != null) {
       body.put("reasons", reasons);
+    }
+    // (the text of a body with a code is translated by it: a reason would be lost)
+    if (!body.containsKey("reason") && reasons == null) {
+      body.put("code", "ACTION_DISABLED");
+      body.put("params", Map.of("action", action));
     }
     body.put("error", "Conflict");
     return new RequestException(409, message, body);

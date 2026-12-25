@@ -146,6 +146,31 @@ final class Actions {
   }
 
   @RestController
+  @RequestMapping("/db/rs-shipments")
+  static class RsShipmentController extends AtTableController<RsShipment> {
+    RsShipmentController(Database database) {
+      super(RsShipment.TYPE, database);
+    }
+
+    @PostMapping("/actions/send")
+    @AtAction(value = "send", label = "Send", fields = "to.country")
+    Map<String, Object> send(@ActionId long id) {
+      return Map.of("message", "sent " + id);
+    }
+
+    @PostMapping("/actions/send-many")
+    @AtAction(value = "sendMany", label = "Send", fields = "to.country")
+    Map<String, Object> sendMany(@ActionId List<Long> ids) {
+      return Map.of("message", "sent " + RsOrderController.joined(ids));
+    }
+
+    @AtRefusal({"send", "sendMany"})
+    String refused(ActionRow row) {
+      return "XX".equals(row.string("to.country")) ? "" : null;
+    }
+  }
+
+  @RestController
   @RequestMapping("/db/sc-tickets")
   static class ScTicketController extends Scoped<ScTicket> {
     ScTicketController(Database database) {

@@ -103,9 +103,9 @@ public final class Differences {
               || "UNKNOWN_RELATION".equals(now.get("code")));
     }
     if (method.equals("PATCH") || method.equals("PUT")) {
-      if (method.equals("PATCH") && is.equals("400") && "NOT_FOUND".equals(now.get("code"))) {
+      if (method.equals("PATCH") && is.equals("400") && String.valueOf(now.get("message")).startsWith("Missing primary key field ")) {
         // A patch that does not say which row it is about.
-        return String.valueOf(now.get("message")).startsWith("Missing primary key field ");
+        return "INVALID_QUERY".equals(now.get("code"));
       }
       if (REFERENCE.equals(code) && code.equals(now.get("code"))) {
         // Of two references to rows out of reach, the other one is named.

@@ -491,7 +491,10 @@ public final class TableReader {
     controls.computeIfPresent("$with", (key, given) -> With.values(with));
     List<ValidationError> errors = validator.validate(controls);
     if (!errors.isEmpty()) {
-      throw RequestException.badControl(errors.get(0).message());
+      ValidationError first = errors.get(0);
+      throw RequestException.invalidQuery(
+          first.path(),
+          first.path().isEmpty() ? first.message() : first.path() + ": " + first.message());
     }
     return new Request(Values.object(parsed.get("filter")), controls, with, insights(parsed));
   }

@@ -56,3 +56,14 @@ export interface Gauge {
     name: string
     value?: number
 }
+
+// (the oldest rows make room for new ones)
+@db.table 'traces'
+@db.mongo.collection
+@db.mongo.capped 1048576
+export interface Trace {
+    @meta.id
+    @db.default.increment
+    id: number.int
+    text: string
+}

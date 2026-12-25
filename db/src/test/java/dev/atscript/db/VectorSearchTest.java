@@ -87,6 +87,19 @@ class VectorSearchTest {
     assertEquals(List.of("[1,0.5,0]", 5, 1000L), recorder.sent.params());
   }
 
+  /** A model that gives another number of values than the field holds. */
+  @Test
+  void refusesAVectorOfAnotherLength() throws Exception {
+    TableReader reader =
+        new TableReader(
+            memos(), recorder, List.of(), () -> (text, table, index) -> new double[] {1, 0.5}, null,
+            null, null);
+    RequestException refused = refused(reader, "$search=dry&$vector=meaning", ReadRules.ALL);
+    assertEquals(400, refused.status());
+    assertEquals("The vector index \"meaning\" takes 3 numbers, got 2", refused.getMessage());
+    assertEquals(null, recorder.sent);
+  }
+
   @Test
   void needsAnEmbedding() throws Exception {
     TableReader reader = new TableReader(memos(), recorder);

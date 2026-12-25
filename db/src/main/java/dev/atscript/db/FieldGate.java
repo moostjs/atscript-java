@@ -304,6 +304,19 @@ final class FieldGate {
       }
       return;
     }
+    AtColumn sealed = table.sealedAround(local);
+    if (sealed != null) {
+      String parent = at.prefix + sealed.path();
+      throw refused(
+          path,
+          place,
+          "FIELD_ENCRYPTED",
+          place == Place.SELECT
+              ? "\"" + path + "\" is inside encrypted field \"" + parent
+                  + "\" — select the encrypted parent \"" + parent + "\" instead."
+              : "Cannot " + place.verb + " encrypted field \"" + path + "\"",
+          null);
+    }
     AtColumn column = table.columns().get(local);
     if (column != null) {
       if (place != Place.SELECT) {
@@ -323,17 +336,6 @@ final class FieldGate {
       throw RequestException.unknownField(path);
     }
     String parent = at.prefix + around.path();
-    if (around.encrypted()) {
-      throw refused(
-          path,
-          place,
-          "FIELD_ENCRYPTED",
-          place == Place.SELECT
-              ? "\"" + path + "\" is inside encrypted field \"" + parent
-                  + "\" — select the encrypted parent \"" + parent + "\" instead."
-              : "Cannot " + place.verb + " encrypted field \"" + path + "\"",
-          null);
-    }
     throw refused(
         path,
         place,
@@ -613,8 +615,12 @@ final class FieldGate {
             ? flags.keySet()
             : select instanceof List<?> list ? list : List.of();
     for (Object path : paths) {
-      // (where rules name the fields there are, a relation is none of them)
+      // (where rules name the fields there are, a relation is none of them; a document database
+      // leaves out a sealed object of which a part is left out)
       if (!unread((String) path, excludes)
+          && !(excludes
+              && table.dialect().documents()
+              && table.sealedAround((String) path) != null)
           && !(rules.namesFields() && table.relation((String) path) != null)) {
         part((String) path, Place.SELECT, null);
       }
@@ -662,6 +668,16 @@ final class FieldGate {
           "NAVIGATION_PATH",
           null);
     }
+    AtColumn sealed = table.sealedAround(path);
+    if (sealed != null) {
+      throw badPart(
+          path,
+          place,
+          "Cannot select \"" + path + "\" — inside encrypted field \"" + sealed.path()
+              + "\"; select \"" + sealed.path() + "\" instead",
+          "FIELD_ENCRYPTED",
+          null);
+    }
     AtColumn column = table.columns().get(path);
     if (column != null) {
       String problem = place == Place.SELECT ? null : storageProblem(column, place, value);
@@ -685,15 +701,6 @@ final class FieldGate {
           null);
     }
     AtColumn around = table.columnAround(path);
-    if (around != null && around.encrypted()) {
-      throw badPart(
-          path,
-          place,
-          "Cannot select \"" + path + "\" — inside encrypted field \"" + around.path()
-              + "\"; select \"" + around.path() + "\" instead",
-          "FIELD_ENCRYPTED",
-          null);
-    }
     if (around == null) {
       throw RequestException.invalidPart(
           path, "Unknown field \"" + path + "\"", "UNKNOWN_FIELD", Map.of("field", path));

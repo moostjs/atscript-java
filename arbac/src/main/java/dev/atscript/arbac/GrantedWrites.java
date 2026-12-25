@@ -266,7 +266,7 @@ final class GrantedWrites implements WriteRules {
 
   /** The fields that say which row a body is about, as the writer reads it. */
   private List<String> locating(Map<String, Object> row) {
-    List<AtTable.RowId> ids = new ArrayList<>(table.rowIds());
+    List<AtTable.RowId> ids = new ArrayList<>(table.openIds());
     ids.sort(
         java.util.Comparator.comparingInt(
             id -> id.primary() ? 0 : id.fields().size() == 1 ? 1 : 2));

@@ -33,6 +33,9 @@ export interface Customer {
     score?: number
     @db.writeOnly
     secret?: string
+    @db.writeOnly
+    @db.index.unique 'by_token'
+    token?: string
 }
 
 export interface Address {

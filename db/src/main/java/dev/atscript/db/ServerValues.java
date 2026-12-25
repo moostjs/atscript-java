@@ -1,6 +1,9 @@
 package dev.atscript.db;
 
 import dev.atscript.Normalizer;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
@@ -8,6 +11,10 @@ import org.bson.types.ObjectId;
 
 /** Sets the values of a table that are the server's to set, and drops those a client may not. */
 final class ServerValues {
+  /** (with the milliseconds, also when there are none) */
+  private static final DateTimeFormatter ISO =
+      DateTimeFormatter.ofPattern("uuuu-MM-dd'T'HH:mm:ss.SSS'Z'").withZone(ZoneOffset.UTC);
+
   private final AtTable table;
   private final WriteLayout layout;
   private final Supplier<String> uuids;
@@ -39,7 +46,9 @@ final class ServerValues {
           () ->
               filled.function() == null
                   ? Values.copy(filled.value())
-                  : filled.function().equals("now") ? (Object) now : uuid(filled.path()));
+                  : filled.function().equals("now")
+                      ? filled.text() ? ISO.format(Instant.ofEpochMilli(now)) : (Object) now
+                      : uuid(filled.path()));
     }
   }
 

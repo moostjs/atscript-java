@@ -10,12 +10,21 @@ final class RowWriters {
   final Database database;
   final Clock clock;
   final Supplier<String> uuids;
+
+  /** Whether they write for the application itself, not for a client. */
+  final boolean own;
+
   private final Map<AtTable, RowWriter> known = new ConcurrentHashMap<>();
 
   RowWriters(Database database, Clock clock, Supplier<String> uuids) {
+    this(database, clock, uuids, false);
+  }
+
+  RowWriters(Database database, Clock clock, Supplier<String> uuids, boolean own) {
     this.database = database;
     this.clock = clock;
     this.uuids = uuids;
+    this.own = own;
   }
 
   RowWriter of(AtTable table) {

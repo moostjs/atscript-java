@@ -63,6 +63,13 @@ final class MongoValues {
         || type.type().of() != null && objectId(type.type().of());
   }
 
+  /** Refuses a value that is to name a document and is no key MongoDB makes. */
+  static void checkId(Object value) {
+    if (!(value instanceof String text) || !OBJECT_ID.matcher(text).matches()) {
+      throw RequestException.invalidQuery("", AtJson.write(value) + " is no ObjectId");
+    }
+  }
+
   private static Object id(Object value) {
     if (value instanceof List<?> list) {
       return mapped(list, MongoValues::id);

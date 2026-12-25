@@ -54,6 +54,7 @@ const MAKE: Record<string, (i: number) => Record<string, unknown>> = {
     visits: maybe(pick([0, 1, 7, -32768, 32767])),
     score: maybe(pick(NUMBERS)),
     secret: maybe('hidden'),
+    token: i % 4 === 0 ? undefined : i === 1 ? '1' : `t${i}`,
   }),
   Stock: i => ({
     warehouse: `w${i % 3}`,
@@ -121,7 +122,7 @@ const MAKE: Record<string, (i: number) => Record<string, unknown>> = {
   }),
   Vault: i => ({
     name: pick(TEXTS), pin: maybe(`pin ${pick(TEXTS)}`), limit: pick(NUMBERS), sum: maybe(pick(['0', '12.50'])), count: maybe(pick(['5', '9223372036854775807'])), open: maybe(next() < 0.5), mail: maybe(' Ann@Example.com '),
-    card: maybe({ number: pick(TEXTS), until: maybe('2030'), limits: [1.5, i] }), codes: TEXTS.slice(0, i % 4), contact: { phone: maybe('+31 20'), city: maybe(pick(TEXTS)) }, notes: maybe({ text: 'x' }), secret: maybe('hidden'), partOf: i === 0 ? undefined : maybe(1 + (i % Math.min(i, 6))),
+    card: maybe({ number: pick(TEXTS), until: maybe('2030'), limits: [1.5, i] }), codes: TEXTS.slice(0, i % 4), contact: { phone: maybe('+31 20'), city: maybe(pick(TEXTS)) }, notes: maybe({ text: 'x' }), secret: maybe('hidden'), key: `key ${i % 3}`, since: TEXTS[i % TEXTS.length], partOf: i === 0 ? undefined : maybe(1 + (i % Math.min(i, 6))),
   }),
   Agent: i => ({ name: pick(TEXTS), city: maybe(pick(TEXTS)) }),
   Ticket: i => ({
@@ -178,6 +179,7 @@ const MAKE: Record<string, (i: number) => Record<string, unknown>> = {
   Label: i => ({ _id: madeId('b', i), name: pick(TEXTS) }),
   JotLabel: i => ({ jotId: madeId('a', i % 17), labelId: madeId('b', i % 7) }),
   Gauge: i => ({ _id: i, name: pick(TEXTS), value: maybe(pick(NUMBERS)) }),
+  Trace: i => ({ id: i + 1, text: TEXTS[i % TEXTS.length] }),
   Coupon: i => ({
     id: `123e4567-e89b-42d3-a456-4266141740${String(i).padStart(2, '0')}`,
     code: i === 7 ? '123e4567-e89b-42d3-a456-426614174001' : `C${i}`,
@@ -313,6 +315,7 @@ export const liveWrites: Record<string, Array<[string, string, unknown?]>> = {
   'mongo.as#Label': [['DELETE', `/${madeId('b', 3)}`], ['POST', '/', { _id: madeId('c', 1), name: 'l', jots: [{ _id: madeId('a', 1) }] }]],
   'mongo.as#JotLabel': [['POST', '/', { _id: madeId('c', 1), jotId: madeId('a', 1), labelId: madeId('b', 1) }], ['POST', '/', { jotId: madeId('a', 1), labelId: madeId('c', 1) }]],
   'mongo.as#Gauge': [['POST', '/', { _id: 100, name: 'g' }], ['POST', '/', { name: 'g' }], ['POST', '/', { _id: 1, name: 'g' }], ['PATCH', '/', { _id: 1, value: { $mul: 2 } }], ['DELETE', '/2'], ['PUT', '/', { _id: 3, name: 'p' }]],
+  'mongo.as#Trace': [['POST', '/', { text: 'n' }], ['POST', '/', [{ text: 'n' }, { id: 950, text: 'm' }]], ['POST', '/?$onConflict=ignore', { id: 1, text: 'n' }], ['POST', '/', [{ id: 901, text: 'a' }, { id: 902, text: 'b' }]], ['POST', '/', { id: 1, text: 'b' }]],
   'shop.as#Customer': [
     ['POST', '/', { email: 'USER3@example.com', name: 'x', level: 'gold', active: true, billing: { rate: 1 }, settings: { theme: 't', sizes: [] }, tags: [], balance: '1', points: '1' }],
     ['POST', '/?$onConflict=ignore', { email: 'USER3@example.com', name: 'x', level: 'gold', active: true, billing: { rate: 1 }, settings: { theme: 't', sizes: [] }, tags: [], balance: '1', points: '1' }],

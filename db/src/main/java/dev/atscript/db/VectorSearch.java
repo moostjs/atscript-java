@@ -215,6 +215,13 @@ final class VectorSearch {
     String name = (String) controls.get("$vector");
     double[] vector =
         embedding.of((String) controls.get("$search"), table, name.isEmpty() ? null : name);
+    if (index.column.type().meta("db.search.vector") instanceof Map<?, ?> says
+        && says.get("dimensions") instanceof Number size
+        && vector.length != size.intValue()) {
+      throw RequestException.invalidQuery(
+          "$vector",
+          "The vector index \"" + index.name + "\" takes " + size + " numbers, got " + vector.length);
+    }
     return new Near(index, vector, least == null ? index.least : least);
   }
 }

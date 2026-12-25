@@ -68,8 +68,8 @@ public final class Rows<T extends AtModel> {
     this.clock = clock;
     this.relations = new RelationReader(database);
     this.source = relations.source(table);
-    this.writer = table.view() ? null : new RowWriters(database, clock, uuids).of(table);
-    this.requests = table.view() ? null : new TableWriter(table, database, clock, uuids);
+    this.writer = table.view() ? null : new RowWriters(database, clock, uuids, true).of(table);
+    this.requests = table.view() ? null : TableWriter.own(table, database, clock, uuids);
     this.scope = null;
     this.writes = WriteRules.ALL;
     this.related = ReadRules.ALL;

@@ -138,7 +138,9 @@ export function payloads(type: TAtscriptAnnotatedType, seed: string, count: numb
         return out
       }
       case 'array': {
-        const size = depth > 5 ? 0 : pick([0, 1, 1, 2, 2, 3, 4])
+        // (a vector has as many numbers as its field says)
+        const vector = node.metadata.get('db.search.vector') as { dimensions: number } | undefined
+        const size = vector && chance(0.9) ? vector.dimensions : depth > 5 ? 0 : pick([0, 1, 1, 2, 2, 3, 4])
         const items = Array.from({ length: size }, () => value(def.of, depth + 1, noise) ?? null)
         if (items.length > 0 && chance(0.15)) {
           // (the order of keys makes no other item)

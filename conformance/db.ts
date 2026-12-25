@@ -236,7 +236,10 @@ for (const [name, mount] of paths) {
     ...relationRequests(layout, graph.tables, Number(args.wide)),
     ...(args.database ? liveRequests[name] ?? [] : []),
   ]
-  const asking = all.filter(some)
+  // (a database may take any row for the first one where nothing orders them: a time series has no key)
+  const loose = (layout.relations ?? []).filter(({ target }) => Object.values(graph.tables).some(one => one.node === target && one.unique.length === 0))
+  const any = (request: string) => loose.some(({ name }) => new RegExp(`\\b${name}\\((?!.*\\$sort)[^)]*\\$(limit|skip)=[1-9]`).test(request))
+  const asking = all.filter(request => !args.database || !any(request)).filter(some)
   const answered = await answersOf(mount, asking)
   for (const [i, request] of asking.entries()) {
     statements = []

@@ -219,7 +219,8 @@ class TableWriterTest {
           expected = there[0];
           did = there[1];
           done = here[1];
-          if (got.charAt(0) != '2' && !done.equals("[[], []]") && !done.contains("__atscript_counters")) {
+          // (where the oldest rows make room there is no transaction to take the first ones back)
+          if (!table.capped() && got.charAt(0) != '2' && !done.equals("[[], []]") && !done.contains("__atscript_counters")) {
             wrong.add(entry.getKey() + " " + method + " " + at + " " + sent + " [left]\n  expected nothing\n  \n  got      " + got + "\n  " + done);
           }
         } else {

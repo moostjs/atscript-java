@@ -40,6 +40,11 @@ export interface Vault {
     @db.encrypted
     @db.default 'none'
     state?: string
+    @db.encrypted
+    @db.default.uuid
+    key?: string
+    @db.default.now
+    since?: string
     @db.rel.FK
     partOf?: Vault.id
     @db.rel.to

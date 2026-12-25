@@ -9,18 +9,18 @@
   },
   "devDependencies": {
     "@atscript/core": "0.2.58",
-    "@atscript/db": "0.1.248",
-    "@atscript/db-client": "0.1.248",
-    "@atscript/db-postgres": "0.1.248",
+    "@atscript/db": "0.1.249",
+    "@atscript/db-client": "0.1.249",
+    "@atscript/db-postgres": "0.1.249",
     "@atscript/java": "workspace:*",
-    "@atscript/moost-wf": "0.1.244",
+    "@atscript/moost-wf": "0.1.245",
     "@atscript/typescript": "0.2.58",
-    "@atscript/ui": "0.1.244",
-    "@atscript/ui-fns": "0.1.244",
-    "@atscript/ui-styles": "0.1.244",
-    "@atscript/vue-form": "0.1.244",
-    "@atscript/vue-table": "0.1.244",
-    "@atscript/vue-wf": "0.1.244",
+    "@atscript/ui": "0.1.245",
+    "@atscript/ui-fns": "0.1.245",
+    "@atscript/ui-styles": "0.1.245",
+    "@atscript/vue-form": "0.1.245",
+    "@atscript/vue-table": "0.1.245",
+    "@atscript/vue-wf": "0.1.245",
     "@tanstack/vue-virtual": "^3.13.0",
     "@uniqu/core": "0.6.1",
     "@unocss/preset-icons": "^66.7.0",
@@ -34,6 +34,6 @@
     "unplugin-vue-components": "^32.0.0",
     "vite": "^8.0.0",
     "vue": "^3.5.30",
-    "vunor": "^0.6.0"
+    "vunor": "^0.7.0"
   }
 }

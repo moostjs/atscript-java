@@ -92,8 +92,8 @@ export interface TReferenceLayout {
 
 /** What a write does beside storing what it is given. Paths are those of fields. */
 export interface TWriteLayout {
-  /** Filled in where an insert or a replace leaves them out, in this order. */
-  defaults?: Array<{ path: string; value?: unknown; fn?: 'now' | 'uuid' }>
+  /** Filled in where an insert or a replace leaves them out, in this order. `text`: the time as ISO text. */
+  defaults?: Array<{ path: string; value?: unknown; fn?: 'now' | 'uuid'; text?: 1 }>
   /** Set to the current time by every update. */
   now?: string[]
   /** Counted up by every update. */
@@ -239,6 +239,10 @@ export interface TTableLayout {
   /** Not for views. */
   writes?: TWriteLayout
   series?: TSeriesLayout
+  /** `@db.mongo.capped`: MongoDB writes to such a collection in no transaction. */
+  capped?: 1
+  /** The field with `@meta.id` where the collection has a key of its own: what an insert answers with. */
+  told?: string
   search?: TSearchIndexLayout[]
   /** `@db.search.vector`: the first one serves a search that names none. */
   vectors?: TVectorLayout[]
@@ -443,12 +447,19 @@ function layoutOf(
     ...(table.isWritable ? { entry: { target: nodeOf(table.entryTable.type), own: [...db.writableViewReadOnlyFields(type)] } } : {}),
     ...(table.isView ? {} : { writes: writesOf(table, db, space, nodeOf) }),
     ...(table.timeSeries ? { series: seriesOf(table, documents) } : {}),
+    ...(documents && type.metadata.has('db.mongo.capped') ? { capped: 1 as const } : {}),
+    ...toldOf(table),
     ...(search.length > 0 ? { search } : {}),
     ...(searchable.length > 0 ? { searchable } : {}),
     ...(geo.length > 0 ? { geo } : {}),
     ...(vectors.length > 0 ? { vectors } : {}),
     served: db.serializeMetaType(type),
   }
+}
+
+function toldOf(table: any): { told?: string } {
+  const own: string[] = table.isView ? [] : table.getMetadata().originalMetaIdFields
+  return own.length === 1 && !table.primaryKeys.includes(own[0]) ? { told: own[0] } : {}
 }
 
 function seriesOf(table: any, documents: boolean): TSeriesLayout {
@@ -655,7 +666,8 @@ function writesOf(table: any, db: any, space: any, nodeOf: (type: TAtscriptAnnot
   for (const [path, def] of meta.defaults) {
     const make = table._sdkDefaultMaker(path, def, table.dbAdapter.nativeDefaultFns(), 0)
     if (make && fillable(path)) {
-      defaults.push(def.kind === 'fn' ? { path, fn: def.fn } : { path, value: make() })
+      const text = def.fn === 'now' && typeof make() === 'string'
+      defaults.push(def.kind === 'fn' ? { path, fn: def.fn, ...(text ? { text: 1 } : {}) } : { path, value: make() })
     }
   }
   const uniques = [...meta.indexes.values()]

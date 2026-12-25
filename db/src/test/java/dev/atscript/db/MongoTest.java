@@ -186,6 +186,71 @@ class MongoTest {
     }
   }
 
+  /** The key of a document that the model does not have names the row it was read with. */
+  @Test
+  void writesARowAsItWasRead() {
+    int id = FIRST + 77;
+    insert(author(id, "old"));
+    TableWriter writer = new TableWriter(authors, database);
+    Map<String, Object> row = new TableReader(authors, database).one(String.valueOf(id), null, ReadRules.ALL);
+    Object key = row.get("_id");
+    row.put("name", "whole");
+    writer.replace(row, ReadRules.ALL, WriteRules.ALL);
+    assertEquals(key, read(id).get("_id"));
+    assertEquals("whole", read(id).get("name"));
+    update(new LinkedHashMap<>(Map.of("_id", key, "name", "part")));
+    assertEquals("part", read(id).get("name"));
+    // (the key of the model goes first)
+    update(new LinkedHashMap<>(Map.of("_id", "665fd0000000000000000001", "id", id, "name", "by id")));
+    assertEquals("by id", read(id).get("name"));
+    for (Object none : List.of("x", 5, true, Map.of("$ne", "x"))) {
+      Map<String, Object> patch = new LinkedHashMap<>(Map.of("_id", none, "name", "all"));
+      assertEquals(400, assertThrows(RequestException.class, () -> update(patch)).status());
+    }
+    assertEquals("by id", read(id).get("name"));
+  }
+
+  @Test
+  void replacesARowWhoseIdIsNull() {
+    TableWriter writer = new TableWriter(jots, database);
+    Object id =
+        writer
+            .insert(new LinkedHashMap<>(Map.of("slug", "no id")), null, ReadRules.ALL, WriteRules.ALL)
+            .get("insertedId");
+    try {
+      Map<String, Object> row = new LinkedHashMap<>(Map.of("slug", "no id", "text", "whole"));
+      row.put("_id", null);
+      writer.replace(row, ReadRules.ALL, WriteRules.ALL);
+      assertEquals(
+          "whole", new TableReader(jots, database).one((String) id, null, ReadRules.ALL).get("text"));
+    } finally {
+      writer.remove((String) id, ReadRules.ALL, WriteRules.ALL);
+    }
+  }
+
+  /** (MongoDB refuses them in a transaction, which several rows are stored in otherwise) */
+  @Test
+  void storesSeveralRowsWhereTheOldestMakeRoom() throws Exception {
+    AtTable traces =
+        AtTable.of(
+            AtGraph.parse(Files.readString(Path.of(System.getProperty("tables.dir"), "graph.json")))
+                .type("mongo.as", "Trace"));
+    com.mongodb.client.MongoDatabase raw = client.getDatabase(address.getDatabase());
+    Document found = raw.listCollections().filter(new Document("name", traces.name())).first();
+    assertEquals(true, ((Document) found.get("options")).get("capped"));
+    List<Map<String, Object>> rows = new ArrayList<>();
+    for (int i = 0; i < 3; i++) {
+      rows.add(new LinkedHashMap<>(Map.of("id", FIRST + i, "text", "x")));
+    }
+    try {
+      Map<String, Object> made =
+          new TableWriter(traces, database).insert(rows, null, ReadRules.ALL, WriteRules.ALL);
+      assertEquals(3, made.get("insertedCount"));
+    } finally {
+      raw.getCollection(traces.name()).deleteMany(new Document("id", new Document("$gte", FIRST)));
+    }
+  }
+
   @Test
   void tellsWhenTheDatabaseIsBusy() {
     assumeTrue(!alone);

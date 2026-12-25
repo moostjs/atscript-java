@@ -77,6 +77,8 @@ final class SqliteDialect extends Dialect {
         yield exact == null ? number(value) : new BigInteger(exact);
       }
       case "decimal" -> number(value);
+      // (a number in a column for text: the database would keep it as "5.0")
+      case "union" -> value instanceof Number n ? JsValues.number(n.doubleValue()) : value;
       default -> value;
     };
   }

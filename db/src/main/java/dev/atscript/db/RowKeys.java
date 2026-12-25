@@ -21,20 +21,32 @@ final class RowKeys {
 
   private final AtTable table;
   private final RowIdResolver ids;
+  private final List<AtTable.RowId> known;
 
+  /** For clients: a write-only field names no row, as they could try values to find one. */
   RowKeys(AtTable table) {
     this(table, null);
   }
 
   /** {@code ids} tells the ids rows have now by those clients send, or null for the same. */
   RowKeys(AtTable table, RowIdResolver ids) {
+    this(table, ids, table.openIds());
+  }
+
+  private RowKeys(AtTable table, RowIdResolver ids, List<AtTable.RowId> known) {
     this.table = table;
     this.ids = ids;
+    this.known = known;
+  }
+
+  /** For the application itself, which may name a row by any key. */
+  static RowKeys own(AtTable table) {
+    return new RowKeys(table, null, table.rowIds());
   }
 
   List<AtTable.RowId> visible(ReadRules rules) {
     List<AtTable.RowId> out = new ArrayList<>();
-    for (AtTable.RowId id : table.rowIds()) {
+    for (AtTable.RowId id : known) {
       if (id.primary() || id.fields().stream().allMatch(field -> table.visible(field, rules))) {
         out.add(id);
       }

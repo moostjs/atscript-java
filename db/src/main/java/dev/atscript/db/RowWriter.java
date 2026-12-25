@@ -36,6 +36,8 @@ final class RowWriter {
     /** Where errors find it: {@code [2].} in a list. */
     String at = "";
     Map<String, Object> row;
+    /** The {@code _id} the row was read with, where the model has none; null for none. */
+    Object id;
     /** The version the client read, or null. */
     Object expected;
     /** The fields that say which row it is. */
@@ -92,6 +94,7 @@ final class RowWriter {
       Item out = new Item();
       out.at = at;
       out.row = Values.object(Values.copy(row));
+      out.id = id;
       out.expected = expected;
       out.key = key;
       out.filter = filter;
@@ -139,6 +142,10 @@ final class RowWriter {
   private final WriteErrors errors;
   private final AtColumn version;
   private final boolean normalizes;
+
+  /** Whether rows are read with an {@code _id} that the model does not have. */
+  private final boolean addsId;
+
   private final Map<WriteMode, Rule> rules = new EnumMap<>(WriteMode.class);
   private final RelatedChecks checks;
   private final RelatedRows related;
@@ -149,13 +156,17 @@ final class RowWriter {
     this.writers = writers;
     this.values = new ServerValues(table, writers.uuids);
     this.layout = table.writes();
-    this.keys = new RowKeys(table);
+    this.keys = writers.own ? RowKeys.own(table) : new RowKeys(table);
     this.store = RowStore.of(table, writers.database);
     this.references = new References(table, store, writers);
     this.errors = new WriteErrors(table);
     this.version =
         table.versionColumn() == null ? null : table.columns().get(table.versionColumn());
     this.normalizes = Normalizer.hasNormalizers(table.type());
+    this.addsId =
+        table.dialect().documents()
+            && table.columns().containsKey("_id")
+            && table.type().prop("_id") == null;
     this.checks = new RelatedChecks(table, writers);
     this.related = new RelatedRows(table, writers, checks);
     WriteChecks valid = new WriteChecks(table);
@@ -292,6 +303,7 @@ final class RowWriter {
             }
           });
     }
+    takeIds(items);
     prepare(items, WriteMode.REPLACE, level);
     requireForeignKeys(
         rowsOf(items),
@@ -337,6 +349,7 @@ final class RowWriter {
       values.stamp(item.row, level.now());
       item.row.keySet().removeIf(name -> layout.now.contains(name));
     }
+    takeIds(items);
     prepare(items, WriteMode.PATCH, level);
     for (Item item : items) {
       values.dropIgnored(item.row);
@@ -1007,6 +1020,13 @@ final class RowWriter {
         at.isEmpty() ? errors : errors.stream().map(error -> error.at(at + error.path())).toList());
   }
 
+  /** A row that is written back as it was read may have an {@code _id}: it only names the row. */
+  private void takeIds(List<Item> items) {
+    if (addsId) {
+      items.forEach(item -> item.id = item.row.remove("_id"));
+    }
+  }
+
   private void prepare(List<Item> items, WriteMode mode, Level level) {
     List<Map<String, Object>> rows = new ArrayList<>();
     items.forEach(item -> rows.add(item.row));
@@ -1069,7 +1089,12 @@ final class RowWriter {
   // ── Keys ──────────────────────────────────────────────────────────────────
 
   private void address(Item item, ReadRules reads) {
-    item.key = owned(item, keyOf(item.row, reads));
+    Map<String, Object> row = item.row;
+    if (item.id != null) {
+      row = new LinkedHashMap<>(row);
+      row.put("_id", item.id);
+    }
+    item.key = owned(item, keyOf(row, reads));
     item.filter = within(item.key, reads);
   }
 
@@ -1092,13 +1117,16 @@ final class RowWriter {
   private Map<String, Object> keyOf(Map<String, Object> row, ReadRules reads) {
     // (a primary key to be counted up is no key, and no other key is asked then)
     if (table.primaryKey().stream().anyMatch(field -> Values.fieldOp(row.get(field)) != null)) {
-      throw missingKey();
+      throw missingKey(row);
     }
     List<AtTable.RowId> ids = new ArrayList<>(keys.visible(reads));
-    // (a key of one field goes before one of several)
+    // (a key of one field goes before one of several, and that of the document before others)
     ids.sort(
         Comparator.comparingInt(
-            id -> id.primary() ? 0 : id.fields().size() == 1 ? 1 : 2));
+            id ->
+                id.primary()
+                    ? 0
+                    : id.fields().size() > 1 ? 3 : id.fields().get(0).equals("_id") ? 1 : 2));
     for (AtTable.RowId id : ids) {
       Map<String, Object> out = new LinkedHashMap<>();
       for (String field : id.fields()) {
@@ -1111,6 +1139,9 @@ final class RowWriter {
         AtColumn column = table.columns().get(field);
         if (column != null) {
           RowSql.checkKey(column, value);
+          if (addsId && field.equals("_id")) {
+            MongoValues.checkId(value);
+          }
         }
         out.put(field, value);
       }
@@ -1118,22 +1149,21 @@ final class RowWriter {
         return out;
       }
     }
-    throw missingKey();
+    throw missingKey(row);
   }
 
-  private RequestException missingKey() {
-    boolean keyed = !table.primaryKey().isEmpty();
-    String first = keyed ? table.primaryKey().get(0) : "";
-    String message =
-        keyed
-            ? "Missing primary key field \"" + first + "\" in payload"
-            : "No primary key defined — cannot extract filter";
-    return RequestException.of(
-        400,
-        "Bad Request",
-        message,
-        "NOT_FOUND",
-        List.of(RequestException.entry(first, message, null, null)));
+  private RequestException missingKey(Map<String, Object> row) {
+    List<String> key = table.primaryKey();
+    if (key.isEmpty()) {
+      return RequestException.invalidQuery("", "No primary key defined — cannot extract filter");
+    }
+    String missing =
+        key.stream()
+            .filter(field -> row.get(field) == null || Values.fieldOp(row.get(field)) != null)
+            .findFirst()
+            .orElse(key.get(0));
+    return RequestException.invalidQuery(
+        missing, "Missing primary key field \"" + missing + "\" in payload");
   }
 
   // ── Reads ─────────────────────────────────────────────────────────────────

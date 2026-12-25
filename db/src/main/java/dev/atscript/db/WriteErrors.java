@@ -71,6 +71,9 @@ final class WriteErrors {
   }
 
   private Unique resolve(ConstraintViolation e) {
+    if (table.toldId() != null && MongoStore.PRIMARY.equals(e.name())) {
+      return new Unique(null, List.of(table.toldId()));
+    }
     if (e.name() != null && (e.name().endsWith("_pkey") || e.name().equals("PRIMARY")
             || e.name().equals(MongoStore.PRIMARY))) {
       return new Unique("primaryKey", table.primaryKey());

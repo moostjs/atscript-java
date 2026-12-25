@@ -162,7 +162,8 @@ final class TotalsReader {
     Map<String, Object> resolved = resolve(controls);
     for (String control : controls.keySet()) {
       if (!CONTROLS.contains(control)) {
-        throw RequestException.badControl("Unknown aggregate control \"" + control + "\"");
+        throw RequestException.invalidQuery(
+            control, "Unknown aggregate control \"" + control + "\"");
       }
     }
     TableReader.allow(QueryKind.QUERY, controls, rules);

@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.zaxxer.hikari.HikariDataSource;
 import dev.atscript.AtGraph;
 import java.nio.file.Files;
+import java.time.Clock;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -59,6 +60,27 @@ class SqliteTest {
       }
       threads.shutdown();
       assertEquals("x".repeat(60), one(database, table, "1").get(field));
+    }
+  }
+
+  /** A client could try values of a write-only field; the application knows what it does. */
+  @Test
+  void onlyTheApplicationNamesRowsByWriteOnlyKeys() throws Exception {
+    AtTable table = table("shop.as#Customer");
+    try (HikariDataSource source = SqliteTables.source("")) {
+      Database database = new JdbcDatabase(source, null, TableReaderTest.CIPHER);
+      Clock clock = Clock.systemUTC();
+      TableWriter own = TableWriter.own(table, database, clock, () -> "");
+      own.update(
+          new LinkedHashMap<>(Map.of("id", 1, "token", "one")), ReadRules.ALL, WriteRules.ALL);
+      Map<String, Object> patch = Map.of("token", "one", "name", "found");
+      assertThrows(
+          RequestException.class,
+          () ->
+              new TableWriter(table, database)
+                  .update(new LinkedHashMap<>(patch), ReadRules.ALL, WriteRules.ALL));
+      own.update(new LinkedHashMap<>(patch), ReadRules.ALL, WriteRules.ALL);
+      assertEquals("found", one(database, table, "1").get("name"));
     }
   }
 

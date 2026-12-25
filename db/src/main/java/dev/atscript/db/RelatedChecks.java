@@ -360,7 +360,7 @@ final class RelatedChecks {
           String message =
               "Missing primary key field \"" + field + "\" in '" + relation.name() + "' " + op
                   + " entry";
-          throw RequestException.missingKey(
+          throw RequestException.invalidQuery(
               relation.name() + "." + op + "[" + i + "]." + field, message);
         }
       }
@@ -786,7 +786,10 @@ final class RelatedChecks {
               local,
               "Cannot patch relation '" + name + "' — foreign key '" + local + "' is null");
       if (relation.local().size() != 1) {
-        throw none;
+        throw RequestException.invalidQuery(
+            name,
+            "Cannot patch relation '" + name + "' — its foreign key has several fields ("
+                + String.join(", ", relation.local()) + "). Patch the row in its own table");
       }
       Patches patches = new Patches(relation, new ArrayList<>(), new ArrayList<>());
       for (int i = 0; i < rows.size(); i++) {

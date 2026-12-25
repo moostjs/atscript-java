@@ -8,8 +8,11 @@ import java.util.Set;
 
 /** What the writes of a table do beside storing what they are given, as generated. */
 final class WriteLayout {
-  /** A value filled in where a row has none: {@code value}, or what {@code function} makes. */
-  record Default(String path, Object value, String function) {}
+  /**
+   * A value filled in where a row has none: {@code value}, or what {@code function} makes; {@code
+   * text} for a time in a field for text.
+   */
+  record Default(String path, Object value, String function, boolean text) {}
 
   /**
    * @param refers the fields of the target
@@ -57,7 +60,11 @@ final class WriteLayout {
     defaults =
         list("defaults").stream()
             .map(Values::object)
-            .map(d -> new Default((String) d.get("path"), d.get("value"), (String) d.get("fn")))
+            .map(
+                d ->
+                    new Default(
+                        (String) d.get("path"), d.get("value"), (String) d.get("fn"),
+                        d.containsKey("text")))
             .toList();
     now = strings(raw, "now");
     count = Set.copyOf(strings(raw, "count"));

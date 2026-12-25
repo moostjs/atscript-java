@@ -30,6 +30,8 @@ export interface TSample {
   ids: TRow[]
   /** An id of the first row by another key, if there is one. */
   other?: TRow
+  /** The first row by a key no client may use. */
+  sealed?: TRow
   /** Fields to select. */
   selects: string[]
   /** A condition some rows meet. */
@@ -67,7 +69,7 @@ const actionsOf = (
 const customer = (id: number, level: string, city: string | null, active: boolean): TRow => ({
   id, email: `c${id}@example.com`, name: `Customer ${id}`, phone_no: null, level, active, createdAt: 1700000000000,
   address__street: city && 'High St', address__city: city, address__zip_code: null, address__geo__lat: null,
-  address__geo__lon: null, address__spot: null, billing__vat_no: null, billing__rate: '1.500',
+  address__geo__lon: null, address__spot: null, billing__vat_no: null, billing__rate: '1.500', token: `t${id}`,
   settings: { theme: 'dark', sizes: [1, id] }, tags: ['a'], balance: '10.50', points: '9007199254740993', visits: id, score: 1.5,
 })
 const stock = (warehouse: string, sku: string, amount: number, label: string | null): TRow => ({
@@ -96,6 +98,7 @@ export const SAMPLES: Record<string, TSample> = {
     ],
     ids: [1, 2, 3, 4, 5, 9].map(id => ({ id })),
     other: { email: 'c1@example.com' },
+    sealed: { token: 't1' },
     searches: ['$search=gold', '$index=nope', '$search='],
     selects: ['name', 'level', 'address', 'address.city', 'settings', '-level', '-address', 'id,active', 'secret'],
     filter: { level: 'gold' },
@@ -153,13 +156,13 @@ export const SAMPLES: Record<string, TSample> = {
 const pairs = (id: TRow) => Object.entries(id).map(([field, value]) => `${field}=${encodeURIComponent(String(value))}`).join('&')
 
 /** Paths below the controller. */
-export function readsOf({ ids, other, selects, filter }: TSample): string[] {
+export function readsOf({ ids, other, sealed, selects, filter }: TSample): string[] {
   const out = ['query?$actions=true', 'query?$actions', 'query?$actions=false', 'pages?$actions=true&$size=2', 'query?$actions=true&$count']
   for (const select of selects) {
     out.push(`query?$select=${select}&$actions=true`, `pages?$select=${select}&$actions=true`)
   }
   out.push(`query?${buildUrl({ filter, controls: {} } as never)}&$actions=true`)
-  for (const id of [...ids, ...(other ? [other] : [])]) {
+  for (const id of [...ids, ...(other ? [other] : []), ...(sealed ? [sealed] : [])]) {
     const values = Object.values(id)
     out.push(`one?${pairs(id)}&$actions=true`, `one?${pairs(id)}&$select=${selects[0]}&$actions=true`, `meta/actions?${pairs(id)}`)
     if (values.length === 1) {
@@ -173,14 +176,14 @@ export function readsOf({ ids, other, selects, filter }: TSample): string[] {
 }
 
 /** `[action, body, the row that changes meanwhile]` */
-export function bodiesOf({ ids, other, rows, filter, actions, searches = [] }: TSample): Array<[string, unknown, number?]> {
+export function bodiesOf({ ids, other, sealed, rows, filter, actions, searches = [] }: TSample): Array<[string, unknown, number?]> {
   const out: Array<[string, unknown, number?]> = []
   const [first, second, third, , , absent] = ids as [TRow, TRow, TRow, TRow, TRow, TRow]
   const wrong = Object.fromEntries(Object.keys(first).map(field => [field, { $ne: null }]))
-  const single = [first, second, third, absent, ...(other ? [other, { ...first, ...other }] : []), {}, wrong, { nope: 1 }, [first], 1, null, undefined,
+  const single = [first, second, third, absent, ...(other ? [other, { ...first, ...other }] : []), ...(sealed ? [sealed] : []), {}, wrong, { nope: 1 }, [first], 1, null, undefined,
     ...[true, 1, '1', null, 1.5].map(value => ({ ...first, [Object.keys(first).at(-1)!]: value }))]
   const several = [[], [first], [first, third], [first, second], ids, ids.slice(0, 5), [second], [second, absent], [absent], [first, first, second],
-    ...(other ? [[other], [other, third], [other, first, second]] : []), first, [first, {}], [wrong, 1], undefined]
+    ...(other ? [[other], [other, third], [other, first, second]] : []), ...(sealed ? [[sealed], [first, sealed]] : []), first, [first, {}], [wrong, 1], undefined]
   const q = buildUrl({ filter, controls: {} } as never)
   const queries: unknown[] = [
     { q }, { q: `?${q}` }, { q: '' }, { q, dryRun: true }, { q, dryRun: false }, { q, expectCount: 3 }, { q, expectCount: 1 }, { q, maxRows: 2 },
