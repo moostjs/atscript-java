@@ -1,13 +1,15 @@
 /**
- * Compares the Java side with the TypeScript server on MySQL or MongoDB: both are asked some of the
+ * Compares the Java side with the TypeScript server on PostgreSQL, MySQL or MongoDB: both are asked some of the
  * requests of `db.ts` and `writes.ts`, of the same tables. Nothing of it is kept.
  *
+ *   node conformance/live.ts postgresql://postgres:<password>@127.0.0.1:5432/library [--every 20]
  *   node conformance/live.ts mysql://root:<password>@127.0.0.1:3306/library [--every 20]
  *   node conformance/live.ts mongodb://127.0.0.1:27017/library?replicaSet=rs0 [--every 20]
  *
  * For a server of its own: the databases `library` and (MySQL) `warehouse` there are dropped and made
  * anew. The address must name `library`; that of MySQL may need `?allowPublicKeyRetrieval=true`, and
- * MongoDB has to be a replica set.
+ * MongoDB has to be a replica set. PostgreSQL needs PostGIS, pgvector and an empty database: tables of
+ * the same names are dropped there, and the schemas `library` and `warehouse`.
  */
 import { spawnSync } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -44,7 +46,7 @@ for (const [script, tests] of Object.entries(checks)) {
     compare(out, tests) &&
     right
   // (last: it changes a row the answers are about)
-  if (script === 'writes.ts') right = compare(out, [mongo ? 'MongoTest' : 'MysqlTest']) && right
+  if (script === 'writes.ts' && url.protocol !== 'postgresql:') right = compare(out, [mongo ? 'MongoTest' : 'MysqlTest']) && right
   rmSync(out, { recursive: true })
 }
 process.exit(right ? 0 : 1)

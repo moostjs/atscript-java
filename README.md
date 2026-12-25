@@ -67,4 +67,4 @@ pnpm install
 ./gradlew build
 ```
 
-The TypeScript packages decide how things behave: `conformance/` records what they answer, and the Java tests compare. `pnpm corpus` records again. Tests for PostgreSQL, MySQL and MongoDB run where `POSTGRES_URI`, `MYSQL_URI` and `MONGODB_URI` name a database. `node scripts/try-example.mjs <empty directory>` builds the example with nothing but what would be published. What comes next is in [PLAN.md](PLAN.md).
+The TypeScript packages decide how things behave: `conformance/` records what they answer, and the Java tests compare. `pnpm corpus` records again. The build needs no database, and so leaves out what only MySQL and MongoDB can show: `node conformance/live.ts <address>` compares with a real PostgreSQL, MySQL or MongoDB, and `node as-test/run.ts` runs the HTTP tests that both servers share. `node scripts/try-example.mjs <empty directory>` builds the example with nothing but what would be published. What comes next is in [PLAN.md](PLAN.md).

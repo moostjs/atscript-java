@@ -389,8 +389,8 @@ export const liveWrites: Record<string, Array<[string, string, unknown?]>> = {
 }
 
 async function clear(driver: PgDriver): Promise<void> {
-  await driver.exec('DROP VIEW IF EXISTS ticket_rows, agent_load, meter_days, swatch_rows')
-  await driver.exec('DROP TABLE IF EXISTS tickets, agents, customers, coupons, tasks, teams, authors, tags, book_tags, shelves, copies, marks, clients, people, projects, memberships, stages, checks, remarks, reviews, articles, writers, badges, sales, places, vaults, memos, readings, meters, swatches, __atscript_control, __atscript_counters CASCADE')
+  await driver.exec('DROP VIEW IF EXISTS ticket_rows, agent_load, meter_days, swatch_rows, vip_parcels, parcel_totals')
+  await driver.exec('DROP TABLE IF EXISTS tickets, agents, customers, coupons, tasks, teams, authors, tags, book_tags, shelves, copies, marks, clients, people, projects, memberships, stages, checks, remarks, reviews, articles, writers, badges, sales, places, vaults, memos, readings, meters, swatches, parcels, __atscript_control, __atscript_counters CASCADE')
   await driver.exec('DROP SCHEMA IF EXISTS warehouse CASCADE; CREATE SCHEMA warehouse')
   await driver.exec('DROP SCHEMA IF EXISTS library CASCADE; CREATE SCHEMA library')
 }
@@ -455,7 +455,7 @@ export async function fill(driver: TDriver, space: any, models: TLoadedModels): 
   if (postgres) await clear(driver)
   if (driver instanceof Mysql2Driver) await clearMysql(driver)
   if (driver instanceof Mongo) await clearMongo(driver)
-  await syncSchema(space, [...types.map(([, type]) => type), ...['TicketRow', 'AgentLoad', 'MeterSpan', 'SwatchRow'].flatMap(name => all.get(name) ?? [])])
+  await syncSchema(space, [...types.map(([, type]) => type), ...['TicketRow', 'AgentLoad', 'MeterSpan', 'SwatchRow', 'VipParcel', 'ParcelTotals'].flatMap(name => all.get(name) ?? [])])
   for (const [name, type] of types) {
     const rows = Array.from({ length: ROWS }, (_, i) => MAKE[name]!(i))
     if (!(driver instanceof Mysql2Driver || driver instanceof Mongo)) {
