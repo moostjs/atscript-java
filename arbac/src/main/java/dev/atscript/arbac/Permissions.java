@@ -91,16 +91,16 @@ public final class Permissions<A> {
                 + "\")), or hide it where the role reads the other table");
       }
       if (!table.exists(path)) {
-        tables.known(
-            "no field " + table.type().id() + " " + path,
-            () -> {
-              LOG.log(
-                  System.Logger.Level.WARNING,
-                  "A role names the field \"{0}\", which {1} does not have: it neither shows nor hides anything",
-                  path,
-                  table.type().id());
-              return true;
-            });
+        warn(
+            "A role names the field \"{0}\", which {1} does not have: it neither shows nor hides anything",
+            path,
+            table);
+      } else if (relation != null && !relation.name().equals(path)) {
+        warn(
+            "A role shows \"{0}\" of {1} only, but the rows of a relation come with all the role may read of"
+                + " them: limit them with .related(…, Scope.ALL.only(…))",
+            path,
+            table);
       }
     }
     scope.related.forEach(
@@ -108,7 +108,23 @@ public final class Permissions<A> {
           AtTable.Relation found = table.relation(relation);
           if (found != null && found.name().equals(relation)) {
             checkFields(inside, table.related(found), name);
+          } else {
+            warn(
+                "A role limits the relation \"{0}\", which {1} does not have: it limits nothing. For one further"
+                    + " on, put .related(…) inside that of the relation before it",
+                relation,
+                table);
           }
+        });
+  }
+
+  /** Once for each field: rules are asked with every request. */
+  private void warn(String message, String path, AtTable table) {
+    tables.known(
+        message + " " + table.type().id() + " " + path,
+        () -> {
+          LOG.log(System.Logger.Level.WARNING, message, path, table.type().id());
+          return true;
         });
   }
 
