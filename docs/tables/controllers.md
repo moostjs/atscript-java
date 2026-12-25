@@ -133,7 +133,9 @@ class StatusController extends AtListController<Status> {
 
 ## Errors
 
-Refused requests are answered with `{message, statusCode, code, errors}`: 400 for an invalid request, 403 for one that is not allowed, 404 for a missing row, 409 for a taken key, a broken reference or an outdated version.
+Refused requests are answered with 400 when they are invalid, 403 when they are not allowed, 404 for a missing row, 409 for a taken key, a reference that would break or an outdated version. A PUT or PATCH of a row that is not there is no error: it answers 200 with [`matchedCount` 0](/tables/requests#write-rows).
+
+Most answers have a `code` for programs beside the `message`. An invalid row has a `code` for each entry of `errors` instead, and a refused action a `reason`. See [examples](/tables/requests#when-something-is-wrong) and [all codes](https://db.atscript.dev/http/errors).
 
 ## See also
 

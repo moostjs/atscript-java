@@ -8,15 +8,15 @@ Atscript tables in Java run on PostgreSQL, SQLite, MySQL, MariaDB and MongoDB wi
 
 ## What each database needs
 
-| Database | Spring dependency | Address |
-| --- | --- | --- |
-| PostgreSQL | `spring-boot-starter-jdbc` | `spring.datasource.url` |
-| SQLite | `spring-boot-starter-jdbc`, `org.xerial:sqlite-jdbc` | `jdbc:sqlite:app.db?foreign_keys=true&transaction_mode=IMMEDIATE` |
-| MySQL | `spring-boot-starter-jdbc`, `com.mysql:mysql-connector-j` | `spring.datasource.url` |
-| MariaDB, 11.4 or newer | `spring-boot-starter-jdbc`, `org.mariadb.jdbc:mariadb-java-client` | `spring.datasource.url` |
-| MongoDB | `spring-boot-starter-mongodb` | `spring.mongodb.uri`, with a database name |
+| Database | Tested with | Spring dependency | Address |
+| --- | --- | --- | --- |
+| PostgreSQL | 17 | `spring-boot-starter-jdbc` | `spring.datasource.url` |
+| SQLite | the one inside the driver | `spring-boot-starter-jdbc`, `org.xerial:sqlite-jdbc` | `jdbc:sqlite:app.db?foreign_keys=true&transaction_mode=IMMEDIATE` |
+| MySQL | 8.4 | `spring-boot-starter-jdbc`, `com.mysql:mysql-connector-j` | `spring.datasource.url` |
+| MariaDB, 11.4 or newer | 11.4, 11.8 | `spring-boot-starter-jdbc`, `org.mariadb.jdbc:mariadb-java-client` | `spring.datasource.url` |
+| MongoDB | 8.0 | `spring-boot-starter-mongodb` | `spring.mongodb.uri`, with a database name |
 
-The PostgreSQL driver comes with `atscript-db`. The two parameters of the SQLite address are required: without foreign keys the library refuses the connection.
+The PostgreSQL driver comes with `atscript-db`. The two parameters of the SQLite address are required: without foreign keys the library refuses the connection. On MySQL before 8.0.28, totals by day, month or another part of a time work in UTC only: with another time zone the answer is 501 `BUCKET_TZ_UNAVAILABLE`.
 
 The same choice is made in `atscript.config.mjs`, for the classes and for `asc db sync`:
 
@@ -142,7 +142,7 @@ MariaDB uses the adapter of MySQL: the generated classes are the same, and so is
 
 For a ledger, an audit log or incoming events: rows are inserted and read, and never changed or deleted.
 
-```as
+```atscript
 @db.table 'ledger_entries'
 @db.table.appendOnly
 export interface LedgerEntry {
@@ -182,7 +182,7 @@ On PostgreSQL, a `RAISE EXCEPTION` with an `ERRCODE` of its own is no such rule:
 
 ## Time series
 
-A model with `@db.mongo.timeseries` is a time series collection on MongoDB, and an ordinary table with the same rules elsewhere: its rows are inserted and read, and never changed.
+A model with `@db.mongo.timeseries` is a [time series collection](https://db.atscript.dev/adapters/mongodb-time-series) on MongoDB, and an ordinary table with the same rules elsewhere: its rows are inserted and read, and never changed.
 
 | Request | Answer |
 | --- | --- |
@@ -227,6 +227,23 @@ FieldCipher cipher(@Value("${app.key}") String key) {
   return new FieldCipher("k1", Map.of("k1", key));
 }
 ```
+
+The Atscript tools need the key as well, or the build and `asc db sync` stop with "has no encryption configuration". Give them a [connection of your own](https://db.atscript.dev/sync/configuration#your-own-connection) in `atscript.config.mjs`, here for SQLite:
+
+```js
+import { DbSpace } from '@atscript/db'
+import { BetterSqlite3Driver, SqliteAdapter } from '@atscript/db-sqlite'
+
+// in the config, in place of db: { adapter, connection }
+db: () => {
+  const driver = new BetterSqlite3Driver('shop.db')
+  return new DbSpace(() => new SqliteAdapter(driver), {
+    encryption: { defaultKeyId: 'k1', keys: { k1: process.env.APP_KEY } },
+  })
+},
+```
+
+What an encrypted field cannot do, such as being searched, is under [Encrypt Fields](https://db.atscript.dev/api/encryption#limits).
 
 New values get the key named first; keep older keys in the map while values sealed with them exist. `readingPlainValues()` accepts values stored before the field was encrypted.
 

@@ -53,6 +53,8 @@ The context stays on the server. A form names the values its client gets:
 export interface NightsForm { … }
 ```
 
+The annotations `@ui.form.fn.*` hold a function. They need the package `@atscript/ui-fns`, with its plugin in `atscript.config.mjs` and one call in the browser: see [Dynamic Fields](https://ui.atscript.dev/forms/dynamic-fields#install-the-resolver).
+
 Only `name` is sent, and only if the context has it. A field that is null is left out. Never name one that is a secret, such as a code the user is to enter.
 
 `@StepInput` asks for the form before the method begins. To set something for the form first, ask yourself:

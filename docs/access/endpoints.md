@@ -97,7 +97,7 @@ More is in [which endpoints are governed](/access/#which-endpoints-are-governed)
 
 ## What the user may do here: `Grant`
 
-A method under the roles can take a `Grant`. With `CurrentAccess` it becomes the rows this user may reach:
+A `Grant` is what the roles of this user allow at this endpoint: which rows, which fields, which values. A method under the roles can take it as a parameter, and `CurrentAccess` makes the rows of it that this user may reach:
 
 ```java
 @RestController

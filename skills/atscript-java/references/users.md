@@ -4,7 +4,7 @@
 
 ## Models
 
-`npm install --save-dev @aooth/user @aooth/auth @aooth/arbac-moost`, and `import aooth from '@aooth/arbac-moost/plugin'` with `aooth()` in the plugins.
+`devDependencies`: `@aooth/user`, `@aooth/auth`, `@aooth/arbac-moost`, all `^0.2.86`. In the config `import aooth from '@aooth/arbac-moost/plugin'` with `aooth()` in the plugins.
 
 ```atscript
 import { AoothUserCredentials } from '@aooth/user/atscript-db/model.as'
@@ -80,21 +80,28 @@ atscript.workflow.secret: ${WORKFLOW_SECRET}   # openssl rand -hex 32
 app.device-secret: ${DEVICE_SECRET}            # another one
 ```
 
-Own paths (without this bean every request but signing in needs a user):
+Own paths (without this bean every request but signing in needs a user, also the web page):
 
 ```java
 @Bean
 SecurityFilterChain security(HttpSecurity http) throws Exception {
   return http.with(new AtscriptSignIn(), signIn -> {})
       .authorizeHttpRequests(all ->
-          all.requestMatchers("/auth/**", "/", "/assets/**").permitAll().anyRequest().authenticated())
+          // "/" is forwarded to index.html: without FORWARD it is a 401
+          all.dispatcherTypeMatchers(DispatcherType.FORWARD, DispatcherType.ERROR).permitAll()
+              .requestMatchers("/auth/**", "/", "/login", "/assets/**").permitAll()
+              .anyRequest().authenticated())
       .build();
 }
 ```
 
+Open each page for someone not signed in (sign-in form, pages of links), and send routes of the page to `index.html` with a `@Controller` that returns `"forward:/index.html"`.
+
 With roles: `CurrentSubject.in(new UserTable<>(AppUser.TYPE, database))`. In a controller: `@AuthenticationPrincipal Session session`.
 
 In the browser: `<AsWfForm path="/auth/trigger" name="auth/login/flow" token-transport="query">` with `installDynamicResolver()` from `@atscript/ui-fns`, and the components of `@atscript/vue-aooth`. Other workflows there: `auth/recovery/flow`, `auth/signup/flow`, `auth/invite/start`; at `/auth/change-password`: `auth/change-password/flow`; at `/auth/add-mfa`: `auth/add-mfa/flow`. Also `GET /auth/status`, `POST /auth/refresh`, `POST /auth/logout`, `GET /auth/sessions`.
+
+Nothing renews the access token by itself: when it is over, tables answer 401. `const authed = createAuthedFetch({ refreshPath: '/auth/refresh', onLogout })` from `@aooth/auth/client`, then `setDefaultClientFactory((url, options) => new Client(url, { ...options, fetch: authed }))` (`@atscript/ui`, `@atscript/db-client`), and `:fetch="authed"` on an `<AsWfForm>` for signed-in users, never on the sign-in form.
 
 ## In your code
 
@@ -144,4 +151,4 @@ sessions.start(me.userId(), new Sessions.Grant()
 5. A nightly job: `tableSessions.removeOver()` and `tableStates.removeOver(Duration.ofDays(1))`.
 6. An endpoint that reads a long body itself, from an `InputStream`: with roles call `access.refresh()` and `access.require(…)` again before keeping the result.
 
-See also: https://java.atscript.dev/users/ , https://java.atscript.dev/users/manage
+See also: https://java.atscript.dev/reference/settings (all `atscript.auth.*`), https://java.atscript.dev/users/ , https://java.atscript.dev/users/manage

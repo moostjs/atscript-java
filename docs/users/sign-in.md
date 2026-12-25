@@ -73,9 +73,14 @@ protected List<Consent> consents(SignInState state) {
       ? List.of()
       : List.of(new Consent("terms", "I accept the [terms](/terms)", "Please accept the terms", "2"));
 }
+
+@Override
+protected void save(SignInState state, List<Consent.Answer> answers) {
+  answers.forEach(one -> terms.keep(state.userId(), one.id(), one.version(), one.accepted()));
+}
 ```
 
-The third value is the message for a user who does not agree. Null makes it optional.
+`terms` is a bean of the app. Override both methods: without `save`, signing in fails as soon as a user has answered. The third value of a `Consent` is the message for a user who does not agree. Null makes it optional.
 
 ## Where to go, and who else is told
 
@@ -110,7 +115,23 @@ protected String goesTo(SignInState state) {
 
 ## Your own fields and forms
 
-A form of the app extends the one it replaces:
+A form of the app extends the one it replaces. The forms are in `@aooth/auth-moost`, and use the annotations of two more plugins. Add the three packages to the `devDependencies` of `package.json`:
+
+```json
+"@aooth/auth-moost": "^0.2.86",
+"@atscript/moost-wf": "^0.1.248",
+"@atscript/ui-fns": "^0.1.248"
+```
+
+```js
+// atscript.config.mjs
+import wf from '@atscript/moost-wf/plugin'
+import uiFns from '@atscript/ui-fns/plugin'
+
+plugins: [dbPlugin(), ui(), uiFns(), wf(), aooth()],
+```
+
+Then the form:
 
 ```atscript
 import { LoginCredentialsForm } from '@aooth/auth-moost/atscript/models.as'
@@ -171,3 +192,4 @@ protected void deliver(SignInMessage message) {
 
 - [Recovery, sign-up and invitations](/users/accounts)
 - [Before going live](/users/production)
+- [All settings](/reference/settings#signing-in)

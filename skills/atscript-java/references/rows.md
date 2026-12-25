@@ -20,7 +20,7 @@ orders.removeMany(Map.of("status", "cancelled"));
 | `update(patch)` | finds the row by the key in the patch |
 | `replace(record)` | the whole row; 409 when its `@db.column.version` is outdated |
 | `updateMany`, `removeMany` | with `Take.first(n)` only the first rows |
-| `touch(keys)` | counts versions up |
+| `touch(keys)` | counts versions up; only with `@db.column.version`, each key with the id and the expected version |
 | `filterOf(field, text)` | the filter for an id from a URL or token; empty when the text cannot be one |
 
 Filters are maps with `$gt`, `$gte`, `$lt`, `$ne`, `$in`, `$or`, `$exists`, `$regex` (`"/^d/i"`), and for related rows `$some` and `$none`. Patches take `$inc`, `$insert` and the others of a PATCH. All of them: skill `moostjs/atscript-db`.

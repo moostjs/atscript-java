@@ -88,5 +88,6 @@ The tools for the build are in npm, the package registry of Node: `@atscript/jav
 - [Workflows](/workflows/): forms in several steps, and links that go on with them.
 - [Users and Sign-In](/users/): passwords, second factors, sign-up, invitations.
 - [Access Control](/access/): roles, scopes, rules by hand, signing in.
+- [Settings](/reference/settings): what can stand in `application.properties`.
 
 The language itself, with all its types and annotations, is described at [atscript.dev](https://atscript.dev); what the `@db.*` annotations mean at [db.atscript.dev](https://db.atscript.dev). A server in TypeScript answers in the same way, so both can share models, a database and the browser side.

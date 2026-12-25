@@ -122,13 +122,14 @@ Use the one the build fetched, or your own, but not both in turn: drivers such a
 
 ## The commands
 
-With an installed Node you can also run the tools yourself. When the build fetches Node, the right column does the same.
+With an installed Node you can also run the tools yourself; [`asc db sync`](https://db.atscript.dev/sync/cli) has more options. When the build fetches Node, the right column does the same.
 
 | Command | When | With the build |
 | --- | --- | --- |
 | `npm install` | after a fresh clone, or when `package.json` changed | happens by itself |
-| `npx asc db sync` | after a change of a model with a table. Shows the plan and asks | `gradle syncDatabase`, `mvn frontend:npx@sync-database`. They do not ask |
+| `npx asc db sync` | after a change of a model with a table. Shows the plan and applies it. It asks first only if something is deleted, or a type, a key or a view changes | `gradle syncDatabase`, `mvn frontend:npx@sync-database`. They do not ask |
 | `npx asc db sync --dry-run` | to see the plan, and change nothing | another task or execution with `--dry-run` instead of `--yes` |
+| `npm install --save-dev <package>` | to add a package of the Atscript tools | write it with its version into `devDependencies` of `package.json`; the next build fetches it |
 
 ## What to commit
 

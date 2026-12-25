@@ -7,7 +7,7 @@ description: "A complete Atscript workflow in Spring Boot: an employee asks for 
 
 An employee asks for leave. The manager gets an email with a link, opens a form and decides, perhaps days later. This is all of it for the server; the [overview](/workflows/) explains the parts.
 
-It needs the setup of the overview, the starter `spring-boot-starter-mail`, and the table for [stored states](/workflows/states#store-states-in-a-table).
+It needs the setup of the overview, Spring Security with [writes allowed](/access/#let-the-tables-write), the starter `spring-boot-starter-mail`, and the table for [stored states](/workflows/states#store-states-in-a-table).
 
 ## The models
 
@@ -108,7 +108,7 @@ Pause send(Request request, StepRun<Request> run) {
 
 ```java
 /** The manager sees the second form. */
-@AtStep("decide")
+@AtStep(value = "decide", expiresIn = "7d")
 void decide(Request request, StepRun<Request> run) {
   run.renewToken();
   DecisionForm form = run.input(DecisionForm.class);
@@ -125,22 +125,21 @@ public void save(Request request, StepRun<Request> run) {
 ```
 
 - `send` is called twice: it sends the email and pauses, and the request from the link goes on after it.
-- `keepIn("table")` has the request wait in the database, where the link works once. `expiresIn` ends it after seven days.
-- `renewToken` makes a copy of the link worthless as soon as the manager has opened it.
+- `keepIn("table")` has the request wait in the database, where the link works once. With `expiresIn` the link is good for seven days.
+- `renewToken` makes a copy of the link worthless as soon as the manager has opened it. The time starts again then: `expiresIn` on `decide` gives seven days for the answer. Without it that is one day, the default of the bean below.
 
 ## The email
 
 ```java
 import dev.atscript.workflow.HeldStates;
 import dev.atscript.workflow.Outlet;
-import dev.atscript.workflow.StateStrategy;
 import dev.atscript.workflow.TableStates;
 
 @Configuration
 class LeaveConfig {
   /** Where a request waits for the manager. */
   @Bean
-  StateStrategy table(Database database) {
+  HeldStates table(Database database) {
     return new HeldStates(new TableStates(WorkflowState.TYPE, database), Duration.ofDays(1));
   }
 

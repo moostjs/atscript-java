@@ -25,7 +25,7 @@ class PresetsController extends AtPresetsController<TablePreset> {
 
 | # | Rule |
 | --- | --- |
-| 1 | Someone has to be signed in: `currentUser()` is the name of Spring Security, and nobody gets a 401. In an app without sign-in override it. |
+| 1 | Someone has to be signed in: `currentUser()` is the name of Spring Security, and nobody gets a 401. In an app without sign-in override it: `return "guest";`. |
 | 2 | That name is stored: it must never change, and never go to another user. An email address is a bad one. |
 | 3 | With roles add `.allow("TablePreset", "*")`: users still reach only their own rows and shared ones. `rules()` cannot be overridden. |
 | 4 | Everyone may share presets with all. Override `canPublish(app, tableKey, user)`; also `presetLimit` (10) and `userLabel`. |

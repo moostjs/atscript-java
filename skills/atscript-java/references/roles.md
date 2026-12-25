@@ -38,6 +38,17 @@ CurrentSubject<Staff> currentSubject(Database database) {
 
 In the model of the users `@arbac.role` is on the field with the roles (a text, a list of texts, or a `@db.rel.from` relation), `@arbac.userId` on the field with the name Spring Security has for a user, else the key counts. Plugin: `@aooth/arbac-moost/plugin`.
 
+## CSRF
+
+Spring Security refuses every write without a CSRF token (401 or 403 with an empty body), and Atscript tables and forms send none. The auth starter takes care of it. Otherwise, also without roles:
+
+```java
+// a page of another site can send a form, never JSON (unless CORS lets it in)
+http.csrf(csrf -> csrf.requireCsrfProtectionMatcher(request ->
+    request.getMethod().equals("POST")
+        && (request.getContentType() == null || !request.getContentType().startsWith("application/json"))));
+```
+
 ## What a scope says
 
 | Method | Limits |
@@ -96,6 +107,7 @@ class ArchiveController {
 | --- | --- |
 | 401 `ARBAC_NOT_AUTHORIZED` | nobody is signed in |
 | 403 `ARBAC_INSUFFICIENT_PRIVILEGES` | no role allows it: `resource` and `action` are in the answer |
+| 401 or 403 with an empty body, only for writes | [CSRF](#csrf) |
 | 403 for a user in the table | the name of Spring Security is not in the field looked at, or no field has `@arbac.role` |
 | 500 | the reason is in the log: rule 9, or `CurrentSubject` threw |
 | the app does not start, "several endpoints called" | two methods of one name with different annotations: `@ArbacAction` on one |

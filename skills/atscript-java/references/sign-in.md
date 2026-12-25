@@ -50,7 +50,7 @@ atscript.auth.links:
   invitation: https://shop.example/invitation
 ```
 
-Also `time` (15m), `invitation-time` (7d), `sent` (10 an hour), `same-browser` (false). Others under `atscript.auth`: `lockouts` (`alike`, `hidden`, `told`), `codes.*`, `devices.trusted-for` (1d), `issuer`, `login-url`.
+Also `time` (15m), `invitation-time` (7d), `sent` (10 an hour), `same-browser` (false). Others under `atscript.auth`: `lockouts` (`alike`, `hidden`, `told`), `codes.*`, `devices.trusted-for` (1d), `issuer`, `login-url`. All: https://java.atscript.dev/reference/settings
 
 ## Rules
 
@@ -64,7 +64,7 @@ Also `time` (15m), `invitation-time` (7d), `sent` (10 an hour), `same-browser` (
 | 6 | A link needs its page in `atscript.auth.links`; without it asking for one fails. |
 | 7 | For recovery and links `deliver` runs in another thread, without the request: no `SecurityContextHolder`, no request scope, and errors go to the log only. With a queue of your own override `later`. |
 | 8 | `values` in `received` has passwords and codes: put only fields of your own into `state.app()`, which is stored. |
-| 9 | An own form `extends` the one it replaces (from `@aooth/auth-moost/atscript/models.as`), and is named in `forms()`: `Map.of(SignInForm.LOGIN, CompanyLogin.class)`. It keeps all fields of that one; without the hidden `confirmed` of a form with only a button the app does not start. |
+| 9 | An own form `extends` the one it replaces (from `@aooth/auth-moost/atscript/models.as`), and is named in `forms()`: `Map.of(SignInForm.LOGIN, CompanyLogin.class)`. It keeps all fields of that one; without the hidden `confirmed` of a form with only a button the app does not start. The build needs `@aooth/auth-moost`, `@atscript/ui-fns` and `@atscript/moost-wf`, and the plugins `uiFns()` and `wf()` beside `aooth()`. |
 | 10 | A form with only a button needs the click: a client of your own sends `{"formData": {"confirmed": "yes"}}`. Opening a link does not use it up. |
 | 11 | Do not tell whether an account exists: `atscript.auth.lockouts: told` does, the default `alike` does not. |
 | 12 | A link to sign in replaces the password only: a second factor is still asked for. |

@@ -70,6 +70,18 @@ const sidebar = [
       { text: 'Sign-In with an aooth Server', link: '/access/sign-in' },
     ],
   },
+  {
+    text: 'Reference',
+    items: [{ text: 'Settings', link: '/reference/settings' }],
+  },
+  {
+    text: 'Resources',
+    items: [
+      { text: 'Skill for AI Agents', link: 'https://github.com/moostjs/atscript-java/tree/main/skills/atscript-java' },
+      { text: 'All Pages as One Text', link: 'https://java.atscript.dev/llms-full.txt' },
+      { text: 'Releases', link: 'https://github.com/moostjs/atscript-java/releases' },
+    ],
+  },
 ]
 
 export default defineConfig({

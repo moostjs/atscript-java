@@ -54,7 +54,7 @@ Filters, `$with`, `$select`, operators of a PATCH: skill `moostjs/atscript-db`. 
 
 ## Errors
 
-`{message, statusCode, code, errors: [{path, message, code}]}`. Decide by `code`: messages are translated.
+`{message, statusCode, code, errors: [{path, message, code}]}`. Decide by `code`: messages are translated. An invalid row has codes in `errors` only, a refused action a `reason`.
 
 | Status, code | When |
 | --- | --- |
@@ -70,7 +70,20 @@ An exception of the app: throw `ValidationException` for the 400 of a form, or S
 
 ## Encrypted fields and vector search
 
-- `@db.encrypted` needs a bean `new FieldCipher("k1", Map.of("k1", key))` with 32-byte keys. Keep old keys in the map while values sealed with them exist. For a field that was plain before: `.readingPlainValues()`.
+- `@db.encrypted` needs a bean `new FieldCipher("k1", Map.of("k1", key))` with 32-byte keys. Keep old keys in the map while values sealed with them exist. For a field that was plain before: `.readingPlainValues()`. The build and `asc db sync` need the key too, in `atscript.config.mjs`:
+
+  ```js
+  import { DbSpace } from '@atscript/db'
+  import { BetterSqlite3Driver, SqliteAdapter } from '@atscript/db-sqlite'
+  // in place of db: { adapter, connection }
+  db: () => {
+    const driver = new BetterSqlite3Driver('shop.db')
+    return new DbSpace(() => new SqliteAdapter(driver), {
+      encryption: { defaultKeyId: 'k1', keys: { k1: process.env.APP_KEY } },
+    })
+  },
+  ```
+
 - `$vector` needs an `Embedding` bean, `(text, table, index) -> double[]`, with the model that made the vectors in the table. PostgreSQL with pgvector, or MongoDB with Atlas; not on SQLite, MySQL or MariaDB.
 
 See also: [actions.md](actions.md), https://java.atscript.dev/tables/controllers, https://java.atscript.dev/tables/requests

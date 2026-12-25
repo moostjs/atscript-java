@@ -65,7 +65,20 @@ export interface Staff {
 - The annotations come from `@aooth/arbac-moost/plugin`: add `arbacPlugin()` to the plugins of `atscript.config`.
 - The user is read once per request, and again if [its body came in late](/users/production#bodies-that-come-in-late). `new UserTable<>(…).keeping(Duration.ofSeconds(10))` keeps users for that time; call `changed(name)` after changing one.
 
-A request from nobody is answered with 401 `ARBAC_NOT_AUTHORIZED`, one that no role allows with 403 `ARBAC_INSUFFICIENT_PRIVILEGES`. A `CurrentSubject` of your own gives `null` for a user who is not there any more: that is the 401 too. With a `UserTable`, someone who is signed in and has no row there has no roles, which is the 403. What it throws, as when the database is down, is a 500, and the reason is only in the log of the app.
+A request from nobody is answered with 401 `ARBAC_NOT_AUTHORIZED`, one that no role allows with 403 `ARBAC_INSUFFICIENT_PRIVILEGES`. A `CurrentSubject` of your own returns `null` for a user who is not there any more: that is the 401 too. With a `UserTable`, someone who is signed in and has no row there has no roles, which is the 403. What it throws, as when the database is down, is a 500, and the reason is only in the log of the app.
+
+## Let the tables write
+
+Spring Security refuses every POST, PUT, PATCH and DELETE without a CSRF token, and the Atscript tables and forms send none. With the [auth starter](/users/) this is done for you. Otherwise have the check look only at what a page of another site can send, which is a form and never JSON:
+
+```java
+http.csrf(csrf -> csrf.requireCsrfProtectionMatcher(request ->
+    request.getMethod().equals("POST")
+        && (request.getContentType() == null || !request.getContentType().startsWith("application/json"))))
+```
+
+- Endpoints of the app that take HTML forms keep their protection this way.
+- It holds as long as the CORS settings of the app do not let other sites in. Allow there only sites you trust.
 
 ## Which endpoints are governed
 

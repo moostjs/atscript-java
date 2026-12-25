@@ -101,5 +101,6 @@ One thing is stricter in Java: `login` and the other methods named above refuse 
 
 ## See also
 
+- [All settings](/reference/settings): limits, times and cookies
 - [Workflow states](/workflows/states)
 - [Roles](/access/)

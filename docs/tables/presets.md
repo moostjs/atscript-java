@@ -4,7 +4,7 @@ outline: deep
 
 # Saved Table Presets
 
-Users of an Atscript table can save their columns, filters and sorting as presets. In a Java Spring Boot app `AtPresetsController` stores them, as `@atscript/moost-ui-presets` does on a TypeScript server. The preset picker of `@atscript/vue-table` works with it unchanged.
+Users of an Atscript table can save their columns, filters and sorting as presets. In a Java Spring Boot app `AtPresetsController` stores them, as `@atscript/moost-ui-presets` does on a TypeScript server. The [preset picker](https://ui.atscript.dev/tables/presets) of `@atscript/vue-table` works with it unchanged.
 
 ## The table
 
@@ -39,6 +39,15 @@ class PresetsController extends AtPresetsController<TablePreset> {
 | `userLabel(user)` | the name others see on shared presets | null: they see what `currentUser` gives |
 
 The id of a user is stored with the presets, so it must not change, and must never go to someone else.
+
+Presets belong to a user. In an app without Spring Security nobody is signed in, and every request is answered with 401. While you try it out, return a fixed name:
+
+```java
+@Override
+protected String currentUser() {
+  return "guest";
+}
+```
 
 ## In the browser
 

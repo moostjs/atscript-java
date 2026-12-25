@@ -238,7 +238,7 @@ export interface Product {
 }
 ```
 
-The names before `:` are the fields, what follows is the type. A line with `@` says more about the field below it: a label for people, a limit, how it is stored.
+The names before `:` are the fields, what follows is the [type](https://atscript.dev/packages/typescript/primitives). A [line with `@`](https://atscript.dev/packages/typescript/annotations-reference) says more about the field below it: a label for people, a limit, how it is stored.
 
 ## 3. The tools
 
@@ -391,7 +391,9 @@ const preset = { url: '/api/presets', app: 'shop', tableKey: 'products' }
 </template>
 ```
 
-The packages it needs and the setup of Vite are in [`example/client`](https://github.com/moostjs/atscript-java/tree/main/example/client) and in the `package.json` of the example. There, `gradle client` or `mvn frontend:npm@client` shows the page at `http://localhost:5173`, in a second terminal beside the server. How the tables are used and styled is described at [ui.atscript.dev](https://ui.atscript.dev).
+The task `client` of your build does not work yet: it needs the script `"client": "vite client"`, more packages and the setup of Vite. Copy the [`package.json`](https://github.com/moostjs/atscript-java/blob/main/example/package.json) and the folder [`client`](https://github.com/moostjs/atscript-java/tree/main/example/client) of the example. Then `gradle client` or `mvn frontend:npm@client` shows the page at `http://localhost:5173`, in a second terminal beside the server.
+
+How the tables are used and styled is described in the [docs of the components](https://ui.atscript.dev/tables/hello-world). They exist for [React](https://ui.atscript.dev/guide/installation-react) too.
 
 The preset picker needs a second table and controller: see [Saved Table Presets](/tables/presets). Leave `:preset` and `<AsPresetPicker />` out to go without.
 

@@ -8,7 +8,7 @@ A Java app can have its users sign in at an aooth server (`@aooth/auth-moost`): 
 
 ## On the aooth server
 
-Register the Java app as a client of the [authorization server](https://aooth.moost.org/moost/authz-service-sso):
+Register the Java app as [a service that uses your sign-in](https://aooth.moost.org/moost/authz-service-sso):
 
 ```ts
 new RegisteredClientPolicy({
@@ -24,7 +24,7 @@ new RegisteredClientPolicy({
 })
 ```
 
-`accessToken: true` is needed although the app does not use that token: Spring Security refuses an answer without one.
+`accessToken: true` is needed although the app does not use that token: Spring Security refuses an answer without one. With the token one could do on the aooth server all that the user can: give it the short time of the sample, and never send it to the browser.
 
 Put the roles into the token in the `OidcClaimsResolver`:
 
@@ -76,6 +76,8 @@ GrantedAuthoritiesMapper roles() {
   };
 }
 ```
+
+So far tables can be read, but not written: the app also has to [let the tables write](/access/#let-the-tables-write).
 
 ## What to know
 

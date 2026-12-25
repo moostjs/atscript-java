@@ -44,6 +44,7 @@ An unknown annotation means a missing plugin:
 | `@db.*` | `@atscript/db/plugin` |
 | `@db.pg.*`, `@db.mysql.*`, `@db.mongo.*` | `PostgresPlugin`, `MysqlPlugin`, `MongoPlugin` from `@atscript/db-<name>/plugin`; none for SQLite |
 | `@ui.*` | `@atscript/ui/plugin` |
+| `@ui.form.fn.*` | `@atscript/ui-fns/plugin` beside it; in the browser `installDynamicResolver()` |
 | `@wf.*` | `@atscript/moost-wf/plugin` |
 | `@arbac.*`, `@aooth.*` | `@aooth/arbac-moost/plugin` |
 
@@ -124,7 +125,7 @@ The starter makes the `dev.atscript.db.Database` bean from them. The npm side ne
 | 2 | Both parameters of the SQLite address are required: without foreign keys the connection is refused. |
 | 3 | The MongoDB address must name a database. Without a replica set nothing is taken back when a write fails half way. |
 | 4 | Several SQL databases: declare the `Database` bean yourself. SQL and MongoDB in one app: the SQL one is taken, unless you declare the bean. |
-| 5 | `gradle syncDatabase` with `--yes` does not ask. For a database that matters run `npx asc db sync --dry-run` first. Flags and deployment: skill `moostjs/atscript-db`. |
+| 5 | `gradle syncDatabase` with `--yes` does not ask. Without it `asc db sync` asks only before it deletes something or changes a type, a key or a view; the rest is applied at once. For a database that matters run `npx asc db sync --dry-run` first. Flags and deployment: skill `moostjs/atscript-db`. |
 | 6 | Models outside the project folder: `atscript { models.from("../models") }`, or a change goes unnoticed (Gradle). |
 | 7 | One Node per project: after a change between a fetched and an installed Node delete `node_modules`. |
 | 8 | Commit `package.json`, `package-lock.json`, `atscript.config.mjs`. Ignore `node_modules`, `.node`, `build`, `target`. |
@@ -140,6 +141,7 @@ The starter makes the `dev.atscript.db.Database` bean from them. The npm side ne
 | `The package @atscript/java is not installed` | `npm install`, or let `generateAtscript` depend on `npmInstall` |
 | `Node could not be started` | restart the IDE or the Gradle daemon, or give the full path as `node` |
 | `better_sqlite3.node`, `compiled against a different Node.js version` | delete `node_modules`, build again |
+| `has no encryption configuration` | `@db.encrypted` needs the key in the config too: [controllers.md](controllers.md#encrypted-fields-and-vector-search) |
 | `has no table layout` | the model has no `@db.table`, or the config no `db` |
 | no bean of type `Database` | `spring-boot-starter-jdbc` or `-mongodb`, or the address, is missing |
 

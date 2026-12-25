@@ -95,18 +95,24 @@ Map<String, Object> close(ActionTarget target) {
 
 A client sends `{"query": {"q": "status=open"}}`, or `{"ids": [{"id": 1}, {"id": 2}]}` for some rows.
 
-`target.fail(row, reason)` notes a row that did not work, and the others go on (the action has `fields = "customerId"`, or the row would not have it):
+`target.fail(row, reason)` notes a row that did not work, and the others go on:
 
 ```java
-for (List<ActionRow> batch : target.batches()) {
-  for (ActionRow order : batch) {
-    if (!reminded(order.integer("customerId"))) {
-      target.fail(order, "No address");
+@PostMapping("/actions/remind")
+@AtAction(value = "remind", label = "Remind", queryTarget = true, fields = "customerId")
+Map<String, Object> remind(ActionTarget target) {
+  for (List<ActionRow> batch : target.batches()) {
+    for (ActionRow order : batch) {
+      if (!reminded(order.integer("customerId"))) {
+        target.fail(order, "No address");
+      }
     }
   }
+  return target.summary();
 }
-return target.summary();
 ```
+
+A row has its id and the `fields` the action names. Reading another field is an error.
 
 ```json
 { "matched": 2, "processed": 1, "skipped": [], "failed": [{ "id": { "id": 2 }, "reason": "No address" }] }

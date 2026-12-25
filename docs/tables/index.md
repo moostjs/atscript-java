@@ -41,5 +41,5 @@ Who may see and change what is decided under [Access Control](/access/). Without
 
 - Names of fields are those of the model, with a dot for a field of an object: `address.city`.
 - `decimal` and `long` values are text in JSON, so that no digit is lost.
-- Refused requests get `{message, statusCode, code, errors}`. Programs should read `code`, people `message`.
+- Refused requests get `{message, statusCode, …}`, most with a `code` for programs. An invalid row has a `code` for each entry of `errors` instead, and a refused action a `reason`.
 - A write is stored as a whole or not at all, with its related rows.

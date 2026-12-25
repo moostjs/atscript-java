@@ -37,7 +37,9 @@ plugins {
   id("dev.atscript") version "0.1.4"
 }
 
-atscript { packageName = "com.acme.models" }
+repositories { mavenCentral() }
+
+atscript { packageName = "com.example.shop.models" }
 
 dependencies {
   implementation(platform(org.springframework.boot.gradle.plugin.SpringBootPlugin.BOM_COORDINATES))
@@ -79,7 +81,7 @@ Models outside the project have to be named, or a change of them goes unnoticed:
   <artifactId>atscript-maven-plugin</artifactId>
   <version>0.1.4</version>
   <configuration>
-    <packageName>com.acme.models</packageName>
+    <packageName>com.example.shop.models</packageName>
   </configuration>
   <executions>
     <execution>
@@ -96,7 +98,7 @@ Models outside the project have to be named, or a change of them goes unnoticed:
 The build can [fetch Node by itself](/guide/node#getting-node). Where even that is not allowed, generate the classes elsewhere and add them to the sources:
 
 ```bash
-npx atscript-java --package com.acme.models --out src/main/java --resources src/main/resources
+npx atscript-java --package com.example.shop.models --out src/main/java --resources src/main/resources
 ```
 
 ## Models from npm packages
@@ -132,3 +134,4 @@ The query language uses characters such as `{`, `}`, `^` and `|` in URLs, and ke
 - [Quick Start](/guide/quick-start)
 - [Node and npm for Java Developers](/guide/node)
 - [Table Controllers](/tables/controllers)
+- [All settings of the starters](/reference/settings)

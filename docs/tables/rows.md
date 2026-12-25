@@ -25,7 +25,7 @@ orders.insert(Map.of("status", Order.Status.OPEN, "total", new BigDecimal("12.50
 orders.find(Map.of("total", Map.of("$gte", new BigDecimal("500"))));
 ```
 
-Filters are those of the query language as maps: `$gt`, `$in`, `$or`, and `$some` for related rows. Related rows are loaded only when `Take.with` names their relation. `Rows.of` also takes a view, for reading only.
+Filters are those of the [query language](https://db.atscript.dev/api/filters) as maps: `$gt`, `$in`, `$or`, and `$some` for related rows. Related rows are loaded only when `Take.with` names their relation. `Rows.of` also takes a view, for reading only, but not one with `@db.compute.host` fields: its controller fills these.
 
 `filterOf("id", text)` gives the filter for an id that comes as a text, from a URL or a token; it is empty when the text can be no value of that field.
 
@@ -53,7 +53,7 @@ Filters are those of the query language as maps: `$gt`, `$in`, `$or`, and `$some
 | `update(patch)` | changes the row the patch names by its key: `Map.of("id", 7, "status", "late")` |
 | `updateMany(filter, patch)` | applies one patch to all rows of a filter |
 | `removeMany(filter)` | removes all rows of a filter, and sees to those that refer to them |
-| `touch(keys)` | counts versions up, so that whoever read the rows before cannot write them any more |
+| `touch(keys)` | for a model with `@db.column.version`: counts versions up, so that whoever read the rows before cannot write them any more. Each key has the id and the version you expect |
 
 Patches take the same operators as PATCH requests: `Map.of("stays", Map.of("$inc", 1))`, `Map.of("tags", Map.of("$insert", List.of("new")))`. In `updateMany` they work on each row by itself.
 

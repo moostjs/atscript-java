@@ -36,7 +36,8 @@ Role<Staff> agent = Role.<Staff>named("agent")
 | `.related(relation, scope)` | the rows a relation leads to |
 | `.nestedWrites(relations)` | the relations through which rows can be written inside a row |
 | `.checkRefs()`, `.checkRefs(fields)` | references to rows the user may not read are refused |
-| `.refuse(controls)`, `.loads(relations)`, `.groupsBy(fields)` | what queries may use |
+| `.refuse("groupBy", "search")` | these controls of a query are refused, named without the `$` |
+| `.loads(relations)`, `.groupsBy(fields)` | only these relations can be loaded, only these fields can be grouped by |
 
 - A hidden field does not exist for the user: not in rows, `/meta`, filters or sorting.
 - Hiding a foreign key (`authorId`) does not hide the relation (`author`), and the related row tells the same. To keep it from someone, hide both.

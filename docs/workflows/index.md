@@ -24,7 +24,7 @@ atscript.workflow.secret=${WORKFLOW_SECRET}
 atscript.workflow.expires-after=30m
 ```
 
-The annotations `@wf.*` in models need a plugin in `atscript.config.mjs`. Install `@atscript/moost-wf` as a development dependency for it:
+The annotations `@wf.*` in models need a plugin. Add `"@atscript/moost-wf": "^0.1.248"` to the `devDependencies` of `package.json`, and the plugin to `atscript.config.mjs`:
 
 ```js
 import wf from '@atscript/moost-wf/plugin'
@@ -34,7 +34,11 @@ export default {
 }
 ```
 
+This workflow also needs the table and the bean for [stored states](/workflows/states#store-states-in-a-table).
+
 ## The forms
+
+The last model is the table for the result:
 
 ```atscript
 @meta.label 'Who is coming?'
@@ -54,6 +58,15 @@ export interface NightsForm {
     @expect.min 1, 'At least one night'
     nights: number
 }
+
+@db.table 'stays'
+export interface StayRow {
+    @meta.id
+    @db.default.increment
+    id: number.int
+    name: string
+    nights: number
+}
 ```
 
 ## The workflow
@@ -64,7 +77,6 @@ class Stays {
   static class Stay {
     String name;
     double nights;
-    boolean longStay;
   }
 
   private final Rows<StayRow> stays;
@@ -75,11 +87,7 @@ class Stays {
 
   @AtFlow("new")
   Flow<Stay> stay() {
-    return Flow.of(Stay.class)
-        .step("guest")
-        .step("nights")
-        .step("approve", stay -> stay.longStay)
-        .step("book");
+    return Flow.of(Stay.class).step("guest").step("nights").step("book");
   }
 
   @AtStep("guest")
@@ -90,12 +98,9 @@ class Stays {
   @AtStep("nights")
   void nights(Stay stay, @StepInput NightsForm form, StepRun<Stay> run) {
     stay.nights = form.nights();
-    stay.longStay = form.nights() > 14;
     // from here on a request works once: see "States and links"
     run.keepIn("table");
   }
-
-  // …
 
   @AtStep("book")
   @Transactional
@@ -191,3 +196,4 @@ What a step throws is answered as from any controller: a `ResponseStatusExceptio
 - [Forms and actions](/workflows/forms)
 - [States and links](/workflows/states)
 - [Tables in your own code](/tables/rows)
+- [All settings](/reference/settings#workflows)

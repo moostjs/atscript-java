@@ -36,7 +36,7 @@ export interface WorkflowState extends AsWfStateRecord {
 
 ```java
 @Bean
-StateStrategy table(Database database) {
+HeldStates table(Database database) {
   return new HeldStates(new TableStates(WorkflowState.TYPE, database), Duration.ofDays(1));
 }
 ```
@@ -96,7 +96,12 @@ Outlet email(JavaMailSender sender) {
 }
 ```
 
-The link is good for the seven days, also after it was opened. `expiresIn` on a step with a form is another matter: the time begins again with each answer that has errors. When a code is over belongs in the context, as a time the step checks.
+The link is good for seven days. How long the workflow waits once it was opened is up to the step it leads to:
+
+- With `run.renewToken()` the time starts again. `expiresIn` on that step says how long, or else the default of the bean counts.
+- Without it the seven days are the end of the workflow too.
+
+On a step with a form, the time of `expiresIn` also starts again with each answer that has errors. When a code is over belongs in the context, as a time the step checks.
 
 The client that asked gets `{ sent: true }` and no token: it goes only into the email. On the page of the link, `<AsWfForm>` with `token-transport="query"` reads it from the address and goes on.
 
@@ -120,7 +125,7 @@ WorkflowTrigger.Minted link = workflowsController.mint("users/invite", invite, D
 send("https://shop.example/invitation?wfs=" + link.token());
 ```
 
-The link works once. Where workflows begin with sealed states, it is kept in the table all the same. With no such table, or with several, `mint` says so. A form that is asked for again does not make the link last longer.
+The link works once. Where workflows begin with sealed states, it is kept in the table all the same. With no such table, or with several, `mint` says so; a fourth argument names the strategy. A form that is asked for again does not make the link last longer.
 
 ## Settings of a controller
 
@@ -165,3 +170,4 @@ A workflow waits at a place in the list of steps. If a new version of the app ha
 
 - [Workflows](/workflows/)
 - [Forms and actions](/workflows/forms)
+- [All settings](/reference/settings#workflows)

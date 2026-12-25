@@ -73,6 +73,7 @@ protected ActionRules actionRules() {
 | 8 | `ActionRules.allows(name)` hides the action and refuses it with 403; `scope(name)` limits its rows, on top of `rules().scope()`. |
 | 9 | Read the user in `rules()` and keep it in a variable, as above. Do not keep it in a field: the controller is shared by all requests. |
 | 10 | `Rows` and endpoints of your own ask none of this. |
+| 11 | Writes refused with an empty body: it is Spring Security, [CSRF](roles.md#csrf). |
 
 One bean of type `TableGuard` can decide for all controllers instead; the roles starter is one. A list controller has `rules()` only.
 

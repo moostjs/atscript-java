@@ -15,6 +15,7 @@ export interface Customer {
     @meta.id
     @db.default.increment
     id: number.int
+    @expect.minLength 2
     name: string
     @db.index.unique 'email'
     email: string.email
@@ -189,7 +190,7 @@ POST /api/customers
 | `one/99` | 404 `NOT_FOUND` |
 | a filter by a relation without `@db.rel.filterable` | 400 `RELATION_NOT_FILTERABLE` |
 
-Programs should read the code, not the message: messages can be [translated](/models/#messages-in-other-languages).
+Programs should read the [code](https://db.atscript.dev/http/errors), not the message: messages can be [translated](/models/#messages-in-other-languages).
 
 ## See also
 

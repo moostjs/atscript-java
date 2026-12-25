@@ -4,19 +4,21 @@ outline: deep
 
 # Users and Sign-In
 
-Let users sign in to a Spring Boot app with a password and a second factor, reset a forgotten password, sign up, and be invited. Add the starter `dev.atscript:atscript-auth-spring-boot-starter`. It has the workflows and forms of `@aooth/auth-moost`, so the Vue components of [`@atscript/vue-aooth`](https://ui.atscript.dev) work with a Java server as they are.
+Let users sign in to a Spring Boot app with a password and a second factor, reset a forgotten password, sign up, and be invited. Add the starter `dev.atscript:atscript-auth-spring-boot-starter`. It has the workflows and forms of `@aooth/auth-moost`, so the Vue components of [`@atscript/vue-aooth`](https://ui.atscript.dev/forms/aooth-components) work with a Java server as they are.
 
 If a TypeScript app of yours has the users already, let them [sign in there](/access/sign-in) instead.
 
 ## The tables
 
-Users, their sessions and the forms they are in the middle of are three tables. Their models extend those of the npm packages, which are needed only when classes are generated:
+Users, their sessions and the forms they are in the middle of are three tables. Their models extend those of npm packages, which are needed only when classes are generated. Add them to the `devDependencies` of `package.json`; the next build fetches them:
 
-```bash
-npm install --save-dev @aooth/user @aooth/auth @aooth/arbac-moost
+```json
+"@aooth/arbac-moost": "^0.2.86",
+"@aooth/auth": "^0.2.86",
+"@aooth/user": "^0.2.86"
 ```
 
-The last one has the plugin that knows the annotations `@aooth.*`:
+The first one has the plugin that knows the annotations `@aooth.*` and `@arbac.*`:
 
 ```js
 // atscript.config.mjs
@@ -36,7 +38,7 @@ export interface AppUser extends AoothUserCredentials {
     @aooth.user.email
     email?: string
 
-    // for the roles of the app
+    // what the user may do, see Access Control
     @arbac.role
     roles?: string[]
 }
@@ -115,7 +117,9 @@ app.device-secret: ${DEVICE_SECRET}
 
 Each secret is what `openssl rand -hex 32` gives. The app does not start without the first one, or without the bean of type `HeldStates`.
 
-What the sign-in asks for is decided by methods of `AtSignIn`. [Signing in](/users/sign-in) has those for passwords and second factors; [recovery, sign-up and invitations](/users/accounts) has the rest.
+An app has one `HeldStates` bean. If you have one for your [workflows](/workflows/states#store-states-in-a-table) already, leave this one out: with two the app does not start. The bean can have any name.
+
+What the sign-in asks for is decided by methods of `AtSignIn`. [Signing in](/users/sign-in) has those for passwords and second factors; [recovery, sign-up and invitations](/users/accounts) has the rest. Names of cookies, limits and times are [settings](/reference/settings#signing-in).
 
 ## The page
 
@@ -156,6 +160,25 @@ const components = { AsConsentArray, AsPasswordRules, AsQrCode, AsSsoProviders }
 
 With `token-transport="query"` the same page also opens the links that are sent to users.
 
+### Stay signed in
+
+The access token of the sample is good for 15 minutes. After that, requests are answered with 401 until the page asks `POST /auth/refresh` for a new one. [`createAuthedFetch`](https://aooth.moost.org/auth/client) does that, and sends the request again. Give it to all tables once, at the start:
+
+```ts
+// api.ts, imported by main.ts; needs the package @atscript/db-client too
+import { createAuthedFetch } from '@aooth/auth/client'
+import { Client } from '@atscript/db-client'
+import { setDefaultClientFactory } from '@atscript/ui'
+
+export const authed = createAuthedFetch({
+  refreshPath: '/auth/refresh',
+  onLogout: () => location.assign('/login'),
+})
+setDefaultClientFactory((url, options) => new Client(url, { ...options, fetch: authed }))
+```
+
+An `<AsWfForm>` for users who are signed in takes it as `:fetch="authed"`. Leave it out of the form to sign in.
+
 ## The first user
 
 ```java
@@ -186,16 +209,32 @@ Browsers have their tokens in cookies that scripts cannot read. Programs send `A
 
 ## Which requests need a user
 
-Without a `SecurityFilterChain` of the app, all requests do, but those for signing in. With one of its own the app decides:
+Without a `SecurityFilterChain` of the app, all requests do, but those for signing in. That includes the web page: if Spring Boot serves it, declare a chain that opens it.
 
 ```java
+import jakarta.servlet.DispatcherType;
+
 @Bean
 SecurityFilterChain security(HttpSecurity http) throws Exception {
   return http.with(new AtscriptSignIn(), signIn -> {})
       .authorizeHttpRequests(all ->
-          all.requestMatchers("/auth/**", "/", "/assets/**").permitAll()
+          // "/" is forwarded to index.html, and errors to the error page
+          all.dispatcherTypeMatchers(DispatcherType.FORWARD, DispatcherType.ERROR).permitAll()
+              .requestMatchers("/auth/**", "/", "/login", "/assets/**").permitAll()
               .anyRequest().authenticated())
       .build();
+}
+```
+
+Name every page there that someone opens who is not signed in: the one with the sign-in form, and those for the [links](/users/accounts#pages-for-links). If the page has routes of its own, such as `/login`, send them to `index.html`:
+
+```java
+@Controller
+class Pages {
+  @GetMapping("/login")
+  String page() {
+    return "forward:/index.html";
+  }
 }
 ```
 
@@ -207,3 +246,4 @@ In a controller of the app, `@AuthenticationPrincipal Session session` is who is
 - [Signing in](/users/sign-in): passwords, second factors, devices, forms
 - [Recovery, sign-up and invitations](/users/accounts)
 - [Before going live](/users/production)
+- [All settings](/reference/settings)

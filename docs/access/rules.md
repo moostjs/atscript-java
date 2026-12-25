@@ -168,7 +168,7 @@ protected ActionRules actionRules() {
 
 ## With Spring Security
 
-Rules read the user from `SecurityContextHolder`. `@PreAuthorize` works on action methods. Paths are secured in the `SecurityFilterChain` like any others.
+Rules read the user from `SecurityContextHolder`. `@PreAuthorize` works on action methods. Paths are secured in the `SecurityFilterChain` like any others, and it has to [let the tables write](/access/#let-the-tables-write).
 
 Rules for all tables at once, by role, do not have to be written by hand: [role-based access control](/access/) makes them from roles and scopes. Another source of permissions can decide for all controllers in the same way, with one bean of type `TableGuard`.
 
