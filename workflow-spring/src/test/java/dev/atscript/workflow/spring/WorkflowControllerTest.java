@@ -528,6 +528,7 @@ class WorkflowControllerTest {
     assertThat(link.expiresAt() - System.currentTimeMillis()).isBetween(200_000L, 300_000L);
     assertThat(link.token()).startsWith("held.");
     assertThat(ask(201, Map.of("wfs", link.token())).get("inputRequired")).isNotNull();
+    assertThat(forms.mint("users/invite", new Invite(), null, "held").token()).startsWith("held.");
   }
 
   // ── What cannot be meant ──────────────────────────────────────────────────

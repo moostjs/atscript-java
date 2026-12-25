@@ -139,7 +139,14 @@ class SecuredTableTest {
     SecurityFilterChain security(HttpSecurity http) throws Exception {
       return http.authorizeHttpRequests(all -> all.anyRequest().authenticated())
           .httpBasic(Customizer.withDefaults())
-          .csrf(csrf -> csrf.disable())
+          // (as the documentation says: what a page of another site can send is a form)
+          .csrf(
+              csrf ->
+                  csrf.requireCsrfProtectionMatcher(
+                      request ->
+                          request.getMethod().equals("POST")
+                              && (request.getContentType() == null
+                                  || !request.getContentType().startsWith("application/json"))))
           .build();
     }
 
@@ -212,6 +219,19 @@ class SecuredTableTest {
       assertThat(get(null, path)).hasStatus(401);
     }
     assertThat(as(null, HttpMethod.DELETE, "/7", null)).hasStatus(401);
+    assertThat(STATEMENTS).isEmpty();
+  }
+
+  @Test
+  void refusesWhatAPageOfAnotherSiteCanSend() {
+    String row = "{\"name\":\"Bea\"}";
+    for (String type : new String[] {null, "text/plain", "application/x-www-form-urlencoded", "multipart/form-data"}) {
+      var request = mvc.post().uri("/api/clients").with(httpBasic("boss", "x")).content(row);
+      if (type != null) {
+        request.contentType(type);
+      }
+      assertThat(request.exchange().getResponse().getStatus()).as(type).isIn(401, 403);
+    }
     assertThat(STATEMENTS).isEmpty();
   }
 

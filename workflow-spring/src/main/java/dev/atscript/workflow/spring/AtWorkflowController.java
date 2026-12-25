@@ -70,4 +70,13 @@ public abstract class AtWorkflowController implements SmartInitializingSingleton
   public WorkflowTrigger.Minted mint(String flow, Object context, Duration time) {
     return endpoint.trigger().mint(flow, context, time);
   }
+
+  /**
+   * The same where several strategies store states.
+   *
+   * @param strategy the name of the bean the workflow starts in
+   */
+  public WorkflowTrigger.Minted mint(String flow, Object context, Duration time, String strategy) {
+    return endpoint.trigger().mint(flow, context, time, strategy);
+  }
 }
