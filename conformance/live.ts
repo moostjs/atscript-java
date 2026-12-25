@@ -1,16 +1,18 @@
 /**
- * Compares the Java side with the TypeScript server on PostgreSQL, MySQL, MariaDB or MongoDB: both are asked some of the
+ * Compares the Java side with the TypeScript server on PostgreSQL, MySQL, MariaDB, SQL Server or MongoDB: both are asked some of the
  * requests of `db.ts` and `writes.ts`, of the same tables. Nothing of it is kept.
  *
  *   node conformance/live.ts postgresql://postgres:<password>@127.0.0.1:5432/library [--every 20]
  *   node conformance/live.ts mysql://root:<password>@127.0.0.1:3306/library [--every 20]
  *   node conformance/live.ts mariadb://root:<password>@127.0.0.1:3306/library [--every 20]
+ *   node conformance/live.ts 'mssql://sa:<password>@127.0.0.1:1433/library?trustServerCertificate=true' [--every 20]
  *   node conformance/live.ts mongodb://127.0.0.1:27017/library?replicaSet=rs0 [--every 20]
  *
  * For a server of its own: the databases `library` and (MySQL) `warehouse` there are dropped and made
  * anew. The address must name `library`; that of MySQL may need `?allowPublicKeyRetrieval=true`, and
  * MongoDB has to be a replica set. PostgreSQL needs PostGIS, pgvector and an empty database: tables of
  * the same names are dropped there, and the schemas `library` and `warehouse`.
+ * SQL Server needs a database that is there, of any name: everything in it is dropped.
  */
 import { spawnSync } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -18,13 +20,17 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { parseArgs } from 'node:util'
 
+import { mssqlAddress } from './space.ts'
+
 const { values, positionals } = parseArgs({ allowPositionals: true, options: { every: { type: 'string', default: '20' } } })
 // (one adapter is for both; the driver of Java is another)
 const maria = positionals[0]!.startsWith('mariadb:')
 const url = new URL(positionals[0]!.replace(/^mariadb:/, 'mysql:'))
 const mongo = url.protocol === 'mongodb:'
 let address = url.href
-if (!mongo) {
+if (url.protocol === 'mssql:') {
+  address = `${mssqlAddress(url)};user=${decodeURIComponent(url.username)};password={${decodeURIComponent(url.password).replaceAll('}', '}}')}}`
+} else if (!mongo) {
   const jdbc = new URL(url)
   jdbc.username = jdbc.password = ''
   jdbc.searchParams.set('user', decodeURIComponent(url.username))

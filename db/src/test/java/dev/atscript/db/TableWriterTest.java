@@ -140,7 +140,10 @@ class TableWriterTest {
     List<String> wrong = outcomes.stream().flatMap(outcome -> outcome.wrong.stream()).toList();
     assertTrue(requests > least);
     if (dir.equals(DIR) && System.getProperty("tables.report") != null) {
-      Files.write(Path.of(System.getProperty("tables.report")), wrong);
+      // (half of a character cannot be written)
+      Files.write(
+          Path.of(System.getProperty("tables.report")),
+          wrong.stream().map(text -> text.replaceAll("[\\ud800-\\udfff]", "?")).toList());
     }
     System.out.println(requests + " writes, " + wrong.size() + " differences");
     assertEquals("", String.join("\n", wrong.subList(0, Math.min(5, wrong.size()))));

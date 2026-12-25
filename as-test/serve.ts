@@ -5,7 +5,8 @@
  *   SERVER_CMD="node <atscript-java>/as-test/serve.ts" DB_ADAPTER=postgres POSTGRES_URI=… \
  *     vitest run        (in as-test/packages/db-ops)
  *
- * or DB_ADAPTER=mysql with a MYSQL_URI, or DB_ADAPTER=mongodb with a MONGODB_URI (a replica set), or
+ * or DB_ADAPTER=mysql with a MYSQL_URI, or DB_ADAPTER=mssql with a MSSQL_URI, or DB_ADAPTER=mongodb with a
+ * MONGODB_URI (a replica set), or
  * DB_ADAPTER=sqlite, which needs no address. E2E_SERVER=mariadb says that the MYSQL_URI is that of a MariaDB.
  *
  * The tables are made here, in a database of the run: the tests drop it, and a file of SQLite
@@ -20,16 +21,17 @@ import path from 'node:path'
 
 import { isDbEntityType } from '@atscript/db'
 import { SchemaSync } from '@atscript/db/sync'
+import { MssqlDriver } from '@atscript/db-mssql'
 import { Mysql2Driver } from '@atscript/db-mysql'
 import { PgDriver } from '@atscript/db-postgres'
 import { BetterSqlite3Driver } from '@atscript/db-sqlite'
-import { Mongo } from '../conformance/space.ts'
+import { Mongo, mssqlAddress } from '../conformance/space.ts'
 import { openModels } from './models.ts'
 
-const { PORT, DB_ADAPTER, POSTGRES_URI, MYSQL_URI, MONGODB_URI, E2E_SERVER, E2E_RUN_ID, JAVA_HOME } = process.env
+const { PORT, DB_ADAPTER, POSTGRES_URI, MYSQL_URI, MSSQL_URI, MONGODB_URI, E2E_SERVER, E2E_RUN_ID, JAVA_HOME } = process.env
 
 interface Made {
-  driver: PgDriver | BetterSqlite3Driver | Mysql2Driver | Mongo
+  driver: PgDriver | BetterSqlite3Driver | Mysql2Driver | MssqlDriver | Mongo
   /** Where the Java server finds it. */
   env: Record<string, string>
   drop?: () => unknown
@@ -74,6 +76,24 @@ async function mysql(uri: string): Promise<Made> {
   }
 }
 
+async function mssql(uri: string): Promise<Made> {
+  const name = `astest_${E2E_RUN_ID}_${randomBytes(4).toString('hex')}`
+  const own = Object.assign(new URL(uri), { pathname: `/${name}` })
+  const admin = new MssqlDriver(uri)
+  await admin.exec(`CREATE DATABASE "${name}"`)
+  // (a read does not wait for a write then, as on the other servers)
+  await admin.exec(`ALTER DATABASE "${name}" SET READ_COMMITTED_SNAPSHOT ON`)
+  await admin.close()
+  return {
+    driver: new MssqlDriver(own.href),
+    env: {
+      SPRING_DATASOURCE_URL: mssqlAddress(own),
+      SPRING_DATASOURCE_USERNAME: decodeURIComponent(own.username),
+      SPRING_DATASOURCE_PASSWORD: decodeURIComponent(own.password),
+    },
+  }
+}
+
 function sqlite(): Made {
   const home = mkdtempSync(path.join(tmpdir(), 'as-test-db-'))
   const file = path.join(home, 'test.db')
@@ -105,10 +125,11 @@ const made =
   DB_ADAPTER === 'sqlite' ? sqlite()
   : DB_ADAPTER === 'postgres' && POSTGRES_URI ? await postgres(POSTGRES_URI)
   : DB_ADAPTER === 'mysql' && MYSQL_URI ? await mysql(MYSQL_URI)
+  : DB_ADAPTER === 'mssql' && MSSQL_URI ? await mssql(MSSQL_URI)
   : DB_ADAPTER === 'mongodb' && MONGODB_URI ? await mongodb(MONGODB_URI)
   : undefined
 if (!made) {
-  console.error('Only DB_ADAPTER=sqlite, or postgres, mysql or mongodb with a POSTGRES_URI, MYSQL_URI or MONGODB_URI')
+  console.error('Only DB_ADAPTER=sqlite, or postgres, mysql, mssql or mongodb with a POSTGRES_URI, MYSQL_URI, MSSQL_URI or MONGODB_URI')
   process.exit(2)
 }
 const { driver, env, drop } = made

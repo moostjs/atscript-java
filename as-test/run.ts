@@ -4,12 +4,13 @@
  *
  *   POSTGRES_URI=postgresql://… node as-test/run.ts [--root <as-test>] [--parts 5] [<file filter>…]
  *   MYSQL_URI=mysql://… node as-test/run.ts --database mysql …
+ *   MSSQL_URI=mssql://… node as-test/run.ts --database mssql …
  *   MONGODB_URI=mongodb://127.0.0.1:… node as-test/run.ts --database mongodb …
  *   MONGODB_URI=mongodb://127.0.0.1:…/?directConnection=true node as-test/run.ts --database mongodb --atlas …
  *   node as-test/run.ts --database sqlite …
  *
  * Needs `./gradlew :as-test:bootJar` (with `-Pdatabase=` for another than PostgreSQL), and a server
- * where databases may be made: PostgreSQL with PostGIS and pgvector, MongoDB as a replica set. Each
+ * where databases may be made: PostgreSQL with PostGIS and pgvector, SQL Server 2022 or later, MongoDB as a replica set. Each
  * part of the tests has its own. With filters, only the files whose names hold one run.
  */
 import { spawn } from 'node:child_process'
@@ -42,7 +43,7 @@ const { values, positionals } = parseArgs({
     atlas: { type: 'boolean', default: false },
   },
 })
-const address = { postgres: 'POSTGRES_URI', mysql: 'MYSQL_URI', mongodb: 'MONGODB_URI' }[values.database]
+const address = { postgres: 'POSTGRES_URI', mysql: 'MYSQL_URI', mssql: 'MSSQL_URI', mongodb: 'MONGODB_URI' }[values.database]
 if (address && !process.env[address]) {
   console.error(`${address} is not set`)
   process.exit(2)

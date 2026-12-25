@@ -1,4 +1,4 @@
-/** The models of a directory as the TypeScript server has them: tables of an adapter for PostgreSQL, SQLite, MySQL or MongoDB. */
+/** The models of a directory as the TypeScript server has them: tables of an adapter for PostgreSQL, SQLite, MySQL, SQL Server or MongoDB. */
 import { mkdirSync, rmSync } from 'node:fs'
 import path from 'node:path'
 
@@ -8,6 +8,7 @@ import dbPlugin from '@atscript/db/plugin'
 import * as rel from '@atscript/db/rel'
 import { MongoAdapter } from '@atscript/db-mongo'
 import { MongoPlugin } from '@atscript/db-mongo/plugin'
+import { MssqlAdapter, MssqlDriver } from '@atscript/db-mssql'
 import { MysqlAdapter, Mysql2Driver } from '@atscript/db-mysql'
 import { PgDriver, PostgresAdapter } from '@atscript/db-postgres'
 import { PostgresPlugin } from '@atscript/db-postgres/plugin'
@@ -42,11 +43,18 @@ export class Mongo {
   }
 }
 
-export type TDriver = PgDriver | BetterSqlite3Driver | Mysql2Driver | Mongo
+/** The address of a SQL Server for Java, without who signs in. */
+export function mssqlAddress(url: URL): string {
+  const settings = [...url.searchParams].map(([name, value]) => `;${name}=${value}`).join('')
+  return `jdbc:sqlserver://${url.host};databaseName=${url.pathname.slice(1)}${settings}`
+}
+
+export type TDriver = PgDriver | BetterSqlite3Driver | Mysql2Driver | MssqlDriver | Mongo
 
 /** The driver for a database; that of a `sqlite:<file>` is created anew. */
 export function driverOf(url: string): TDriver {
   if (url.startsWith('mysql:')) return new Mysql2Driver(url)
+  if (url.startsWith('mssql:')) return new MssqlDriver(url)
   if (url.startsWith('mongodb:')) return new Mongo(url)
   if (!url.startsWith('sqlite:')) return new PgDriver(url)
   const file = url.slice('sqlite:'.length)
@@ -66,6 +74,7 @@ export function sameEachTime(): void {
 function adapterOf(driver: unknown): unknown {
   if (driver instanceof Mongo) return new MongoAdapter(driver.db, driver.client)
   if (driver instanceof BetterSqlite3Driver) return new SqliteAdapter(driver)
+  if (driver instanceof MssqlDriver) return new MssqlAdapter(driver)
   return driver instanceof Mysql2Driver ? new MysqlAdapter(driver) : new PostgresAdapter(driver as never)
 }
 

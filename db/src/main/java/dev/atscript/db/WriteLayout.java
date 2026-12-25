@@ -19,10 +19,11 @@ final class WriteLayout {
    * @param to its columns, where the database does not tell which key is wrong
    * @param type the type of the target, or null if the models do not have it
    * @param looked whether the application has to look for the row
+   * @param name what the database calls it, or null
    */
   record ForeignKey(
       List<String> fields, List<String> columns, String target, List<String> refers,
-      List<String> to, AtNode type, boolean looked) {}
+      List<String> to, AtNode type, boolean looked, String name) {}
 
   /**
    * Rows of another table that refer to those of this one by {@code to}, where it is up to the
@@ -90,7 +91,8 @@ final class WriteLayout {
                         strings(f, "refers"),
                         strings(f, "to"),
                         (AtNode) f.get("table"),
-                        f.containsKey("looked")))
+                        f.containsKey("looked"),
+                        (String) f.get("name")))
             .toList();
     references =
         list("references").stream()

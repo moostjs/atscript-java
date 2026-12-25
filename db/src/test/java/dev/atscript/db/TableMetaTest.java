@@ -37,6 +37,7 @@ class TableMetaTest {
     golden.values().forEach(
         answer -> paths.put((String) object(answer).get("id"), (String) object(answer).get("path")));
     List<String> wrong = new ArrayList<>();
+    Database live = TableReaderTest.live();
     for (Map.Entry<String, Object> entry : golden.entrySet()) {
       String[] name = entry.getKey().split("#");
       Map<String, Object> answer = object(entry.getValue());
@@ -50,7 +51,7 @@ class TableMetaTest {
               Set.of(),
               List.of(),
               paths::get,
-              table.dialect().vectors(null) ? Meanings.COMPARED : Meanings.UNCOMPARED);
+              table.dialect().vectors(live) ? Meanings.COMPARED : Meanings.UNCOMPARED);
       reduce(expected);
       for (String key : List.of("primaryKeys", "preferredId", "relations", "fields", "type", "crud",
           "versionColumn", "nullsPlacement", "actions", "searchable", "vectorSearchable", "geoSearchable", "searchIndexes", "bucketUnits",

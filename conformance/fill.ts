@@ -1,6 +1,7 @@
 /** The sample tables in a real database: created anew, with rows that sort, compare and round badly. */
 import { setTimeout } from 'node:timers/promises'
 
+import { MssqlDriver } from '@atscript/db-mssql'
 import { Mysql2Driver } from '@atscript/db-mysql'
 import { PgDriver } from '@atscript/db-postgres'
 import { syncSchema } from '@atscript/db/sync'
@@ -435,6 +436,19 @@ async function clearMysql(driver: Mysql2Driver): Promise<void> {
   await driver.exec(`USE \`${name}\``)
 }
 
+/** Everything in the database of the address, and the schemas of the models. */
+async function clearMssql(driver: MssqlDriver): Promise<void> {
+  const drop = async (sql: string) => {
+    for (const { line } of await driver.all<{ line: string }>(sql)) await driver.exec(line)
+  }
+  const named = 'QUOTENAME(OBJECT_SCHEMA_NAME(object_id)) + \'.\' + QUOTENAME(name)'
+  await drop(`SELECT 'ALTER TABLE ' + QUOTENAME(OBJECT_SCHEMA_NAME(parent_object_id)) + '.' + QUOTENAME(OBJECT_NAME(parent_object_id)) + ' DROP CONSTRAINT ' + QUOTENAME(name) AS line FROM sys.foreign_keys`)
+  await drop(`SELECT 'DROP VIEW ' + ${named} AS line FROM sys.views WHERE is_ms_shipped = 0`)
+  await drop(`SELECT 'DROP TABLE ' + ${named} AS line FROM sys.tables WHERE is_ms_shipped = 0`)
+  for (const schema of ['warehouse', 'library']) await driver.exec(`DROP SCHEMA IF EXISTS ${schema}`)
+  for (const schema of ['warehouse', 'library']) await driver.exec(`CREATE SCHEMA ${schema}`)
+}
+
 /** Whether the server has Atlas Search: one without refuses the question. */
 const searches = (collection: Collection): Promise<boolean> =>
   collection.listSearchIndexes().toArray().then(() => true, error => {
@@ -484,15 +498,16 @@ export async function fill(driver: TDriver, space: any, models: TLoadedModels): 
   const postgres = driver instanceof PgDriver
   if (postgres) await clear(driver)
   if (driver instanceof Mysql2Driver) await clearMysql(driver)
+  if (driver instanceof MssqlDriver) await clearMssql(driver)
   if (driver instanceof Mongo) await clearMongo(driver)
   await syncSchema(space, [...types.map(([, type]) => type), ...['TicketRow', 'AgentLoad', 'MeterSpan', 'SwatchRow', 'VipParcel', 'ParcelTotals'].flatMap(name => all.get(name) ?? [])])
   for (const [name, type] of types) {
     const rows = Array.from({ length: ROWS }, (_, i) => MAKE[name]!(i))
-    if (!(driver instanceof Mysql2Driver || driver instanceof Mongo)) {
+    if (!(driver instanceof Mysql2Driver || driver instanceof MssqlDriver || driver instanceof Mongo)) {
       await space.getTable(type).insertMany(rows)
       continue
     }
-    // (`Ann` and `ann` are one key to MySQL: the second is left out, and what refers to it;
+    // (`Ann` and `ann` are one key to MySQL and SQL Server: the second is left out, and what refers to it;
     // MongoDB takes no reference to a row of the same insert)
     let left = 0
     for (const row of rows) {

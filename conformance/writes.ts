@@ -9,6 +9,7 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { parseArgs } from 'node:util'
 
+import { MssqlDriver } from '@atscript/db-mssql'
 import { Mysql2Driver } from '@atscript/db-mysql'
 import { BetterSqlite3Driver } from '@atscript/db-sqlite'
 import { AsDbController, TableController } from '@atscript/moost-db'
@@ -106,6 +107,7 @@ const recorder = { ...connection, getConnection: async () => connection }
 const driver = args.database ? driverOf(args.database) : recorder
 const sqlite = driver instanceof BetterSqlite3Driver
 const mysql = driver instanceof Mysql2Driver
+const mssql = driver instanceof MssqlDriver
 const trace = driver instanceof Mongo ? await traceOf(driver) : undefined
 const { models, space, runtime } = await openTables(args.root, driver)
 const graph = dumpGraph(models, runtime) as unknown as { tables: Record<string, TTableLayout> }
@@ -166,6 +168,11 @@ function dumpOf(layouts: TTableLayout[]): string {
       const kept = layout.columns.filter(c => !filled(c)).map(c => `'${c.column}', \`${c.column}\``)
       // (MariaDB joins no texts of several collations)
       return `SELECT CONVERT(CONCAT('${layout.name} ', JSON_OBJECT(${kept.join(', ')})) USING utf8mb4) COLLATE utf8mb4_bin AS line FROM ${quoted(layout)}`
+    }
+    if (mssql) {
+      // (a point is no value of JSON there)
+      const kept = layout.columns.filter(c => !filled(c)).map(c => (c.sql === 'GEOGRAPHY' ? `t."${c.column}".ToString() AS "${c.column}"` : `t."${c.column}"`))
+      return `SELECT CONCAT('${layout.name} ', (SELECT ${kept.join(', ')} FOR JSON PATH, INCLUDE_NULL_VALUES, WITHOUT_ARRAY_WRAPPER)) AS line FROM ${quoted(layout)} t`
     }
     const own = layout.columns.filter(filled).map(c => `'${c.column}'`)
     const less = own.length > 0 ? ` - ARRAY[${own.join(', ')}]::text[]` : ''
@@ -274,7 +281,10 @@ for (const [name, mount] of [...mounts].filter((_, i) => i % parts === part)) {
       .filter(c => c.default === 'increment')
       .map(c => `setval(pg_get_serial_sequence('${quoted(graph.tables[at]!)}', '${c.column}'), 1001, false)`)
   )
-  const restart = mysql || trace || sequences.length === 0 ? undefined : sqlite ? `UPDATE sqlite_sequence SET seq = 1000 WHERE name IN (${counted.join(', ')}) RETURNING name AS line` : `SELECT (${sequences.join(' + ')})::text AS line`
+  // (no transaction takes a counter back there either, but it can be set in one)
+  const reseeded = tables.map(at => graph.tables[at]!).filter(at => !at.view && at.columns.some(c => c.default === 'increment'))
+    .map(at => `DBCC CHECKIDENT('${quoted(at)}', RESEED, 1000) WITH NO_INFOMSGS; `)
+  const restart = mysql || trace || sequences.length === 0 ? undefined : mssql ? `SET NOCOUNT ON; ${reseeded.join('')}SELECT 'counted' AS line` : sqlite ? `UPDATE sqlite_sequence SET seq = 1000 WHERE name IN (${counted.join(', ')}) RETURNING name AS line` : `SELECT (${sequences.join(' + ')})::text AS line`
   const requested = [
     ...writesOf(layout, typeOf(base), base, Number(args.count), !!args.database),
     ...nestedWritesOf(nestedTables.get(layout.node)!, node => nestedTables.get(node), Number(args.nested)),

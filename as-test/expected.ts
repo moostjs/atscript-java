@@ -14,7 +14,7 @@ export interface Expected {
   kind: 'missing' | 'differs' | 'inside'
   why: string
   /** The database it is about; all where nothing is said. */
-  on?: 'postgres' | 'sqlite' | 'mysql' | 'mongodb'
+  on?: 'postgres' | 'sqlite' | 'mysql' | 'mssql' | 'mongodb'
   /** It may pass as well, for reasons that are not of the Java server. */
   either?: true
   tests: string[]

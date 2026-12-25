@@ -3,12 +3,13 @@
  * serves without rules of its own. Those with rules are written by hand in `src/main/java`: a path
  * found there is left out here.
  *
- *   node as-test/generate.ts --root <as-test>/packages/db-ops/src --out <dir> [--database sqlite|mysql|mongodb]
+ *   node as-test/generate.ts --root <as-test>/packages/db-ops/src --out <dir> [--database sqlite|mysql|mssql|mongodb]
  */
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { parseArgs } from 'node:util'
 
+import { MssqlDriver } from '@atscript/db-mssql'
 import { Mysql2Driver } from '@atscript/db-mysql'
 import { BetterSqlite3Driver } from '@atscript/db-sqlite'
 
@@ -27,6 +28,7 @@ const out = path.resolve(args.out!)
 const drivers: Record<string, () => unknown> = {
   sqlite: () => new BetterSqlite3Driver(':memory:'),
   mysql: () => new Mysql2Driver('mysql://127.0.0.1/none'),
+  mssql: () => new MssqlDriver('mssql://127.0.0.1/none'),
   mongodb: () => new Mongo('mongodb://127.0.0.1/none'),
 }
 const { models: types, runtime, refused } = await openModels(root, drivers[args.database]?.() ?? {})

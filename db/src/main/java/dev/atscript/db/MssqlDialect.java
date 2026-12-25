@@ -66,7 +66,15 @@ final class MssqlDialect extends Dialect {
   private static final String TO_DATE = "'3000-01-01'";
 
   /** The types of whole numbers, whose sums and averages would be of the same type. */
-  private static final Set<String> WHOLE = Set.of("TINYINT", "SMALLINT", "INT");
+  private static final Set<String> WHOLE = Set.of("TINYINT", "SMALLINT", "INT", "BIGINT");
+
+  private static final Pattern DECIMAL =
+      Pattern.compile(
+          "(?:DECIMAL|NUMERIC)\\s*\\(\\s*(\\d+)\\s*(?:,\\s*(\\d+)\\s*)?\\)",
+          Pattern.CASE_INSENSITIVE);
+
+  /** The decimals an average has at least. */
+  private static final int AVERAGE_SCALE = 6;
 
   private static final Pattern DATE_TYPE = Pattern.compile("(?:DATETIME2|DATETIMEOFFSET|DATETIME)\\b.*");
 
@@ -75,6 +83,8 @@ final class MssqlDialect extends Dialect {
 
   private static final Pattern UNIQUE =
       Pattern.compile("(?:unique index|constraint) '([^']+)'", Pattern.CASE_INSENSITIVE);
+
+  private static final Pattern FOREIGN = Pattern.compile("constraint \"([^\"]+)\"");
 
   private static final Pattern REFERRING = Pattern.compile("table \"(?:[^\"]*\\.)?([^\".]+)\"");
 
@@ -357,17 +367,31 @@ final class MssqlDialect extends Dialect {
 
   @Override
   String total(String function, AtColumn column, String of) {
-    String type = column == null ? "" : type(column);
-    boolean large = type.equals("BIGINT");
-    if (!large && !WHOLE.contains(type)) {
-      return super.total(function, column, of);
+    if (column == null || !column.design().equals("number") && !WHOLE.contains(type(column))) {
+      String wide = column != null && function.equals("AVG") ? widened(column) : null;
+      return super.total(function, column, wide == null ? of : "CAST(" + of + " AS " + wide + ")");
     }
-    // (an average that is exact has six decimals)
+    // (numbers of a type for whole ones, whose sum it would have to fit; an average that is exact
+    // has six decimals)
+    boolean exact = column.design().equals("long");
+    boolean whole = exact || !function.equals("AVG");
     String as =
-        function.equals("AVG") && !column.design().equals("long")
-            ? "FLOAT"
-            : large ? "DECIMAL(38, 0)" : "BIGINT";
+        type(column).equals("BIGINT") && whole
+            ? "DECIMAL(38, 0)"
+            : WHOLE.contains(type(column)) && whole ? "BIGINT" : "FLOAT";
     return function + "(CAST(" + of + " AS " + as + "))";
+  }
+
+  /** The type in which a DECIMAL has four more decimals, as its average should; or null. */
+  private static String widened(AtColumn column) {
+    Matcher type = DECIMAL.matcher(column.sqlType().trim());
+    if (!type.matches()) {
+      return null;
+    }
+    int digits = Integer.parseInt(type.group(1));
+    int scale = type.group(2) == null ? 0 : Integer.parseInt(type.group(2));
+    int wide = Math.min(scale + 4, MAX_DIGITS - (digits - scale));
+    return wide > Math.max(scale, AVERAGE_SCALE) ? "DECIMAL(38, " + wide + ")" : null;
   }
 
   private static String type(AtColumn column) {
@@ -603,10 +627,9 @@ final class MssqlDialect extends Dialect {
     return false;
   }
 
-  /** (it names the key, not its columns) */
   @Override
   boolean namesKeys() {
-    return false;
+    return true;
   }
 
   // ── Values ────────────────────────────────────────────────────────────────
@@ -698,7 +721,11 @@ final class MssqlDialect extends Dialect {
       case "DECIMAL", "NUMERIC", "MONEY", "SMALLMONEY" ->
           (rows, i) -> {
             BigDecimal n = rows.getBigDecimal(i);
-            return n == null ? null : n.toPlainString();
+            return n == null
+                ? null
+                : column.design().equals("number")
+                    ? Numbers.number(n.doubleValue())
+                    : n.toPlainString();
           };
       case "VECTOR" -> MssqlDialect::numbers;
       default -> ResultSet::getString;
@@ -791,9 +818,14 @@ final class MssqlDialect extends Dialect {
           by.find() ? by.group(1) : null,
           e);
     }
+    Matcher name = FOREIGN.matcher(message);
     return message.contains("FOREIGN KEY")
         ? new ConstraintViolation(
-            ConstraintViolation.Kind.MISSING_TARGET, null, List.of(), null, e)
+            ConstraintViolation.Kind.MISSING_TARGET,
+            name.find() ? name.group(1) : null,
+            List.of(),
+            null,
+            e)
         : new DatabaseException(sql, e);
   }
 }

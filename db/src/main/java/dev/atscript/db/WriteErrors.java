@@ -98,7 +98,11 @@ final class WriteErrors {
 
   private List<Map<String, Object>> missing(ConstraintViolation e) {
     if (e.columns().isEmpty()) {
-      return anyMissing();
+      return layout.foreignKeys.stream()
+          .filter(key -> key.name() != null && key.name().equals(e.name()))
+          .findFirst()
+          .map(key -> missing(key, false))
+          .orElseGet(this::anyMissing);
     }
     WriteLayout.ForeignKey found = null;
     for (WriteLayout.ForeignKey key : layout.foreignKeys) {

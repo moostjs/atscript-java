@@ -74,6 +74,8 @@ export interface TForeignKeyLayout {
   refers: string[]
   /** The columns of the target, for SQLite. */
   to?: string[]
+  /** What the database calls it, for SQL Server. */
+  name?: string
   /** The type of the target, if the models have it. */
   table?: number
   /** The application has to look for the row (MongoDB). */
@@ -702,12 +704,15 @@ function writesOf(table: any, db: any, space: any, nodeOf: (type: TAtscriptAnnot
   const everything: any[] = [...space._allTables]
   // (what goes with a row: MongoDB knows no foreign keys, SQL Server does nothing about them)
   const tables = documents || dialectOf(table) === 'mssql' ? everything : []
+  const nameOf = (fk: any): string =>
+    [...table.dbAdapter._fkByName()].find(([, columns]: any) => String(columns) === String(fk.physicalFields ?? fk.fields))[0]
   const foreignKeys = [...meta.foreignKeys.values()].map((fk: any) => ({
     fields: [...fk.fields],
     columns: [...(fk.physicalFields ?? fk.fields)],
     target: fk.targetTable,
-    // (these do not tell which key leads nowhere: they are asked for the row of each)
-    ...(['sqlite', 'mssql'].includes(dialectOf(table) ?? '') ? { to: [...(fk.physicalTargetFields ?? fk.targetFields)] } : {}),
+    // (it does not tell which key leads nowhere: it is asked for the row of each)
+    ...(dialectOf(table) === 'sqlite' ? { to: [...(fk.physicalTargetFields ?? fk.targetFields)] } : {}),
+    ...(dialectOf(table) === 'mssql' ? { name: nameOf(fk) } : {}),
     refers: [...fk.targetFields],
     ...targetOf(fk, everything, nodeOf),
   }))
