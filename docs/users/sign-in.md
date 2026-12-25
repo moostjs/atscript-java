@@ -108,7 +108,7 @@ The forms with nothing but a button (`LINK_OPENED`, `SESSION_LIMIT`, `SEND_CODE`
 
 ## Messages
 
-`deliver` gets a `SignInMessage`: its `kind`, the `method` (`email` or `sms`), the `recipient`, a `code` or a `link`, how long that is good, and the `language` of the request. One about a sign-in from a new device has the `device`, such as `Firefox on Windows`. The app writes the text. If it throws, the error goes to the log, and the user reads that nothing was sent and can ask again. Texts of forms and errors are translated as [elsewhere](/guide/setup), by a `Translator` with the codes of aooth.
+`deliver` gets a `SignInMessage`: its `kind`, the `method` (`email` or `sms`), the `recipient`, a `code` or a `link`, how long that is good, and the `language` of the request. One about a sign-in from a new device has the `device`, such as `Firefox on Windows`. The app writes the text. If it throws, the error goes to the log, and the user reads that nothing was sent and can ask again. Texts of forms and errors are translated by a [`Translator`](/models/#messages-in-other-languages), with the codes of aooth.
 
 ## See also
 

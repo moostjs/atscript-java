@@ -12,9 +12,11 @@ const sidebar = [
   {
     text: 'Getting Started',
     items: [
-      { text: 'Overview', link: '/guide/' },
-      { text: 'The Demo Application', link: '/guide/demo' },
+      { text: 'What is Atscript for Java', link: '/guide/' },
+      { text: 'Why Atscript for Java', link: '/guide/why' },
       { text: 'Quick Start', link: '/guide/quick-start' },
+      { text: 'Core Concepts', link: '/guide/concepts' },
+      { text: 'The Demo Application', link: '/guide/demo' },
       { text: 'Node and npm for Java Developers', link: '/guide/node' },
       { text: 'Setup', link: '/guide/setup' },
     ],

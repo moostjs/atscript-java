@@ -72,4 +72,4 @@ A `Translator` bean gives labels, validation messages, action names and refusals
 ## See also
 
 - [JSON Schema and OpenAPI](/models/openapi)
-- [Overview](/guide/)
+- [What is Atscript for Java](/guide/)

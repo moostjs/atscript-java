@@ -30,7 +30,7 @@ The PostgreSQL driver comes with `atscript-db`. The two parameters of the SQLite
 
 ## Atlas Search and vector search on MongoDB
 
-Both need MongoDB Atlas, or the local Atlas image `mongodb/mongodb-atlas-local`. `asc db sync` creates the search indexes. On any other MongoDB server such a query is answered with 501 `SEARCH_NOT_SUPPORTED`; everything else works there.
+Both need MongoDB Atlas, or the local Atlas image `mongodb/mongodb-atlas-local`. `asc db sync` creates the search indexes. On any other MongoDB server such a query is answered with 400 `NOT_SUPPORTED`; everything else works there.
 
 - A table with several search indexes takes `$index=<name>`. `$fuzzy` allows typing mistakes, as the index says by default.
 - Atlas updates its indexes a moment after a write, so a new row is not found at once.
@@ -78,4 +78,4 @@ New values get the key named first; keep older keys in the map while values seal
 ## See also
 
 - [Setup](/guide/setup)
-- [Overview](/guide/)
+- [What is Atscript for Java](/guide/)

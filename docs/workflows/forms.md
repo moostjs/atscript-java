@@ -112,7 +112,7 @@ An action the form does not have is refused. A step that takes the form itself, 
 
 ## Other languages
 
-With a [`Translator`](/tables/controllers) bean, forms, errors and finish messages come in the language of the request. Texts are known by themselves: translate `"This guest is known already"`.
+With a [`Translator`](/models/#messages-in-other-languages) bean, forms, errors and finish messages come in the language of the request. Texts are known by themselves: translate `"This guest is known already"`.
 
 ## See also
 

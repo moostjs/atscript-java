@@ -9,7 +9,7 @@ What an app has to look after itself when its users sign in with the [auth start
 ## Checklist
 
 1. **HTTPS.** The cookies are sent over nothing else (`atscript.auth.cookie.secure`). Chrome and Firefox make an exception for `localhost`; for Safari set it to `false` while you develop.
-2. **Limit requests.** Passwords, codes and messages are counted per account and address. A limit for each client belongs in the gateway or proxy: a limit of 30 requests a minute for `/auth/trigger` is a good start.
+2. **Limit requests.** Passwords, codes and messages are counted per account and address; all IPv6 addresses of one /64 count as one. A limit for each client belongs in the gateway or proxy: a limit of 30 requests a minute for `/auth/trigger` is a good start.
 3. **The address of the client.** Behind a proxy set `server.forward-headers-strategy: native`, and have the proxy replace the header `X-Forwarded-For`. Otherwise all users share one address and its limits.
    What counts for one address of a user can still be used up by someone with many addresses of their own: then the user gets no code or link for up to an hour.
 4. **Several servers.** Codes, links and tries are counted in the memory of each server. With more than one, declare a bean of type `Counters` that counts for all, as in Redis.

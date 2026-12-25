@@ -2,7 +2,7 @@
 outline: deep
 ---
 
-# Overview
+# What Is Atscript for Java
 
 In a usual Spring Boot application the same thing is written down many times: an entity, a DTO, Bean Validation annotations, a controller, an OpenAPI description, and then once more in the browser, as form fields and table columns. Each change has to reach all of them.
 
@@ -77,8 +77,10 @@ The tools for the build are in npm, the package registry of Node: `@atscript/jav
 
 ## What each part covers
 
+- [Why Atscript for Java](/guide/why): when to choose it, and when not.
 - [The Demo Application](/guide/demo): a whole application to run and to read.
 - [Quick Start](/guide/quick-start): from an empty folder to a table in the browser.
+- [Core Concepts](/guide/concepts): the words these pages use.
 - [Node and npm for Java Developers](/guide/node): what the build uses them for, and what to commit.
 - [Setup](/guide/setup): the config, Gradle, Maven, models from npm packages.
 - [Models](/models/): generated records, validation, metadata, translations; [JSON Schema and OpenAPI](/models/openapi).

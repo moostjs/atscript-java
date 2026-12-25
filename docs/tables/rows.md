@@ -56,7 +56,7 @@ For `updateMany` such a loop ends only when the patch takes the rows out of the 
 
 `Rows` asks no [rules](/access/rules): the app sees and may write everything. Rows are validated as those of clients are; a refused write throws `RequestException` or `ValidationException`, which a controller answers with the right status. A filter that names an unknown field is refused.
 
-For work on behalf of a user, `orders.within(scope, writeRules)` gives the same rows without those outside a filter, and asks the `WriteRules` for every write. Hidden fields are not looked at. With [role-based access control](/access/) that is `access.rows(orders, grant)`. `touch` is not available there.
+For work on behalf of a user, `orders.within(scope, writeRules, readRules)` gives the same rows without those outside a filter, asks the `WriteRules` for every write, and lets the `ReadRules` say which related rows there are. Hidden fields are not looked at. With [role-based access control](/access/) that is `access.rows(orders, grant)`. `touch` is not available there.
 
 Each call is stored as a whole or not at all. Several belong together in `database.transaction(() -> …)`, or in a `@Transactional` method on SQL databases.
 
@@ -64,4 +64,4 @@ Each call is stored as a whole or not at all. Several belong together in `databa
 
 - [Generated records and validation](/models/)
 - [Databases](/tables/databases)
-- [Overview](/guide/)
+- [What is Atscript for Java](/guide/)
