@@ -65,7 +65,8 @@ class StatesTest {
     assertEquals(state(), states.look(token).state());
     assertNotEquals(token, states.keep(state(), 0, null));
     for (int i = 0; i < token.length(); i += 7) {
-      char other = token.charAt(i) == 'A' ? 'B' : 'A';
+      // (the last bits of the last character mean nothing: with B for A it would be the same token)
+      char other = token.charAt(i) == 'A' ? 'g' : 'A';
       assertNull(states.look(token.substring(0, i) + other + token.substring(i + 1)));
     }
     for (String wrong : List.of("", "A", "é", token.substring(4), token + "AAAA", "=".repeat(60))) {
