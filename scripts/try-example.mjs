@@ -7,7 +7,8 @@
  */
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { cpSync, globSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { cpSync, globSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { homedir } from 'node:os'
 import path from 'node:path'
 
 const root = path.join(import.meta.dirname, '..')
@@ -84,6 +85,19 @@ async function check(app, jar) {
   }
 }
 
+/**
+ * Maven keeps what it has taken from here, and never asks for a release again: another trial of the version, or an
+ * app that wants the published one, would get these.
+ */
+function forget() {
+  const cache = path.join(process.env.MAVEN_LOCAL ?? path.join(homedir(), '.m2/repository'), 'dev/atscript')
+  for (const note of globSync(`*/${version}/_remote.repositories`, { cwd: cache })) {
+    if (readFileSync(path.join(cache, note), 'utf8').includes('>staged=')) {
+      rmSync(path.join(cache, path.dirname(note)), { recursive: true })
+    }
+  }
+}
+
 const builds = []
 if (wants('gradle')) {
   const app = copy('shop-gradle')
@@ -107,10 +121,15 @@ if (wants('maven')) {
       '<activeProfiles><activeProfile>staged</activeProfile></activeProfiles></settings>\n'
   )
   const local = process.env.MAVEN_LOCAL ? [`-Dmaven.repo.local=${process.env.MAVEN_LOCAL}`] : []
+  forget()
   const mvn = (...goals) => run(app, process.env.MVN ?? 'mvn', '-q', '-B', '-U', '-s', settings, ...local, ...goals)
   builds.push(mvn('package').then(() => mvn('frontend:npx@sync-database')))
 }
-await Promise.all(builds)
+try {
+  await Promise.all(builds)
+} finally {
+  if (wants('maven')) forget()
+}
 if (wants('gradle')) {
   await check(path.join(dir, 'shop-gradle'), 'build/libs/shop.jar')
   console.log('built with Gradle, and answers')
