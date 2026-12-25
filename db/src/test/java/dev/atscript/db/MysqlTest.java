@@ -22,7 +22,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 
 /** What the answers compared by {@code conformance/live.ts}, which runs this, do not show. */
-@EnabledIfSystemProperty(named = "database.url", matches = "jdbc:mysql:.*")
+@EnabledIfSystemProperty(named = "database.url", matches = "jdbc:(mysql|mariadb):.*")
 class MysqlTest {
   private static HikariDataSource source;
   private static Database database;

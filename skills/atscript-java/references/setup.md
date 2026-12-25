@@ -111,6 +111,7 @@ To fetch Node, put `com.github.eirslett:frontend-maven-plugin` **before** it, wi
 | PostgreSQL | `spring-boot-starter-jdbc` (the driver comes along) | `spring.datasource.url=jdbc:postgresql://…` |
 | SQLite | the same and `org.xerial:sqlite-jdbc` | `jdbc:sqlite:app.db?foreign_keys=true&transaction_mode=IMMEDIATE` |
 | MySQL | the same and `com.mysql:mysql-connector-j` | `spring.datasource.url=jdbc:mysql://…` |
+| MariaDB 11.4+ | the same and `org.mariadb.jdbc:mariadb-java-client` | `spring.datasource.url=jdbc:mariadb://…`; npm side as for MySQL, with a `mysql://` connection |
 | MongoDB | `spring-boot-starter-mongodb` | `spring.mongodb.uri=mongodb://host:27017/shop?replicaSet=rs0` |
 
 The starter makes the `dev.atscript.db.Database` bean from them. The npm side needs the adapter and its driver (`pg`, `better-sqlite3`, `mysql2`, `mongodb`), and `connection` in the config the same database as Spring's address.

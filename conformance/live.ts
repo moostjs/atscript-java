@@ -1,9 +1,10 @@
 /**
- * Compares the Java side with the TypeScript server on PostgreSQL, MySQL or MongoDB: both are asked some of the
+ * Compares the Java side with the TypeScript server on PostgreSQL, MySQL, MariaDB or MongoDB: both are asked some of the
  * requests of `db.ts` and `writes.ts`, of the same tables. Nothing of it is kept.
  *
  *   node conformance/live.ts postgresql://postgres:<password>@127.0.0.1:5432/library [--every 20]
  *   node conformance/live.ts mysql://root:<password>@127.0.0.1:3306/library [--every 20]
+ *   node conformance/live.ts mariadb://root:<password>@127.0.0.1:3306/library [--every 20]
  *   node conformance/live.ts mongodb://127.0.0.1:27017/library?replicaSet=rs0 [--every 20]
  *
  * For a server of its own: the databases `library` and (MySQL) `warehouse` there are dropped and made
@@ -18,7 +19,9 @@ import path from 'node:path'
 import { parseArgs } from 'node:util'
 
 const { values, positionals } = parseArgs({ allowPositionals: true, options: { every: { type: 'string', default: '20' } } })
-const url = new URL(positionals[0]!)
+// (one adapter is for both; the driver of Java is another)
+const maria = positionals[0]!.startsWith('mariadb:')
+const url = new URL(positionals[0]!.replace(/^mariadb:/, 'mysql:'))
 const mongo = url.protocol === 'mongodb:'
 let address = url.href
 if (!mongo) {
@@ -26,7 +29,7 @@ if (!mongo) {
   jdbc.username = jdbc.password = ''
   jdbc.searchParams.set('user', decodeURIComponent(url.username))
   jdbc.searchParams.set('password', decodeURIComponent(url.password))
-  address = `jdbc:${jdbc.href}`
+  address = `jdbc:${maria ? jdbc.href.replace(/^mysql:/, 'mariadb:') : jdbc.href}`
 }
 
 const here = import.meta.dirname

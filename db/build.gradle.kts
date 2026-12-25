@@ -1,6 +1,6 @@
 plugins { `java-library` }
 
-description = "Atscript tables in PostgreSQL, MySQL, SQLite or MongoDB, read and written as their clients ask."
+description = "Atscript tables in PostgreSQL, MySQL, MariaDB, SQLite or MongoDB, read and written as their clients ask."
 
 dependencies {
   api(project(":atscript-runtime"))
@@ -13,6 +13,7 @@ dependencies {
   compileOnly("org.mongodb:mongodb-driver-sync:5.13.0")
   testImplementation("org.mongodb:mongodb-driver-sync:5.13.0")
   testRuntimeOnly("com.mysql:mysql-connector-j:26.10.0")
+  testRuntimeOnly("org.mariadb.jdbc:mariadb-java-client:3.5.11")
   testImplementation("com.networknt:json-schema-validator:3.0.9")
   testImplementation("com.zaxxer:HikariCP:7.0.2")
 }

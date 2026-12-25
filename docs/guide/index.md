@@ -55,7 +55,7 @@ To see all of it at work, [run the demo](/guide/demo): one command, and a JDK is
 ## What you need
 
 - Java 17 or later, and Spring Boot 4 with Spring MVC.
-- PostgreSQL, MySQL, SQLite or MongoDB.
+- PostgreSQL, MySQL, MariaDB, SQLite or MongoDB.
 
 That is all you have to install. The tools that read `.as` files run on Node, a program for JavaScript. The build can fetch it into the project folder by itself, and the finished application does not need it. [Node and npm for Java Developers](/guide/node) explains the little there is to know.
 

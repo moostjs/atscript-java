@@ -32,7 +32,11 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
-/** MySQL 8. */
+/**
+ * MySQL 8, and MariaDB from 11.4. A statement does not know which of them it is for: where they
+ * differ, MySQL runs what stands in <code>/*!80003 … *&#47;</code> and MariaDB what stands in
+ * <code>/*M! … *&#47;</code>. No parameter may stand in either, as drivers do not count it there.
+ */
 final class MysqlDialect extends Dialect {
   static final MysqlDialect INSTANCE = new MysqlDialect();
 
@@ -53,7 +57,15 @@ final class MysqlDialect extends Dialect {
   private static final int WGS84 = 4326;
 
   private static final Pattern NO_TIME =
-      Pattern.compile("^Incorrect (?:datetime|timestamp|date) value", Pattern.CASE_INSENSITIVE);
+      Pattern.compile(
+          "^(?:Incorrect (?:datetime|timestamp|date) value"
+              // (MariaDB, of a time a number is added to)
+              + "|Truncated incorrect DOUBLE value: '\\d{4}-\\d\\d-\\d\\d )",
+          Pattern.CASE_INSENSITIVE);
+
+  /** What the drivers put before the words of the server. */
+  private static final Pattern OF_DRIVER =
+      Pattern.compile("^(?:\\(conn=\\d+\\) )?(?:Data truncation: )?");
 
   private static final Pattern DUPLICATE = Pattern.compile("(?s).*for key '(?:[^']*\\.)?([^'.]+)'");
   private static final Pattern REFERRING = Pattern.compile("fails \\((?:`[^`]*`\\.)?`([^`]+)`");
@@ -278,7 +290,7 @@ final class MysqlDialect extends Dialect {
     String wall =
         bucket.zone().equals("UTC")
             ? time
-            : "CONVERT_TZ(" + time + ", '+00:00', '" + bucket.zone() + "')";
+            : wall(time, "'" + bucket.zone() + "'");
     String day = "DATE(" + wall + ")";
     String start =
         switch (bucket.unit()) {
@@ -297,6 +309,18 @@ final class MysqlDialect extends Dialect {
     return "CASE WHEN " + known + " THEN DATE_FORMAT(" + start + ", '" + format + "') END";
   }
 
+  /**
+   * A time in UTC as the clocks of a zone show it. That of MariaDB ends in 2038 and gives a later
+   * time back as it is: there the difference is the one at the end of 2037, as on MySQL, whose zones
+   * end then too.
+   */
+  private static String wall(String time, String zone) {
+    String at = "LEAST(" + time + ", CAST('2037-12-31 00:00:00' AS DATETIME))";
+    return "/*!80003 CONVERT_TZ(" + time + ", '+00:00', " + zone + ") */ /*M! (" + time
+        + " + INTERVAL TIMESTAMPDIFF(SECOND, " + at + ", CONVERT_TZ(" + at + ", '+00:00', " + zone
+        + ")) SECOND) */";
+  }
+
   /** A zone it does not have gives no error, but no time either: it is asked for each one once. */
   @Override
   void checkZone(Database database, String zone) {
@@ -308,8 +332,9 @@ final class MysqlDialect extends Dialect {
     long problem =
         database.count(
             new Sql(
-                "SELECT CASE WHEN " + then + "?) IS NULL THEN 1 WHEN TIMESTAMPDIFF(MINUTE,"
-                    + " '2040-06-01 12:00:00', " + then + "'+01:00')) = 60 THEN 0 ELSE 2 END",
+                "SELECT CASE WHEN " + then + "?) IS NULL THEN 1 WHEN /*!80003 TIMESTAMPDIFF(MINUTE,"
+                    + " '2040-06-01 12:00:00', " + then + "'+01:00')) */ /*M! 60 */ = 60"
+                    + " THEN 0 ELSE 2 END",
                 List.of(zone)));
     if (problem != 0) {
       throw RequestException.unavailable(
@@ -317,7 +342,7 @@ final class MysqlDialect extends Dialect {
           "MySQL cannot convert to time zone \"" + zone + "\": "
               + (problem == 1
                   ? "its time zone tables are not loaded or lack this zone — load them with"
-                      + " mysql_tzinfo_to_sql"
+                      + " mysql_tzinfo_to_sql (MariaDB: mariadb-tzinfo-to-sql)"
                   : "its CONVERT_TZ does not convert instants after 2038 — MySQL 8.0.28 or later"
                       + " (64-bit) is required"),
           "BUCKET_TZ_UNAVAILABLE");
@@ -327,10 +352,12 @@ final class MysqlDialect extends Dialect {
 
   // ── Places ────────────────────────────────────────────────────────────────
 
+  /** (MariaDB has no way to give a point its reference system, and compares without) */
   @Override
   Sql distance(String column, Point point) {
     return new Sql(
-        "ST_Distance_Sphere(" + column + ", ST_SRID(POINT(?, ?), " + WGS84 + "))",
+        "ST_Distance_Sphere(" + column + ", /*!80003 ST_SRID( */ POINT(?, ?) /*!80003 , " + WGS84
+            + ") */)",
         List.of(point.lng(), point.lat()));
   }
 
@@ -450,7 +477,11 @@ final class MysqlDialect extends Dialect {
     if (column.point()) {
       return (rows, i) -> point(rows, i);
     }
-    String type = result.getColumnTypeName(at).toUpperCase(Locale.ROOT);
+    // (MariaDB keeps JSON as a text, and calls it one)
+    String type =
+        "JSON".equalsIgnoreCase(column.sqlType())
+            ? "JSON"
+            : result.getColumnTypeName(at).toUpperCase(Locale.ROOT);
     if (type.startsWith("TIMESTAMP") || type.startsWith("DATETIME")) {
       return column.design().equals("number") ? (rows, i) -> time(rows.getString(i)) : ResultSet::getString;
     }
@@ -460,8 +491,9 @@ final class MysqlDialect extends Dialect {
             String json = rows.getString(i);
             return json == null ? null : AtJson.parse(json);
           };
-      case "BIT", "TINYINT", "TINYINT UNSIGNED", "SMALLINT", "SMALLINT UNSIGNED", "MEDIUMINT",
-              "MEDIUMINT UNSIGNED", "INT", "INT UNSIGNED", "INTEGER", "YEAR" ->
+      case "BIT", "BOOLEAN", "TINYINT", "TINYINT UNSIGNED", "SMALLINT", "SMALLINT UNSIGNED", "MEDIUMINT",
+              "MEDIUMINT UNSIGNED", "INT", "INT UNSIGNED", "INTEGER",
+              "INTEGER UNSIGNED", "YEAR" ->
           (rows, i) -> {
             long n = rows.getLong(i);
             return rows.wasNull() ? null : (Object) n;
@@ -515,7 +547,7 @@ final class MysqlDialect extends Dialect {
 
   @Override
   RuntimeException refused(Sql sql, SQLException e) {
-    String message = String.valueOf(e.getMessage()).replaceFirst("^Data truncation: ", "");
+    String message = OF_DRIVER.matcher(String.valueOf(e.getMessage())).replaceFirst("");
     int code = e.getErrorCode();
     return switch (code) {
       case 1062, 1586 -> {
@@ -544,6 +576,8 @@ final class MysqlDialect extends Dialect {
             ConstraintViolation.Kind.MISSING_TARGET, null, columns, null, e);
       }
       case 1213 -> RequestException.busy("DEADLOCK", message);
+      // (MariaDB, of a row another transaction has changed since this one began)
+      case 1020 -> RequestException.busy("SERIALIZATION_FAILURE", message);
       case 1205, 3572 -> RequestException.busy("LOCK_TIMEOUT", message);
       case 1264, 1690 -> outOfRange();
       case 1406 -> RequestException.invalidQuery("", "Value too long: " + message);
@@ -553,8 +587,8 @@ final class MysqlDialect extends Dialect {
               ? RequestException.invalidQuery("", "Invalid date or time: " + message)
               : new DatabaseException(sql, e);
       default ->
-          // (the errors of its regular expressions)
-          code >= 3684 && code <= 3700 || code == 3887 || code == 3900
+          // (the errors of its regular expressions, and the one of MariaDB)
+          code == 1139 || code >= 3684 && code <= 3700 || code == 3887 || code == 3900
               ? RequestException.invalidQuery("", "Invalid pattern ($regex): " + message)
               : new DatabaseException(sql, e);
     };

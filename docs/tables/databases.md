@@ -4,7 +4,7 @@ outline: deep
 
 # Databases
 
-Atscript tables in Java run on PostgreSQL, SQLite, MySQL and MongoDB with the same models and the same HTTP answers. The adapter named in `atscript.config` when the Java classes are generated must be the one of the database the app uses.
+Atscript tables in Java run on PostgreSQL, SQLite, MySQL, MariaDB and MongoDB with the same models and the same HTTP answers. The adapter named in `atscript.config` when the Java classes are generated must be the one of the database the app uses.
 
 ## What each database needs
 
@@ -13,6 +13,7 @@ Atscript tables in Java run on PostgreSQL, SQLite, MySQL and MongoDB with the sa
 | PostgreSQL | `spring-boot-starter-jdbc` | `spring.datasource.url` |
 | SQLite | `spring-boot-starter-jdbc`, `org.xerial:sqlite-jdbc` | `jdbc:sqlite:app.db?foreign_keys=true&transaction_mode=IMMEDIATE` |
 | MySQL | `spring-boot-starter-jdbc`, `com.mysql:mysql-connector-j` | `spring.datasource.url` |
+| MariaDB, 11.4 or newer | `spring-boot-starter-jdbc`, `org.mariadb.jdbc:mariadb-java-client` | `spring.datasource.url` |
 | MongoDB | `spring-boot-starter-mongodb` | `spring.mongodb.uri`, with a database name |
 
 The PostgreSQL driver comes with `atscript-db`. The two parameters of the SQLite address are required: without foreign keys the library refuses the connection.
@@ -32,7 +33,7 @@ export default {
 }
 ```
 
-```js [MySQL]
+```js [MySQL, MariaDB]
 import dbPlugin from '@atscript/db/plugin'
 import { MysqlPlugin } from '@atscript/db-mysql/plugin'
 
@@ -82,6 +83,12 @@ spring.datasource.username=shop
 spring.datasource.password=${DB_PASSWORD}
 ```
 
+```properties [MariaDB]
+spring.datasource.url=jdbc:mariadb://localhost:3306/shop
+spring.datasource.username=shop
+spring.datasource.password=${DB_PASSWORD}
+```
+
 ```properties [SQLite]
 spring.datasource.url=jdbc:sqlite:shop.db?foreign_keys=true&transaction_mode=IMMEDIATE
 ```
@@ -94,7 +101,7 @@ spring.mongodb.uri=mongodb://localhost:27017/shop?replicaSet=rs0
 
 ## Search by database
 
-| | PostgreSQL | SQLite | MySQL | MongoDB |
+| | PostgreSQL | SQLite | MySQL, MariaDB | MongoDB |
 | --- | --- | --- | --- | --- |
 | Text search (`@db.index.fulltext`) | yes | yes | yes | yes |
 | Search near a point (`@db.index.geo`) | with PostGIS | yes | yes | yes |
@@ -122,6 +129,14 @@ Both need MongoDB Atlas, or the local Atlas image `mongodb/mongodb-atlas-local`.
 - Atlas updates its indexes a moment after a write, so a new row is not found at once.
 - A vector search looks at 10,000 nearest rows at most: `$skip` and `$limit` together may not be more, else the answer is 400.
 - `$sort` on a vector search reorders the rows it found.
+
+## MariaDB
+
+MariaDB uses the adapter of MySQL: the generated classes are the same, and so is `atscript.config`, with a `mysql://` address. Only the driver and the address of Spring differ.
+
+- Calendar groups in another time zone than UTC need the time zone tables of the server. Load them once with `mariadb-tzinfo-to-sql /usr/share/zoneinfo | mariadb -u root -p mysql`; until then the answer is 501 `BUCKET_TZ_UNAVAILABLE`.
+- From MariaDB 11.6.2 on, a transaction that changes a row another one has changed in the meantime is refused with 503 `SERIALIZATION_FAILURE`. The client may send the request again.
+- Leave the SQL mode `ONLY_FULL_GROUP_BY` off, as it is by default: with it MariaDB refuses some sorted totals.
 
 ## Time series
 

@@ -6,7 +6,7 @@
  *     vitest run        (in as-test/packages/db-ops)
  *
  * or DB_ADAPTER=mysql with a MYSQL_URI, or DB_ADAPTER=mongodb with a MONGODB_URI (a replica set), or
- * DB_ADAPTER=sqlite, which needs no address.
+ * DB_ADAPTER=sqlite, which needs no address. E2E_SERVER=mariadb says that the MYSQL_URI is that of a MariaDB.
  *
  * The tables are made here, in a database of the run: the tests drop it, and a file of SQLite
  * and a database of MongoDB go with the server. Needs `:as-test:bootJar`, with `-Pdatabase=` for
@@ -26,7 +26,7 @@ import { BetterSqlite3Driver } from '@atscript/db-sqlite'
 import { Mongo } from '../conformance/space.ts'
 import { openModels } from './models.ts'
 
-const { PORT, DB_ADAPTER, POSTGRES_URI, MYSQL_URI, MONGODB_URI, E2E_RUN_ID, JAVA_HOME } = process.env
+const { PORT, DB_ADAPTER, POSTGRES_URI, MYSQL_URI, MONGODB_URI, E2E_SERVER, E2E_RUN_ID, JAVA_HOME } = process.env
 
 interface Made {
   driver: PgDriver | BetterSqlite3Driver | Mysql2Driver | Mongo
@@ -67,7 +67,7 @@ async function mysql(uri: string): Promise<Made> {
   return {
     driver: new Mysql2Driver(own.href),
     env: {
-      SPRING_DATASOURCE_URL: `jdbc:mysql://${url.host}/${name}${url.search}`,
+      SPRING_DATASOURCE_URL: `jdbc:${E2E_SERVER === 'mariadb' ? 'mariadb' : 'mysql'}://${url.host}/${name}${url.search}`,
       SPRING_DATASOURCE_USERNAME: decodeURIComponent(url.username),
       SPRING_DATASOURCE_PASSWORD: decodeURIComponent(url.password),
     },

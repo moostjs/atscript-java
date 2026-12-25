@@ -41,7 +41,7 @@ abstract class Dialect {
     if (name.equals("SQLite")) {
       return SqliteDialect.INSTANCE;
     }
-    if (name.equals("MySQL")) {
+    if (name.equals("MySQL") || name.equals("MariaDB")) {
       return MysqlDialect.INSTANCE;
     }
     throw new IllegalArgumentException("Unsupported database: " + name);

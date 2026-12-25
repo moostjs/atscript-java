@@ -35,6 +35,7 @@ dependencies {
   runtimeOnly("org.postgresql:postgresql")
   runtimeOnly("org.xerial:sqlite-jdbc:3.55.0.0")
   runtimeOnly("com.mysql:mysql-connector-j")
+  runtimeOnly("org.mariadb.jdbc:mariadb-java-client")
 }
 
 tasks.bootJar { archiveClassifier = database }

@@ -69,6 +69,6 @@ An exception of the app: throw `ValidationException` for the 400 of a form, or S
 ## Encrypted fields and vector search
 
 - `@db.encrypted` needs a bean `new FieldCipher("k1", Map.of("k1", key))` with 32-byte keys. Keep old keys in the map while values sealed with them exist. For a field that was plain before: `.readingPlainValues()`.
-- `$vector` needs an `Embedding` bean, `(text, table, index) -> double[]`, with the model that made the vectors in the table. PostgreSQL with pgvector, or MongoDB with Atlas; not on SQLite or MySQL.
+- `$vector` needs an `Embedding` bean, `(text, table, index) -> double[]`, with the model that made the vectors in the table. PostgreSQL with pgvector, or MongoDB with Atlas; not on SQLite, MySQL or MariaDB.
 
 See also: [actions.md](actions.md), https://java.atscript.dev/tables/controllers, https://java.atscript.dev/tables/requests

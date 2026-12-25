@@ -89,15 +89,31 @@ public final class JdbcDatabase implements Database {
         sql,
         true,
         statement -> {
-          statement.executeLargeUpdate();
+          long rows = statement.executeLargeUpdate();
           List<Object> out = new ArrayList<>();
           try (ResultSet made = statement.getGeneratedKeys()) {
             while (made.next()) {
               out.add(made.getLong(1));
             }
           }
+          // (the driver of MariaDB only tells the first)
+          if (out.size() == 1 && rows > 1) {
+            long step = step(statement.getConnection());
+            for (int i = 1; i < rows; i++) {
+              out.add((Long) out.get(0) + i * step);
+            }
+          }
           return out;
         });
+  }
+
+  /** How far apart the numbers made for the rows of one statement are. */
+  private static long step(Connection connection) throws SQLException {
+    try (Statement statement = connection.createStatement();
+        ResultSet result = statement.executeQuery("SELECT @@auto_increment_increment")) {
+      result.next();
+      return result.getLong(1);
+    }
   }
 
   @Override
