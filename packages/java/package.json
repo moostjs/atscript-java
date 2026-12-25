@@ -1,6 +1,6 @@
 {
   "name": "@atscript/java",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "description": "Generates Java classes from Atscript models, for the dev.atscript libraries and Spring Boot",
   "keywords": [
     "atscript",

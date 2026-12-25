@@ -44,7 +44,7 @@ It is that of a Spring Boot application, with the Atscript starter, the plugin t
 plugins {
   java
   id("org.springframework.boot") version "4.2.1"
-  id("dev.atscript") version "0.1.3"
+  id("dev.atscript") version "0.1.4"
   id("com.github.node-gradle.node") version "7.1.0"
 }
 
@@ -56,7 +56,7 @@ atscript { packageName = "com.example.shop.models" }
 
 dependencies {
   implementation(platform(org.springframework.boot.gradle.plugin.SpringBootPlugin.BOM_COORDINATES))
-  implementation("dev.atscript:atscript-spring-boot-starter:0.1.3")
+  implementation("dev.atscript:atscript-spring-boot-starter:0.1.4")
   implementation("org.springframework.boot:spring-boot-starter-jdbc")
   runtimeOnly("org.xerial:sqlite-jdbc:3.55.0.0")
 }
@@ -118,7 +118,7 @@ rootProject.name = "shop"
 
   <properties>
     <java.version>17</java.version>
-    <atscript.version>0.1.3</atscript.version>
+    <atscript.version>0.1.4</atscript.version>
   </properties>
 
   <dependencies>
@@ -252,7 +252,7 @@ Two small files. `package.json` lists the Atscript tools and their versions, as 
     "@atscript/core": "^0.2.54",
     "@atscript/db": "^0.1.246",
     "@atscript/db-sqlite": "^0.1.246",
-    "@atscript/java": "0.1.3",
+    "@atscript/java": "0.1.4",
     "@atscript/typescript": "^0.2.54",
     "@atscript/ui": "^0.1.245",
     "better-sqlite3": "^12.11.1"

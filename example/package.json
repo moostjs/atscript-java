@@ -11,7 +11,7 @@
     "@atscript/db": "^0.1.246",
     "@atscript/db-client": "^0.1.246",
     "@atscript/db-sqlite": "^0.1.246",
-    "@atscript/java": "0.1.3",
+    "@atscript/java": "0.1.4",
     "@atscript/typescript": "^0.2.54",
     "@atscript/ui": "^0.1.245",
     "@atscript/ui-fns": "^0.1.245",
