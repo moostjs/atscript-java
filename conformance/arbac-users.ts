@@ -25,7 +25,7 @@ export class AoothUserCredentials {
   static metadata = new Map()
 }
 const type = $('object', AoothUserCredentials)
-for (const name of ['id', 'username', 'version', 'password', 'account', 'mfa', 'trustedDevices', 'seenDevices'])
+for (const name of ['id', 'username', 'version', 'password', 'account', 'mfa', 'trustedDevices', 'seenDevices', 'passkeys'])
   type.prop(name, $().designType('string').$type)
 `
 registerHooks({
