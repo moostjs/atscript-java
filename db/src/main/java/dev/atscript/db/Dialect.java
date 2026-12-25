@@ -2,6 +2,7 @@ package dev.atscript.db;
 
 import dev.atscript.db.GeoSearch.Point;
 import dev.atscript.db.TotalsLevel.Bucket;
+import dev.atscript.db.VectorSearch.Metric;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
 import java.sql.ResultSetMetaData;
@@ -287,7 +288,17 @@ abstract class Dialect {
   abstract SearchIndex searchIndex(Map<String, Object> raw, AtTable table);
 
   /** Whether rows can be found by what they mean. */
-  abstract boolean vectors();
+  abstract boolean vectors(Database database);
+
+  /** How far a column is from a list of {@code size} numbers, which is the one parameter. */
+  String apart(String column, Metric metric, int size) {
+    throw new UnsupportedOperationException();
+  }
+
+  /** Whether rows that are equally near keep their order from one page to the next. */
+  boolean keepsTies() {
+    return true;
+  }
 
   // ── Writes ────────────────────────────────────────────────────────────────
 

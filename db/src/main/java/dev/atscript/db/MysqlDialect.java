@@ -383,7 +383,7 @@ final class MysqlDialect extends Dialect {
   }
 
   @Override
-  boolean vectors() {
+  boolean vectors(Database database) {
     return false;
   }
 

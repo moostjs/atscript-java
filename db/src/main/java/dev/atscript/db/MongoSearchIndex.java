@@ -28,7 +28,7 @@ final class MongoSearchIndex extends SearchIndex {
   }
 
   @Override
-  Match match(String term, boolean ranked, String fuzzy) {
+  Match match(Database database, String term, boolean ranked, String fuzzy) {
     List<Document> any = new ArrayList<>();
     List<Document> same = new ArrayList<>();
     if (!texts.isEmpty()) {

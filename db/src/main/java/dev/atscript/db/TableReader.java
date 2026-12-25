@@ -121,6 +121,15 @@ public final class TableReader {
     this.actions = new TableActions(source, keys, this::searchOf, actions);
   }
 
+  /** Whether requests may search by meaning. (A table without such fields asks no database.) */
+  public Meanings meanings() {
+    return embedding.get() == null
+        ? Meanings.NONE
+        : table.vectors().exists() && table.dialect().vectors(source.database)
+            ? Meanings.COMPARED
+            : Meanings.UNCOMPARED;
+  }
+
   private static Validator controls(String name) {
     return AtGraph.load(TableReader.class, "controls.json").type("controls.as", name).validator();
   }
@@ -161,7 +170,7 @@ public final class TableReader {
     Map<String, Object> controls = request.controls;
     TextSearch search = table.search();
     search.checkExcerpt(controls);
-    Search found = search.of(request.filter, controls, rules);
+    Search found = search.of(source.database, request.filter, controls, rules);
     boolean count = Boolean.TRUE.equals(controls.get("$count"));
     if (VectorSearch.asked(controls)) {
       return nearest(request, found, rules, actionRules, count);
@@ -238,7 +247,7 @@ public final class TableReader {
     Map<String, Object> controls = request.controls;
     TextSearch search = table.search();
     search.checkExcerpt(controls);
-    Search found = search.of(request.filter, controls, rules);
+    Search found = search.of(source.database, request.filter, controls, rules);
     Selected columns = selected(request, rules);
     double page = Math.max(numberOf(controls.get("$page"), 1), 1);
     double size = Math.max(numberOf(controls.get("$size"), DEFAULT_PAGE_SIZE), 1);
@@ -383,7 +392,7 @@ public final class TableReader {
     Selected columns = selected(request, rules);
     List<Load> with = relations.plan(table, request.with, rules);
     RowActions listed = listed(request, rules, actionRules);
-    Search none = table.search().of(Map.of(), Map.of(), rules);
+    Search none = table.search().of(source.database, Map.of(), Map.of(), rules);
     for (Map<String, Object> key : keys) {
       source.gate.values(key);
       List<Map<String, Object>> found =
@@ -535,7 +544,7 @@ public final class TableReader {
       uses.tell(table, rules);
     }
     check(new Request(filter, controls, List.of(), insights(parsed)), rules);
-    Search search = table.search().of(filter, controls, rules);
+    Search search = table.search().of(source.database, filter, controls, rules);
     // (without it the action would be for every row)
     if (search.ignored()) {
       throw badTarget(action, "$search is not available here");
@@ -584,7 +593,7 @@ public final class TableReader {
       flags.keySet().forEach(path -> gate.select((String) path, rules));
     }
     table.search().check(request.controls, rules);
-    table.vectors().check(request.controls, rules, embedding);
+    table.vectors().check(request.controls, rules, embedding, source.database);
   }
 
   /** A count of rows a control gives, or null. */

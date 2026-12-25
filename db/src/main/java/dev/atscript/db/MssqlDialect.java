@@ -3,6 +3,7 @@ package dev.atscript.db;
 import dev.atscript.AtJson;
 import dev.atscript.db.GeoSearch.Point;
 import dev.atscript.db.TotalsLevel.Bucket;
+import dev.atscript.db.VectorSearch.Metric;
 import dev.atscript.internal.JsValues;
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -10,6 +11,7 @@ import java.io.InputStreamReader;
 import java.io.UncheckedIOException;
 import java.math.BigDecimal;
 import java.math.BigInteger;
+import java.math.MathContext;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
@@ -51,6 +53,11 @@ final class MssqlDialect extends Dialect {
   private static final int MAX_DIGITS = 38;
 
   private static final int WGS84 = 4326;
+
+  /** What is before the numbers of a vector: marks, and how many there are. */
+  private static final int VECTOR_HEAD = 8;
+
+  private static final MathContext FLOAT_DIGITS = new MathContext(8);
 
   /** Times a calendar is reckoned with; others are in no bucket. */
   private static final String FROM_TIME = "86400000";
@@ -478,7 +485,23 @@ final class MssqlDialect extends Dialect {
   }
 
   @Override
-  boolean vectors() {
+  boolean vectors(Database database) {
+    return MssqlServer.vectors(database);
+  }
+
+  @Override
+  String apart(String column, Metric metric, int size) {
+    String name =
+        switch (metric) {
+          case COSINE -> "cosine";
+          case EUCLIDEAN -> "euclidean";
+          case DOT_PRODUCT -> "dot";
+        };
+    return "VECTOR_DISTANCE('" + name + "', " + column + ", CAST(? AS VECTOR(" + size + ")))";
+  }
+
+  @Override
+  boolean keepsTies() {
     return false;
   }
 
@@ -677,8 +700,25 @@ final class MssqlDialect extends Dialect {
             BigDecimal n = rows.getBigDecimal(i);
             return n == null ? null : n.toPlainString();
           };
+      case "VECTOR" -> MssqlDialect::numbers;
       default -> ResultSet::getString;
     };
+  }
+
+  /** The numbers of a vector as JSON, in as many digits as the server writes of them. */
+  private static Object numbers(ResultSet rows, int i) throws SQLException {
+    Object value = rows.getObject(i);
+    if (!(value instanceof byte[] bytes)) {
+      return value == null ? null : value.toString();
+    }
+    ByteBuffer list = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).position(VECTOR_HEAD);
+    StringBuilder out = new StringBuilder("[");
+    while (list.hasRemaining()) {
+      BigDecimal exact = new BigDecimal((double) list.getFloat());
+      out.append(out.length() > 1 ? "," : "")
+          .append(JsValues.number(exact.round(FLOAT_DIGITS).doubleValue()));
+    }
+    return out.append(']').toString();
   }
 
   private static Object point(ResultSet rows, int i) throws SQLException {
@@ -725,6 +765,16 @@ final class MssqlDialect extends Dialect {
       case 241, 242 -> RequestException.invalidQuery("", "Invalid date or time: " + message);
       case 8003 ->
           RequestException.invalidQuery("", "Too many values for one query of SQL Server");
+      case 7601 ->
+          RequestException.unsupported(
+              "$search",
+              "The full-text index of a table is missing: schema sync (asc db sync) makes it");
+      case 7609 ->
+          RequestException.unsupported(
+              "$search", "Full-Text Search is not installed on this SQL Server");
+      case 42204 ->
+          RequestException.invalidQuery("", "This vector has another length than its field");
+      case 13609 -> RequestException.invalidQuery("", "Invalid value: " + message);
       case 8102 -> RequestException.invalidQuery("", message);
       case 245, 8114 -> RequestException.invalidQuery("", "Invalid value: " + message);
       default -> new DatabaseException(sql, e);

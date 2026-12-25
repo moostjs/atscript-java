@@ -245,7 +245,7 @@ final class SqliteDialect extends Dialect {
 
   /** (that takes an extension of the database) */
   @Override
-  boolean vectors() {
+  boolean vectors(Database database) {
     return false;
   }
 

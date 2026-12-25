@@ -3,6 +3,7 @@ package dev.atscript.db;
 import dev.atscript.AtJson;
 import dev.atscript.db.GeoSearch.Point;
 import dev.atscript.db.TotalsLevel.Bucket;
+import dev.atscript.db.VectorSearch.Metric;
 import dev.atscript.internal.JsValues;
 import java.sql.Connection;
 import java.sql.PreparedStatement;
@@ -173,8 +174,19 @@ final class PostgresDialect extends Dialect {
   }
 
   @Override
-  boolean vectors() {
+  boolean vectors(Database database) {
     return true;
+  }
+
+  @Override
+  String apart(String column, Metric metric, int size) {
+    String operator =
+        switch (metric) {
+          case COSINE -> "<=>";
+          case EUCLIDEAN -> "<->";
+          case DOT_PRODUCT -> "<#>";
+        };
+    return column + " " + operator + " ?::vector";
   }
 
   // ── Writes ────────────────────────────────────────────────────────────────

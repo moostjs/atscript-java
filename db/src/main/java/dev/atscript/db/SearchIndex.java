@@ -109,7 +109,7 @@ abstract class SearchIndex {
    * @param ranked whether how well it is met tells which rows are best
    * @param fuzzy how many letters may differ, as the request says; null where it says nothing
    */
-  abstract Match match(String term, boolean ranked, String fuzzy);
+  abstract Match match(Database database, String term, boolean ranked, String fuzzy);
 
   /** Whether the database marks what is found in a text; the next three are for that. */
   boolean excerpts() {

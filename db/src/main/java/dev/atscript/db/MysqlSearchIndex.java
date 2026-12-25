@@ -59,7 +59,7 @@ final class MysqlSearchIndex extends SearchIndex {
   }
 
   @Override
-  Match match(String term, boolean ranked, String fuzzy) {
+  Match match(Database database, String term, boolean ranked, String fuzzy) {
     List<Sql> same = numbers(term);
     Sql query =
         texts.isEmpty()

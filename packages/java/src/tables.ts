@@ -156,6 +156,10 @@ export interface TSearchIndexLayout {
   description: string
   /** The text search configuration of PostgreSQL. */
   config?: string
+  /** `@db.index.fulltext.language`, for SQL Server. */
+  language?: string
+  /** In SQL Server: the index has every word, also those of its list of common ones. */
+  every?: 1
   /** How SQLite splits texts into words, where that is not its default way. */
   tokenizer?: string
   /** Whether a row must hold all words of a term or any; by default all, with no syntax in the term. */
@@ -496,6 +500,8 @@ function searchIndexes(table: any, columns: TColumnLayout[], db: any): TSearchIn
   const named = sqlite || dialect === 'mongodb'
   const known = new Map<string, any>([...table.indexes.values()].map(index => [named ? index.name : index.key, index]))
   const prefix = ({ min, max }: { min: number; max: number }): TPrefix => [min, max]
+  // (all groups of fields are in one index there, with one list)
+  const everyWord = [...table.indexes.values()].some(({ type, language }) => type === 'fulltext' && language === 'none')
   return adapter
     .getSearchIndexes()
     .filter((info: any) => info.type !== 'vector')
@@ -510,6 +516,7 @@ function searchIndexes(table: any, columns: TColumnLayout[], db: any): TSearchIn
         ...(!sqlite && info.aliases?.length ? { key: info.aliases[0] } : {}),
         description: info.description,
         ...(sqlite ? tokenizer(adapter, index) : dialect ? {} : { config: adapter._textSearchConfig(index) }),
+        ...(dialect === 'mssql' ? { ...(index.language ? { language: index.language } : {}), ...(everyWord ? { every: 1 as const } : {}) } : {}),
         ...(index.match ? { match: index.match } : {}),
         ...(info.isDefault ? { default: 1 } : {}),
         text: text.map((f: any) => ({ path: f.path, ...(f.weight === undefined ? {} : { weight: f.weight }) })),

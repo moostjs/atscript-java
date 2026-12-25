@@ -9,6 +9,7 @@ import dev.atscript.db.AtTable;
 import dev.atscript.db.Database;
 import dev.atscript.db.Embedding;
 import dev.atscript.db.Matching;
+import dev.atscript.db.Meanings;
 import dev.atscript.db.ReadRules;
 import dev.atscript.db.RowIdResolver;
 import dev.atscript.db.RowIdUse;
@@ -396,7 +397,7 @@ public abstract class AtReadOnlyTableController<T extends AtModel> {
         writes(),
         reader.actions().meta("", ReadRules.ALL, ActionRules.ALL),
         this::pathOf,
-        embedding() != null);
+        reader.meanings());
   }
 
   /** {@code fixed}: whether others can refer to the table by its path. */
@@ -408,7 +409,7 @@ public abstract class AtReadOnlyTableController<T extends AtModel> {
       Translation translation) {
     List<Map<String, Object>> actions = reader.actions().meta(path, rules, actionRules);
     String at = fixed ? path : null;
-    boolean vectors = embedding() != null;
+    Meanings vectors = reader.meanings();
     Map<String, Object> meta =
         guard == null
             ? TableMeta.of(table(), at, rules, writable(), actions, this::pathOf, vectors)

@@ -148,7 +148,9 @@ final class TextSearch {
   }
 
   /** The search of checked controls. */
-  Search of(Map<String, Object> filter, Map<String, Object> controls, ReadRules rules) {
+  Search of(
+      Database database, Map<String, Object> filter, Map<String, Object> controls,
+      ReadRules rules) {
     String term = term(controls);
     if (term == null) {
       return new Search(filter, null, null, false, false);
@@ -168,6 +170,7 @@ final class TextSearch {
         filter,
         index,
         index.match(
+            database,
             term,
             !Boolean.FALSE.equals(controls.get("$rank")),
             (String) controls.get("$fuzzy")),

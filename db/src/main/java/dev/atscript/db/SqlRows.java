@@ -27,12 +27,10 @@ final class SqlRows extends RowSource {
     }
   }
 
-  private final Database database;
   private final String from;
 
   SqlRows(AtTable table, Database database) {
-    super(table);
-    this.database = database;
+    super(table, database);
     this.from = " FROM " + table.quoted() + " WHERE ";
   }
 

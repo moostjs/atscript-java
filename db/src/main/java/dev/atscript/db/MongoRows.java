@@ -55,7 +55,7 @@ final class MongoRows extends RowSource {
   private final Map<String, Field> objects;
 
   MongoRows(AtTable table, MongoDatabase database) {
-    super(table);
+    super(table, database);
     this.database = database;
     Map<String, Field> known = new LinkedHashMap<>();
     for (AtColumn column : table.columns().values()) {

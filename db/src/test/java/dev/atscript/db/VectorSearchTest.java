@@ -75,7 +75,7 @@ class VectorSearchTest {
     assertEquals(List.of("dry mood"), embedded);
 
     Map<String, Object> meta =
-        TableMeta.of(memos(), "/memos", noMeaning, Set.of(), List.of(), id -> null, true);
+        TableMeta.of(memos(), "/memos", noMeaning, Set.of(), List.of(), id -> null, Meanings.COMPARED);
     assertFalse(AtJson.write(meta).contains("\"meaning\""));
     assertTrue(AtJson.write(meta).contains("\"mood\""));
   }

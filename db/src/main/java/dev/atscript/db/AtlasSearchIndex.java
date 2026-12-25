@@ -59,7 +59,7 @@ final class AtlasSearchIndex extends SearchIndex {
   // ── What a term finds ─────────────────────────────────────────────────────
 
   @Override
-  Match match(String term, boolean ranked, String fuzzy) {
+  Match match(Database database, String term, boolean ranked, String fuzzy) {
     String query = SearchTerm.withoutBars(term);
     Integer distance = edits(term, fuzzy);
     List<Document> any = new ArrayList<>();

@@ -50,7 +50,7 @@ class TableMetaTest {
               Set.of(),
               List.of(),
               paths::get,
-              true);
+              table.dialect().vectors(null) ? Meanings.COMPARED : Meanings.UNCOMPARED);
       reduce(expected);
       for (String key : List.of("primaryKeys", "preferredId", "relations", "fields", "type", "crud",
           "versionColumn", "nullsPlacement", "actions", "searchable", "vectorSearchable", "geoSearchable", "searchIndexes", "bucketUnits",

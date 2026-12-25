@@ -40,7 +40,7 @@ final class MongoDialect extends Dialect {
   }
 
   @Override
-  boolean vectors() {
+  boolean vectors(Database database) {
     return true;
   }
 

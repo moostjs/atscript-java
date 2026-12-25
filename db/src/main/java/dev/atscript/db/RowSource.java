@@ -67,12 +67,14 @@ abstract class RowSource {
   record Page(Search search, Condition where, List<Key> order, boolean best, Excerpt excerpt) {}
 
   final AtTable table;
+  final Database database;
   final FieldGate gate;
   final Selection selection;
   final Sorting sorting;
 
-  RowSource(AtTable table) {
+  RowSource(AtTable table, Database database) {
     this.table = table;
+    this.database = database;
     this.gate = table.gate();
     this.selection = new Selection(table);
     this.sorting = new Sorting(table);

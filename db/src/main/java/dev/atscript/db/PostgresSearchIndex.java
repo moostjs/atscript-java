@@ -63,7 +63,7 @@ final class PostgresSearchIndex extends SearchIndex {
   }
 
   @Override
-  Match match(String term, boolean ranked, String fuzzy) {
+  Match match(Database database, String term, boolean ranked, String fuzzy) {
     List<Sql> found = new ArrayList<>();
     Sql query = texts.isEmpty() ? null : query(term);
     if (query != null) {

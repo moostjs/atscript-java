@@ -193,7 +193,7 @@ final class TotalsReader {
       page(controls);
     }
     level(inner);
-    Search search = table.search().of(filter, trimmed(controls), rules);
+    Search search = table.search().of(source.database, filter, trimmed(controls), rules);
     boolean count = Boolean.TRUE.equals(controls.get("$count"));
     if (search.blank()) {
       return count ? List.of(Map.of("count", 0L)) : List.of();

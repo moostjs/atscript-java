@@ -11,16 +11,10 @@ import java.util.function.Supplier;
 final class VectorSearch {
   /** How far two lists of numbers are apart. */
   enum Metric {
-    COSINE("<=>"),
-    EUCLIDEAN("<->"),
-    /** (the database gives the negative one, so that less is nearer) */
-    DOT_PRODUCT("<#>");
-
-    final String operator;
-
-    Metric(String operator) {
-      this.operator = operator;
-    }
+    COSINE,
+    EUCLIDEAN,
+    /** (databases give the negative one, so that less is nearer) */
+    DOT_PRODUCT;
 
     static Metric of(String name) {
       return switch (String.valueOf(name)) {
@@ -65,8 +59,14 @@ final class VectorSearch {
       String key,
       List<AtColumn> filters) {}
 
-  /** The rows nearest to {@code vector}; {@code least} is the score they need, or null. */
-  record Near(Index index, double[] vector, Double least) implements Ranking {
+  /**
+   * The rows nearest to {@code vector}.
+   *
+   * @param least the score they need, or null
+   * @param ties what orders rows that are equally near
+   */
+  record Near(AtTable table, Index index, double[] vector, Double least, List<AtColumn> ties)
+      implements Ranking {
     @Override
     public Sql select(String columns, Sql from) {
       StringBuilder numbers = new StringBuilder("[");
@@ -78,8 +78,9 @@ final class VectorSearch {
       params.add(numbers.append(']').toString());
       params.addAll(from.params());
       String text =
-          " FROM (SELECT " + columns + "(" + Sql.quote(index.column.name()) + " "
-              + index.metric.operator + " ?::vector) AS " + DISTANCE + from.text()
+          " FROM (SELECT " + columns + "("
+              + table.dialect().apart(Sql.quote(index.column.name()), index.metric, vector.length)
+              + ") AS " + DISTANCE + from.text()
               + ") AS \"_v\" WHERE " + DISTANCE + " IS NOT NULL";
       if (most != null) {
         text += " AND " + DISTANCE + " <= ?";
@@ -127,7 +128,7 @@ final class VectorSearch {
 
   /** Whether a request that names no index finds something for these rules. */
   boolean available(ReadRules rules) {
-    return table.dialect().vectors() && exists() && shown(indexes.get(0), rules);
+    return exists() && shown(indexes.get(0), rules);
   }
 
   boolean any(ReadRules rules) {
@@ -170,7 +171,9 @@ final class VectorSearch {
    * Refuses an index that is not there, or is over a field the request may not see: what is near
    * would tell its meaning.
    */
-  void check(Map<String, Object> controls, ReadRules rules, Supplier<Embedding> embedding) {
+  void check(
+      Map<String, Object> controls, ReadRules rules, Supplier<Embedding> embedding,
+      Database database) {
     if (!asked(controls)) {
       return;
     }
@@ -186,7 +189,7 @@ final class VectorSearch {
               ? "No vector index available"
               : "Vector index \"" + name + "\" not found");
     }
-    if (embedding.get() == null || !table.dialect().vectors()) {
+    if (embedding.get() == null || !table.dialect().vectors(database)) {
       throw unavailable();
     }
   }
@@ -222,6 +225,11 @@ final class VectorSearch {
           "$vector",
           "The vector index \"" + index.name + "\" takes " + size + " numbers, got " + vector.length);
     }
-    return new Near(index, vector, least == null ? index.least : least);
+    return new Near(
+        table,
+        index,
+        vector,
+        least == null ? index.least : least,
+        table.dialect().keepsTies() ? List.of() : table.columns(table.primaryKey()));
   }
 }

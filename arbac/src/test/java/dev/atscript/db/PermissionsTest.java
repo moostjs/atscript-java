@@ -241,7 +241,7 @@ class PermissionsTest {
                     TableMeta.whole(
                         table.table(), "/" + table.resource(), reads,
                         served.writer() == null ? Set.of() : EnumSet.allOf(WriteAction.class),
-                        List.of(), paths::get, false));
+                        List.of(), paths::get, Meanings.NONE));
             case "query" -> reader.query(query, reads);
             case "pages" -> reader.pages(query, reads);
             case "geo" -> reader.geo(query, reads, ActionRules.ALL);
