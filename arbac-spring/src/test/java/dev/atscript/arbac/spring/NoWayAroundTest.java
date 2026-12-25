@@ -12,6 +12,7 @@ import dev.atscript.db.ActionRow;
 import dev.atscript.db.Database;
 import dev.atscript.db.Rows;
 import dev.atscript.db.Take;
+import dev.atscript.spring.ActionId;
 import dev.atscript.spring.AtAction;
 import dev.atscript.spring.AtListController;
 import dev.atscript.spring.AtRefusal;
@@ -80,6 +81,7 @@ class NoWayAroundTest {
           role("authors", to("Author").read()),
           role("author-books", to("Author").read(u -> Scope.ALL.loads("books"))),
           role("author-books-author", to("Author").read(u -> Scope.ALL.loads("books", "books.author"))),
+          role("author-toucher", to("Author").actions("touch")),
           role("book-below", to("Book").read(u -> Scope.ALL.without("author.country"))),
           role("author-below", to("Author").read(u -> Scope.ALL.related("books", Scope.ALL.without("author.country")))),
           role("book-typo", to("Book").read(u -> Scope.ALL.without("titel"))),
@@ -206,6 +208,10 @@ class NoWayAroundTest {
     Authors(Database database) {
       super(Served.type("library.as#Author"), database);
     }
+
+    @PostMapping("/actions/touch")
+    @AtAction(value = "touch", label = "Touch", queryTarget = true)
+    void touch(@ActionId List<Long> ids) {}
 
     /** Answers with the row as it is now. */
     @Override
@@ -468,6 +474,17 @@ class NoWayAroundTest {
             get("author-books-author,book-read", through))) {
       assertThat(open.status).as(open.text).isEqualTo(200);
     }
+  }
+
+  @Test
+  void theQueryOfAnActionReachesNoFurtherThanOthers() throws Exception {
+    String body = "{\"query\":{\"q\":\"books=$some(author=$some(name!=zz))\",\"dryRun\":true}}";
+    Answer refused = send("POST", "author-books,author-toucher,book-read", "/authors/actions/touch", body);
+    assertThat(refused.status).as(refused.text).isEqualTo(403);
+    assertThat(refused.text).contains("ARBAC_CONTROL_VALUE_NOT_ALLOWED", "books.author");
+    Answer open = send("POST", "author-books-author,author-toucher,book-read", "/authors/actions/touch", body);
+    assertThat(open.status).as(open.text).isBetween(200, 201);
+    assertThat(open.text).contains("\"matched\"");
   }
 
   /** (the rows of the relation would have the field all the same) */
