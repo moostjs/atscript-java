@@ -20,6 +20,7 @@ import java.nio.file.StandardCopyOption;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -30,6 +31,15 @@ class UserTableTest {
   record Row(Map<String, Object> toMap) implements AtModel {}
 
   @TempDir private Path files;
+  private HikariDataSource source;
+
+  /** (a connection made late would write to the folder that is being removed) */
+  @AfterEach
+  void close() {
+    if (source != null) {
+      source.close();
+    }
+  }
 
   private static AtType<Row> type(String name) throws IOException {
     AtGraph graph = AtGraph.parse(Files.readString(DIR.resolve("graph.json")));
@@ -41,7 +51,8 @@ class UserTableTest {
     Files.copy(DIR.resolve("users.db"), file, StandardCopyOption.REPLACE_EXISTING);
     HikariConfig config = new HikariConfig();
     config.setJdbcUrl("jdbc:sqlite:" + file + "?foreign_keys=true&transaction_mode=IMMEDIATE");
-    return new JdbcDatabase(new HikariDataSource(config), null, null);
+    source = new HikariDataSource(config);
+    return new JdbcDatabase(source, null, null);
   }
 
   @Test

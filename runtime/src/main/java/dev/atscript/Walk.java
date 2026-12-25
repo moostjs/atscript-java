@@ -22,6 +22,13 @@ final class Walk implements ValidatorPlugin.Context {
 
   private static final int CLIP = 100;
 
+  /** The most branches the text about a union names. */
+  private static final int MAX_NAMED = 10;
+
+  /** They say that a value is of another type, or not the literal. */
+  private static final Set<String> MISMATCHES =
+      Set.of("TYPE", "TYPE_ARRAY", "TYPE_OBJECT", "TYPE_DECIMAL", "TYPE_LONG", "LITERAL");
+
   /** What a nested union came to for one value at one path. */
   private record Outcome(
       AtNode union, String path, AtNode item, List<ValidationError> errors, List<Object> strips) {}
@@ -118,7 +125,19 @@ final class Walk implements ValidatorPlugin.Context {
       String custom,
       String at,
       List<ValidationError> details) {
-    String message = custom != null ? custom : Messages.format(Messages.template(code), params);
+    String text = custom != null ? custom : Messages.format(Messages.template(code), params);
+    return builtin(code, params, custom, text, at, details);
+  }
+
+  /** {@code text}: its default one, where that is not the template of the code with the params. */
+  private ValidationError builtin(
+      String code,
+      Map<String, Object> params,
+      String custom,
+      String text,
+      String at,
+      List<ValidationError> details) {
+    String message = custom != null ? custom : text;
     ValidationError error =
         new ValidationError(
             at == null || at.isEmpty() ? path() : at,
@@ -142,6 +161,23 @@ final class Walk implements ValidatorPlugin.Context {
 
   private boolean mismatch(AtNode node, String code, Object... params) {
     return fail(code, node.checks().expectMessage, params);
+  }
+
+  /** (null is told as such: the name of its type is {@code object}) */
+  private boolean wrongType(AtNode node, String code, Object value, String expected) {
+    Map<String, Object> params = new LinkedHashMap<>();
+    if (expected != null) {
+      params.put("expected", expected);
+    }
+    params.put("actual", Js.typeOf(value));
+    Map<String, Object> told = params;
+    if (value == null) {
+      told = new LinkedHashMap<>(params);
+      told.put("actual", "null");
+    }
+    String text = Messages.format(Messages.template(code), told);
+    builtin(code, params, node.checks().expectMessage, text, null, null);
+    return false;
   }
 
   private boolean required(AtNode node) {
@@ -277,20 +313,19 @@ final class Walk implements ValidatorPlugin.Context {
           || mismatch(
               node, "LITERAL", "expected", def.literal, "actual", clip(Js.string(value)));
     }
-    String actual = Js.typeOf(value);
     switch (def.designType) {
       case "never":
         return fail("NEVER", null);
       case "any":
         return value != Undefined.INSTANCE
-            || mismatch(node, "TYPE", "expected", "unknown", "actual", actual);
+            || wrongType(node, "TYPE", value, "unknown");
       case "string":
         return value instanceof String s
             ? string(node.checks(), s)
-            : mismatch(node, "TYPE", "expected", "string", "actual", actual);
+            : wrongType(node, "TYPE", value, "string");
       case "number":
         if (!(value instanceof Number n)) {
-          return mismatch(node, "TYPE", "expected", "number", "actual", actual);
+          return wrongType(node, "TYPE", value, "number");
         }
         if (!Double.isFinite(n.doubleValue())) {
           return mismatch(node, "NOT_FINITE", "actual", Js.number(n.doubleValue()));
@@ -299,20 +334,20 @@ final class Walk implements ValidatorPlugin.Context {
       case "boolean":
         return value instanceof Boolean b
             ? bool(node.checks(), b)
-            : mismatch(node, "TYPE", "expected", "boolean", "actual", actual);
+            : wrongType(node, "TYPE", value, "boolean");
       case "undefined":
         return value == Undefined.INSTANCE
-            || mismatch(node, "TYPE", "expected", "undefined", "actual", actual);
+            || wrongType(node, "TYPE", value, "undefined");
       case "null":
-        return value == null || mismatch(node, "TYPE", "expected", "null", "actual", actual);
+        return value == null || wrongType(node, "TYPE", value, "null");
       case "decimal":
         if (!(value instanceof String s)) {
-          return mismatch(node, "TYPE_DECIMAL", "actual", actual);
+          return wrongType(node, "TYPE_DECIMAL", value, null);
         }
         return Validator.isDecimal(s) || mismatch(node, "DECIMAL_FORMAT", "value", clip(s));
       case "long":
         if (!(value instanceof String s)) {
-          return mismatch(node, "TYPE_LONG", "actual", actual);
+          return wrongType(node, "TYPE_LONG", value, null);
         }
         return Validator.isLong(s) || mismatch(node, "LONG_FORMAT", "value", clip(s));
       default:
@@ -394,7 +429,7 @@ final class Walk implements ValidatorPlugin.Context {
 
   private boolean array(AtNode node, Object value) {
     if (!(value instanceof List<?> list)) {
-      return mismatch(node, "TYPE_ARRAY", "actual", Js.typeOf(value));
+      return wrongType(node, "TYPE_ARRAY", value, null);
     }
     if (!items(node.checks(), list, node.def.of)) {
       return false;
@@ -474,7 +509,7 @@ final class Walk implements ValidatorPlugin.Context {
 
   private boolean object(AtNode node, Object value) {
     if (!(value instanceof Map<?, ?>)) {
-      return mismatch(node, "TYPE_OBJECT", "actual", Js.typeOf(value));
+      return wrongType(node, "TYPE_OBJECT", value, null);
     }
     @SuppressWarnings("unchecked")
     Map<String, Object> map = (Map<String, Object>) value;
@@ -660,21 +695,73 @@ final class Walk implements ValidatorPlugin.Context {
     return false;
   }
 
+  /** Says which one rule the value broke, else what the union allows. */
   private ValidationError unionError(AtNode node, List<ValidationError> details) {
-    StringBuilder expected = new StringBuilder();
     AtNode[] items = node.def.items;
+    List<String> branches = new ArrayList<>();
+    List<String> allowed = new ArrayList<>();
     for (int i = 0; i < items.length; i++) {
       AtDef def = items[i].def;
-      expected
-          .append(i > 0 ? ", [" : "[")
-          .append(def.kind == Kind.FINAL ? def.designType : def.kind.wire)
-          .append('(')
-          .append(i)
-          .append(")]");
+      String name = "[" + (def.kind == Kind.FINAL ? def.designType : def.kind.wire) + "(" + i + ")]";
+      branches.add(name);
+      if (!literals(items[i], allowed)) {
+        allowed.add(name);
+      }
+    }
+    String text = brokenRule(details);
+    if (text == null) {
+      String names =
+          allowed.size() > MAX_NAMED
+              ? String.join(", ", allowed.subList(0, MAX_NAMED)) + ", \u2026"
+              : String.join(", ", allowed);
+      text = Messages.format(Messages.template("UNION"), Map.of("expected", names));
     }
     Map<String, Object> params = new LinkedHashMap<>();
-    params.put("expected", expected.toString());
-    return builtin("UNION", params, node.checks().expectMessage, null, details);
+    params.put("expected", String.join(", ", branches));
+    return builtin("UNION", params, node.checks().expectMessage, text, null, details);
+  }
+
+  /** Adds a literal, null or all of a union of these by value; false, and nothing, for others. */
+  private static boolean literals(AtNode node, List<String> out) {
+    AtDef def = node.def;
+    if (def.kind == Kind.UNION) {
+      int before = out.size();
+      for (AtNode item : def.items) {
+        if (!literals(item, out)) {
+          out.subList(before, out.size()).clear();
+          return false;
+        }
+      }
+      return true;
+    }
+    if (def.literal == null) {
+      return "null".equals(def.designType) && out.add("null");
+    }
+    return out.add(def.literal instanceof String s ? "\"" + s + "\"" : Js.string(def.literal));
+  }
+
+  /**
+   * The text of the one rule a value broke in the only branch of its type: all other errors say that
+   * the value itself is of another type.
+   */
+  private String brokenRule(List<ValidationError> details) {
+    String at = path();
+    ValidationError rule = null;
+    for (ValidationError error : details == null ? List.<ValidationError>of() : details) {
+      if (error.path().equals(at) && MISMATCHES.contains(error.code())) {
+        continue;
+      }
+      if (rule != null) {
+        return null;
+      }
+      rule = error;
+    }
+    return rule != null
+            && rule.path().equals(at)
+            && !rule.custom()
+            && !rule.code().equals("UNION")
+        ? rule.message()
+        : null;
   }
 
   /** The errors told by the union's discriminator, reported; null when it has none. */

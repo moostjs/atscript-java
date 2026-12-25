@@ -26,7 +26,7 @@ public final class Messages {
         "LONG_FORMAT",
         "Invalid long: \"{value}\" (an integer from -9223372036854775808 to 9223372036854775807, "
             + "no \"+\" or leading zeros)");
-    TEMPLATES.put("NEVER", "This type is impossible, must be an internal problem");
+    TEMPLATES.put("NEVER", "No value is allowed here");
     TEMPLATES.put("LITERAL", "Expected {expected}, got {actual}");
     TEMPLATES.put("UNION", "Value does not match any of the allowed types: {expected}");
     TEMPLATES.put("UNION_DISCRIMINATOR", "Expected one of {allowed}, got {actual}");
