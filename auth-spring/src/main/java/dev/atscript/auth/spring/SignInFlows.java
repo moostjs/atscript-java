@@ -857,7 +857,6 @@ final class SignInFlows<T extends AtModel> {
     try {
       if (state.invited) {
         accounts.claim(step, next);
-        state.passwordStamp = users.get(state.userId).passwordChanged();
       } else {
         state.passwordStamp =
             users

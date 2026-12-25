@@ -120,7 +120,7 @@ const services = settings.map(
 const weaker = new PasswordHasher({ scryptN: 2, scryptR: 1, scryptP: 1 })
 const WEAK = new Map(await Promise.all(['pass1', 'Word9!'].map(async one => [one, await weaker.hash(one)] as const)))
 
-const PASSWORDS = ['pass1', 'pass2', 'Word9!', 'aaa', 'aaaa1', 'Zz9$Zz9$', 'é\ud800x1', '\u{1F600}\u{1F600}\u{1F600}Aab1', 'Ab1!\n\n\n']
+const PASSWORDS = ['pass1', 'pass2', 'Word9!', 'aaa', 'aaaa1', 'Zz9$Zz9$', 'é\ud800x1', '\u{1F600}\u{1F600}\u{1F600}Aab1', 'Ab1!\n\n\n', 'Öл9!äé', 'ßÖ9 ǅaa', 'e\u0301E9一二']
 const PEOPLE = ['ann', 'bob', 'cat', 'dan', 'eve']
 const SECRETS = ['GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ', 'JBSWY3DPEHPK3PXP', 'abc de1 f=']
 const idOf = (name: string) => `00000000-0000-4000-8000-0000000000${PEOPLE.indexOf(name) + 10}`
@@ -158,7 +158,8 @@ for (let i = 0; i < Number(args.count); i++) {
       return [name, chance(0.7) ? other : null, extras]
     }, async (n, p, e) => (await users.createUser(n, p ?? undefined, e)).id],
     [3, 'findByHandle', () => [pick([name, email(name), '+31201234567', 'nobody', ''])], async h => (await users.findByHandle(h))?.id],
-    [12, 'login', () => [chance(0.6) ? name : email(name), password], async (h, p) => {
+    [3, 'findByHandle', () => [pick([name.toUpperCase(), email(name).toUpperCase(), ` ${name} `])], async h => (await users.findByHandle(h))?.id],
+    [12, 'login', () => [pick([name, name, email(name), name.toUpperCase()]), password], async (h, p) => {
       const out = await users.login(h, p)
       return { id: out.user.id, factorDue: out.mfaRequired, first: out.firstLogin }
     }],

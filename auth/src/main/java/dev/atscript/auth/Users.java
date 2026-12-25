@@ -905,17 +905,21 @@ public final class Users<T extends AtModel> {
    * Sets the first password of someone invited, and with it ends the link: it has a new mark then.
    *
    * @param next the new mark
-   * @return false when the link is no longer good, or was used
+   * @return the {@link User#passwordChanged} of the password; nothing when the link is no longer good, or
+   *     was used
    * @throws UserException as {@link #setPassword}
    */
-  public boolean claimInvitation(String id, String nonce, String next, String password) {
+  public OptionalLong claimInvitation(String id, String nonce, String next, String password) {
     Map<String, Object> value = checked(get(id), password);
-    return change(
-        id,
-        user ->
-            invited(user, nonce) && user.initialPassword()
-                ? untrusted(user, Values.of("password", value, "account", Map.of("inviteNonce", next)))
-                : null);
+    boolean done =
+        change(
+            id,
+            user ->
+                invited(user, nonce) && user.initialPassword()
+                    ? untrusted(
+                        user, Values.of("password", value, "account", Map.of("inviteNonce", next)))
+                    : null);
+    return done ? OptionalLong.of(changed(value)) : OptionalLong.empty();
   }
 
   /**

@@ -7,6 +7,20 @@ import java.util.function.Predicate;
 
 /** What a new password must be like. The form checks the rules it can as well, while the user types. */
 public final class PasswordRule {
+  /** The kinds of characters words are of: letters, what is put on letters, digits. */
+  private static final int IN_WORDS =
+      1 << Character.UPPERCASE_LETTER
+          | 1 << Character.LOWERCASE_LETTER
+          | 1 << Character.TITLECASE_LETTER
+          | 1 << Character.MODIFIER_LETTER
+          | 1 << Character.OTHER_LETTER
+          | 1 << Character.NON_SPACING_MARK
+          | 1 << Character.COMBINING_SPACING_MARK
+          | 1 << Character.ENCLOSING_MARK
+          | 1 << Character.DECIMAL_DIGIT_NUMBER
+          | 1 << Character.LETTER_NUMBER
+          | 1 << Character.OTHER_NUMBER;
+
   private final String code;
   private final String description;
   private final String message;
@@ -60,28 +74,32 @@ public final class PasswordRule {
         "(v) => ((v, min) => v.length >= min)(v, " + min + ")");
   }
 
-  /** @param count how many of A to Z */
+  /** @param count how many capital letters, of any alphabet */
   public static PasswordRule upperCase(int count) {
-    return counting(count, "PP_UPPERCASE", "uppercase character", "[A-Z]", c -> c >= 'A' && c <= 'Z');
+    return counting(
+        count, "PP_UPPERCASE", "uppercase character", "/\\p{Lu}/gu",
+        c -> Character.getType(c) == Character.UPPERCASE_LETTER);
   }
 
-  /** @param count how many of a to z */
+  /** @param count how many small letters, of any alphabet */
   public static PasswordRule lowerCase(int count) {
-    return counting(count, "PP_LOWERCASE", "lowercase character", "[a-z]", c -> c >= 'a' && c <= 'z');
+    return counting(
+        count, "PP_LOWERCASE", "lowercase character", "/\\p{Ll}/gu",
+        c -> Character.getType(c) == Character.LOWERCASE_LETTER);
   }
 
   public static PasswordRule digits(int count) {
-    return counting(count, "PP_NUMBER", "number", "\\d", c -> c >= '0' && c <= '9');
+    return counting(count, "PP_NUMBER", "number", "/\\d/g", c -> c >= '0' && c <= '9');
   }
 
-  /** @param count how many characters other than A to Z, a to z and digits */
+  /** @param count how many characters that are no letter or digit of any alphabet; a space counts */
   public static PasswordRule specialCharacters(int count) {
     return counting(
         count,
         "PP_SPECIAL_CHAR",
         "special character",
-        "[^A-Za-z0-9]",
-        c -> !(c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9'));
+        "/[^\\p{L}\\p{M}\\p{N}]/gu",
+        c -> (IN_WORDS >> Character.getType(c) & 1) == 0);
   }
 
   private static PasswordRule counting(
@@ -92,8 +110,8 @@ public final class PasswordRule {
         "At least " + many,
         "Password must include at least " + many,
         Map.of("count", count),
-        password -> password.chars().filter(counts).count() >= count,
-        "(v) => ((v, n) => (v.match(/" + pattern + "/g) || []).length >= n)(v, " + count + ")");
+        password -> password.codePoints().filter(counts).count() >= count,
+        "(v) => ((v, n) => (v.match(" + pattern + ") || []).length >= n)(v, " + count + ")");
   }
 
   /** @param max how many times the same character may follow itself */

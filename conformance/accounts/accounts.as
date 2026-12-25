@@ -5,6 +5,8 @@ import { AoothAuthCredential, AoothCredentialMetadataBase } from '@aooth/auth/at
 export interface AppUser extends AoothUserCredentials {
     @db.index.unique 'email_idx'
     @aooth.user.email
+    @normalize.trim
+    @normalize.lowercase
     email?: string
 
     @db.index.unique 'phone_idx'
@@ -12,6 +14,13 @@ export interface AppUser extends AoothUserCredentials {
     phone?: string
 
     tenant?: string
+}
+
+// (whatever the case it is typed in)
+annotate AppUser {
+    @normalize.trim
+    @normalize.lowercase
+    username
 }
 
 @db.table 'sessions'

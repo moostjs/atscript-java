@@ -16,6 +16,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.OptionalLong;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.Test;
 
@@ -167,7 +168,9 @@ class RecordedAccountsTest {
       case "acceptInvitation":
         return users.acceptInvitation(id, text);
       case "claimInvitation":
-        return users.claimInvitation(id, text, (String) args.get(2), (String) args.get(3));
+        OptionalLong claimed =
+            users.claimInvitation(id, text, (String) args.get(2), (String) args.get(3));
+        return claimed.isEmpty() ? (Object) false : (Object) claimed.getAsLong();
       case "updateInvited":
         return users.updateInvited(id, text, user -> Values.map(args.get(2)));
       case "refreshInvitation":

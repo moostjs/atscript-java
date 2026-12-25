@@ -27,6 +27,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalLong;
 import java.util.regex.Pattern;
 
 /** The steps for those who have no password: they have forgotten it, sign up, or are invited. */
@@ -984,7 +985,7 @@ final class AccountFlows<T extends AtModel> {
       throw gone("INVITE_ALREADY_ACCEPTED");
     }
     String next = used(state.inviteNonce);
-    boolean claimed;
+    OptionalLong claimed;
     try {
       claimed = users.claimInvitation(state.userId, state.inviteNonce, next, password);
     } catch (UserException e) {
@@ -993,10 +994,11 @@ final class AccountFlows<T extends AtModel> {
       }
       throw e;
     }
-    if (!claimed) {
+    if (claimed.isEmpty()) {
       stillOpen(state);
       throw gone("INVITE_LINK_USED");
     }
+    state.passwordStamp = claimed.getAsLong();
     state.inviteNonce = next;
     step.renewToken();
   }
