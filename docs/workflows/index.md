@@ -12,7 +12,7 @@ This page has a whole workflow. [Forms and actions](/workflows/forms) and [state
 
 ```kotlin
 dependencies {
-  implementation("dev.atscript:atscript-workflow-spring-boot-starter:0.1.2")
+  implementation("dev.atscript:atscript-workflow-spring-boot-starter:0.1.3")
 }
 ```
 
