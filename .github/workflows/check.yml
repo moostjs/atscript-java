@@ -1,0 +1,59 @@
+# All checks of the repository. Push a branch `ci/<name>` to test work before its release.
+name: check
+
+on:
+  push:
+    branches: [main, "ci/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - run: pnpm typecheck
+      - run: pnpm test:generator
+      - run: pnpm test:release
+      - run: ./gradlew build --continue
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: test-reports
+          path: "**/build/reports/tests"
+          retention-days: 5
+
+  # The answers of the TypeScript server and of the Java one, on a real database
+  live:
+    name: live, ${{ matrix.database }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        database: [postgres, mysql, mariadb-11.4, mariadb-11.8, mongodb]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - uses: ./.github/actions/database
+        with:
+          name: ${{ matrix.database }}
+      - run: node conformance/live.ts "$DATABASE" --every 10
+
+  # The documentation, and the example as someone builds it who has only what is published
+  docs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - run: pnpm --dir docs build
+      - run: node scripts/try-example.mjs "$RUNNER_TEMP/example"

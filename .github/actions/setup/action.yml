@@ -1,0 +1,17 @@
+name: setup
+description: Node, pnpm and the packages, Java and Gradle.
+runs:
+  using: composite
+  steps:
+    - uses: pnpm/action-setup@v4
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 24
+        cache: pnpm
+    - uses: actions/setup-java@v4
+      with:
+        distribution: temurin
+        java-version: 21
+    - uses: gradle/actions/setup-gradle@v4
+    - run: pnpm install --frozen-lockfile
+      shell: bash

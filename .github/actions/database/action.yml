@@ -1,0 +1,45 @@
+name: database
+description: Starts one database server, and says where it is in DATABASE, for conformance/live.ts.
+inputs:
+  name:
+    description: postgres, mysql, mariadb-11.4, mariadb-11.8 or mongodb
+    required: true
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        NAME: ${{ inputs.name }}
+      run: |
+        set -euo pipefail
+        until_ready() { for _ in $(seq 120); do "$@" > /dev/null 2>&1 && return; sleep 1; done; docker logs database; exit 1; }
+        say() { echo "$1" >> "$GITHUB_ENV"; }
+        case "$NAME" in
+          postgres)
+            docker run -d --name database -p 5432:5432 -e POSTGRES_PASSWORD=pilot pgvector/pgvector:pg17 \
+              -c fsync=off -c synchronous_commit=off -c full_page_writes=off -c max_connections=300
+            docker exec database sh -c 'apt-get update -qq && apt-get install -y -qq postgresql-17-postgis-3' > /dev/null
+            until_ready docker exec database pg_isready -h 127.0.0.1 -U postgres
+            docker exec database createdb -h 127.0.0.1 -U postgres library
+            say 'DATABASE=postgresql://postgres:pilot@127.0.0.1:5432/library'
+            ;;
+          mysql)
+            docker run -d --name database -p 3306:3306 -e MYSQL_ROOT_PASSWORD=pilot mysql:8.4 \
+              --innodb-flush-log-at-trx-commit=0 --sync-binlog=0 --skip-log-bin --performance-schema=OFF
+            until_ready docker exec database mysql -h127.0.0.1 -uroot -ppilot -e 'CREATE DATABASE IF NOT EXISTS library'
+            say 'DATABASE=mysql://root:pilot@127.0.0.1:3306/library?allowPublicKeyRetrieval=true'
+            ;;
+          mariadb-*)
+            docker run -d --name database -p 3306:3306 -e MARIADB_ROOT_PASSWORD=pilot "mariadb:${NAME#mariadb-}" \
+              --plugin-load-add=ha_archive --innodb-flush-log-at-trx-commit=0
+            until_ready docker exec database mariadb -h127.0.0.1 -uroot -ppilot -e 'CREATE DATABASE IF NOT EXISTS library'
+            say 'DATABASE=mariadb://root:pilot@127.0.0.1:3306/library'
+            ;;
+          mongodb)
+            docker run -d --name database --network host mongo:8.0 --replSet rs0 --bind_ip 127.0.0.1
+            until_ready docker exec database mongosh --quiet --eval \
+              'try { rs.status() } catch { rs.initiate({ _id: "rs0", members: [{ _id: 0, host: "127.0.0.1:27017" }] }) }; if (!db.hello().isWritablePrimary) quit(1)'
+            say 'DATABASE=mongodb://127.0.0.1:27017/library?replicaSet=rs0'
+            ;;
+          *) echo "Unknown: $NAME"; exit 1 ;;
+        esac
