@@ -13,5 +13,8 @@ runs:
         distribution: temurin
         java-version: 21
     - uses: gradle/actions/setup-gradle@v4
+      with:
+        # (or each job loads all again, which Maven Central refuses after a while)
+        cache-read-only: false
     - run: pnpm install --frozen-lockfile
       shell: bash
