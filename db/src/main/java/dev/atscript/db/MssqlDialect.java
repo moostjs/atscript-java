@@ -71,7 +71,11 @@ final class MssqlDialect extends Dialect {
 
   private static final Pattern REFERRING = Pattern.compile("table \"(?:[^\"]*\\.)?([^\".]+)\"");
 
-  /** The name Windows has for each time zone; the server knows no other. */
+  /**
+   * The name Windows has for each time zone; the server knows no other. As CLDR 49.1 lists them, but
+   * for three places whose clocks changed since: Scoresbysund, Casey and Vostok are there with the
+   * zones that are right from April 2024 on.
+   */
   private static final Map<String, String> ZONES = zones();
 
   private MssqlDialect() {}
