@@ -196,12 +196,16 @@ final class References {
       }
     }
     if (count > 0) {
-      throw new ConstraintViolation(
-          ConstraintViolation.Kind.STILL_REFERENCED,
-          null,
-          List.of(),
-          writer.table().name(),
-          null);
+      // (told here: in a cascade the table is not the one the request is about)
+      throw RequestException.conflict(
+          "CONFLICT",
+          List.of(
+              WriteErrors.referenced(
+                  table,
+                  "delete from",
+                  writer.table().name(),
+                  count + " record(s)",
+                  reference.fields())));
     }
   }
 
