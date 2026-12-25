@@ -8,7 +8,7 @@ A Java app can have its users sign in at an aooth server (`@aooth/auth-moost`): 
 
 ## On the aooth server
 
-Register the Java app as a client of the [authorization server](https://aooth.moost.org/moost/authorization-server), "Tier 2":
+Register the Java app as a client of the [authorization server](https://aooth.moost.org/moost/authz-service-sso):
 
 ```ts
 new RegisteredClientPolicy({
