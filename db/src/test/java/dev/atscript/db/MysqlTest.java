@@ -104,6 +104,37 @@ class MysqlTest {
         });
   }
 
+  /** A total may have the name of a column. */
+  @Test
+  void placesTotalsWithoutAValue() {
+    AtTable table = table("sales.as#Sale");
+    undone(
+        () -> {
+          for (Object[] one : new Object[][] {{"t1", null}, {"t1", null}, {"t2", null}, {"t2", 2}, {"t3", 1}}) {
+            Map<String, Object> row =
+                new LinkedHashMap<>(
+                    Map.of(
+                        "region", one[0], "currency", "EUR", "soldAt", 0, "amount", "1", "quantity", 1,
+                        "points", "1", "details", Map.of("kind", "k")));
+            if (one[1] != null) {
+              row.put("weight", one[1]);
+            }
+            insert(table, row, null);
+          }
+          for (String name : List.of("weight", "most")) {
+            assertEquals(
+                List.of("t3", "t2", "t1"),
+                ((List<?>)
+                        new TableReader(table, database)
+                            .query(
+                                "region{t1,t2,t3}&$groupBy=region&$select=region,max(weight):" + name
+                                    + "&$sort=" + name + ":last",
+                                ReadRules.ALL))
+                    .stream().map(row -> ((Map<?, ?>) row).get("region")).toList());
+          }
+        });
+  }
+
   /** Some are there, some twice in the request, some the same but for the case. */
   @Test
   void leavesOutTheRowsThatAreThere() {

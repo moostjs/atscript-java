@@ -164,7 +164,8 @@ function dumpOf(layouts: TTableLayout[]): string {
     }
     if (mysql) {
       const kept = layout.columns.filter(c => !filled(c)).map(c => `'${c.column}', \`${c.column}\``)
-      return `SELECT CONCAT('${layout.name} ', JSON_OBJECT(${kept.join(', ')})) AS line FROM ${quoted(layout)}`
+      // (MariaDB joins no texts of several collations)
+      return `SELECT CONVERT(CONCAT('${layout.name} ', JSON_OBJECT(${kept.join(', ')})) USING utf8mb4) COLLATE utf8mb4_bin AS line FROM ${quoted(layout)}`
     }
     const own = layout.columns.filter(filled).map(c => `'${c.column}'`)
     const less = own.length > 0 ? ` - ARRAY[${own.join(', ')}]::text[]` : ''

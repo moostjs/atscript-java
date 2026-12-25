@@ -229,13 +229,16 @@ final class MysqlDialect extends Dialect {
     return false;
   }
 
-  /** (it has no words for it) */
+  /**
+   * (It has no words for it. Within an expression MySQL takes the name of a total for a column of that
+   * name, and MariaDB refuses it.)
+   */
   @Override
-  String order(String key, boolean descending, boolean first) {
+  String order(String key, String value, boolean descending, boolean first) {
     String order = key + (descending ? " DESC" : " ASC");
     return first == (descending == nullsLargest())
         ? order
-        : key + " IS NULL " + (first ? "DESC" : "ASC") + ", " + order;
+        : value + " IS NULL " + (first ? "DESC" : "ASC") + ", " + order;
   }
 
   @Override

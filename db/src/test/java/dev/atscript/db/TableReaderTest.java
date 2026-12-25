@@ -60,6 +60,9 @@ class TableReaderTest {
   private static final Pattern ANY =
       Pattern.compile("= ANY\\((?:\\?|(CAST)\\(\\? AS BIGINT\\[\\]\\))\\)");
 
+  private static final Pattern FIRST_RELATED =
+      Pattern.compile("\\$with=[^&]*\\([^)]*\\$(?:limit|skip)=");
+
   static Database live() {
     return live("");
   }
@@ -299,8 +302,11 @@ class TableReaderTest {
                 && (request.startsWith("query") || request.contains("$with"))
                 && !request.contains("$sort")
                 && (!request.contains("$search=") || table.search().indexes(ReadRules.ALL).isEmpty());
+        // (which related rows are among the first is left to the database then)
+        boolean anyRows = anyOrder && FIRST_RELATED.matcher(request).find();
+        String told = sorted(answer.get(2) + " " + body, anyOrder);
         String expected =
-            sorted(answer.get(2) + " " + body, anyOrder)
+            (anyRows ? counted(told) : told)
                 + "\n  "
                 + (live != null || refusedEarlier(answer, got, database) || readsLess(table, request)
                     ? "[]"
@@ -313,6 +319,7 @@ class TableReaderTest {
                         computed));
         requests++;
         got = sorted(got, anyOrder);
+        got = anyRows ? counted(got) : got;
         String done =
             readsLess(table, request) ? "[]" : AtJson.write(inOrder(database.statements, computed));
         if (!expected.equals(got + "\n  " + done)) {
@@ -504,6 +511,29 @@ class TableReaderTest {
       body = unordered(rows);
     }
     return answer.substring(0, at) + AtJson.write(body);
+  }
+
+  /** Rows with the number of their related rows in place of these. */
+  private static String counted(String answer) {
+    int at = answer.indexOf(' ') + 1;
+    if (!(AtJson.parse(answer.substring(at)) instanceof List<?> rows)) {
+      return answer;
+    }
+    List<?> out = rows.stream().map(TableReaderTest::counted).toList();
+    return answer.substring(0, at) + AtJson.write(unordered(out));
+  }
+
+  private static Object counted(Object row) {
+    if (!(row instanceof Map<?, ?> fields)) {
+      return row;
+    }
+    Map<String, Object> out = new TreeMap<>(object(fields));
+    out.replaceAll(
+        (name, value) ->
+            value instanceof List<?> list && list.stream().allMatch(Map.class::isInstance)
+                ? list.size()
+                : counted(value));
+    return out;
   }
 
   /** Rows in an order of their own, and so the related rows in each. */

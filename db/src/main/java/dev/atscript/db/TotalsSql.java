@@ -95,7 +95,7 @@ final class TotalsSql {
     List<Object> params = new ArrayList<>(source.params());
     params.addAll(having.params());
     if (!level.sort.isEmpty()) {
-      text.append(" ORDER BY ").append(order(level.sort, false));
+      text.append(" ORDER BY ").append(order(level.sort, false, this::value));
     }
     if (level.limit != null) {
       text.append(" LIMIT ?");
@@ -164,7 +164,7 @@ final class TotalsSql {
       columns.add(
           new Sql(
               "FIRST_VALUE(" + Sql.quote(one.of().get(0).name()) + ") OVER (" + partition
-                  + "ORDER BY " + order(level.rowOrder, one.fn().equals("last")) + ") AS " + pick(i),
+                  + "ORDER BY " + order(level.rowOrder, one.fn().equals("last"), null) + ") AS " + pick(i),
               List.of()));
     }
     Sql rows = Sql.join(List.of(from, where), " WHERE ", " FROM ", ") AS \"__as_rows\"");
@@ -223,17 +223,17 @@ final class TotalsSql {
         FilterSql.having(
             dialect,
             level.having,
-            name ->
-                new Operand(
-                    level.result(name).column(),
-                    made.containsKey(name)
-                        ? made.get(name)
-                        : level.buckets.containsKey(name) && dialect.namesBuckets()
-                            ? Sql.quote(name)
-                            : group(name)));
+            name -> new Operand(level.result(name).column(), value(name)));
     return out.text().equals(Sql.ALWAYS.text())
         ? Sql.NOTHING
         : new Sql(" HAVING " + out.text(), out.params());
+  }
+
+  /** What a column of the answer is, for use within an expression. */
+  private String value(String name) {
+    return made.containsKey(name)
+        ? made.get(name)
+        : level.buckets.containsKey(name) && dialect.namesBuckets() ? Sql.quote(name) : group(name);
   }
 
   /** Whether the condition on groups needs the columns only marked rows have. */
@@ -255,13 +255,16 @@ final class TotalsSql {
   }
 
   /** Without a word on them, rows without a value come first, and last in a descending order. */
-  private String order(List<Order> keys, boolean reverse) {
+  private String order(List<Order> keys, boolean reverse, Function<String, String> values) {
     List<String> out = new ArrayList<>();
     for (Order key : keys) {
       boolean descending = key.descending() != reverse;
       boolean first = key.nulls() == null ? !descending : key.nulls().equals("first") != reverse;
       out.add(
-          dialect.order(Sql.quote(key.column()), descending, first));
+          values == null
+              ? dialect.order(Sql.quote(key.column()), descending, first)
+              : dialect.order(
+                  Sql.quote(key.column()), values.apply(key.name()), descending, first));
     }
     return String.join(", ", out);
   }

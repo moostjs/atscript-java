@@ -80,6 +80,15 @@ class MysqlDialectTest {
     assertNull(DIALECT.rule(new SQLException("Column 'a' cannot be null", "23000", 1048)));
   }
 
+  /** (MariaDB refuses the name of a total within an expression) */
+  @Test
+  void whetherATotalHasAValueIsAskedOfTheTotal() {
+    assertEquals(
+        "`most` ASC", DIALECT.order("`most`", "MAX(`n`)", false, true), "as it is by itself");
+    assertEquals(
+        "MAX(`n`) IS NULL ASC, `most` ASC", DIALECT.order("`most`", "MAX(`n`)", false, false));
+  }
+
   private static Object read(AtColumn column, String type, Object value) throws SQLException {
     ResultSetMetaData names =
         (ResultSetMetaData)

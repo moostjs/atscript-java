@@ -108,7 +108,12 @@ abstract class Dialect {
   abstract boolean nullsLargest();
 
   /** A key of an order, with its rows without a value first or last. */
-  String order(String key, boolean descending, boolean first) {
+  final String order(String key, boolean descending, boolean first) {
+    return order(key, key, descending, first);
+  }
+
+  /** @param value what the key stands for, where it is the name of a total: for use within an expression */
+  String order(String key, String value, boolean descending, boolean first) {
     // (nothing is said where they are by themselves: naming that order would keep an index unused)
     return key + (descending ? " DESC" : " ASC")
         + (first == (descending == nullsLargest()) ? "" : first ? " NULLS FIRST" : " NULLS LAST");

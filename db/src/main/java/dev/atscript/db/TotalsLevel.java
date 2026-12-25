@@ -36,7 +36,7 @@ final class TotalsLevel {
   record Bucket(String alias, AtColumn of, String unit, String zone, int weekStart) {}
 
   /** A key of an order. {@code nulls} is {@code first}, {@code last} or null. */
-  record Order(String column, boolean descending, String nulls) {}
+  record Order(String name, String column, boolean descending, String nulls) {}
 
   /** The names of groups: fields, and aliases of buckets. */
   final List<String> groupBy = new ArrayList<>();
@@ -135,13 +135,14 @@ final class TotalsLevel {
       String field = (String) key.get("field");
       rowOrder.add(
           new Order(
+              field,
               sources.apply(field).column().name(),
               (Boolean) key.get("desc"),
               rowNulls.of(field, (String) key.get("nulls"))));
     }
     for (String tie : rowOrder.isEmpty() ? List.<String>of() : ties) {
       if (rowOrder.stream().noneMatch(key -> key.column.equals(tie))) {
-        rowOrder.add(new Order(tie, false, null));
+        rowOrder.add(new Order(tie, tie, false, null));
       }
     }
     Map<?, ?> asked = controls.get("$nulls") instanceof Map<?, ?> map ? map : Map.of();
@@ -152,6 +153,7 @@ final class TotalsLevel {
             String placed = (String) asked.get(name);
             sort.add(
                 new Order(
+                    name,
                     result(name).column().name(),
                     ((Number) direction).intValue() < 0,
                     result(name).field ? nulls.of(name, placed) : placed));
