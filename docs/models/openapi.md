@@ -30,6 +30,22 @@ The descriptions need OpenAPI 3.1, which springdoc makes by default. With `sprin
 | `Customer.Related` | a new related row, or an existing one named by its key |
 | `Customer.Patch` | changes, with operators such as `$inc` |
 
+For the model `Customer` of [Records and validation](/models/#from-a-model-to-a-record), as a table that counts the ids up and has `basic` as the default level, `Customer.Input` in `/v3/api-docs` is:
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "id": { "type": "integer" },
+    "name": { "type": "string", "minLength": 2, "title": "Name" },
+    "email": { "type": "string", "pattern": "^[^\\s@]+@[^\\s@][^\\s@.]*\\.[^\\s@]+$" },
+    "city": { "type": ["string", "null"] },
+    "level": { "type": "string", "enum": ["basic", "gold"] }
+  },
+  "required": ["email", "name"]
+}
+```
+
 `@db.writeOnly` fields are missing in `Row`. The document is one for all users: it does not regard the [rules](/access/rules) of a request, so it also names fields a rule hides from some.
 
 ## JSON Schema without Spring

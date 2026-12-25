@@ -17,6 +17,81 @@ Atscript tables in Java run on PostgreSQL, SQLite, MySQL and MongoDB with the sa
 
 The PostgreSQL driver comes with `atscript-db`. The two parameters of the SQLite address are required: without foreign keys the library refuses the connection.
 
+The same choice is made in `atscript.config.mjs`, for the classes and for `asc db sync`:
+
+::: code-group
+
+```js [PostgreSQL]
+import dbPlugin from '@atscript/db/plugin'
+import { PostgresPlugin } from '@atscript/db-postgres/plugin'
+
+export default {
+  rootDir: 'src/main/atscript',
+  plugins: [dbPlugin(), PostgresPlugin()],
+  db: { adapter: '@atscript/db-postgres', connection: 'postgresql://shop:secret@localhost:5432/shop' },
+}
+```
+
+```js [MySQL]
+import dbPlugin from '@atscript/db/plugin'
+import { MysqlPlugin } from '@atscript/db-mysql/plugin'
+
+export default {
+  rootDir: 'src/main/atscript',
+  plugins: [dbPlugin(), MysqlPlugin()],
+  db: { adapter: '@atscript/db-mysql', connection: 'mysql://shop:secret@localhost:3306/shop' },
+}
+```
+
+```js [SQLite]
+import dbPlugin from '@atscript/db/plugin'
+
+export default {
+  rootDir: 'src/main/atscript',
+  plugins: [dbPlugin()],
+  db: { adapter: '@atscript/db-sqlite', connection: 'shop.db' },
+}
+```
+
+```js [MongoDB]
+import dbPlugin from '@atscript/db/plugin'
+import { MongoPlugin } from '@atscript/db-mongo/plugin'
+
+export default {
+  rootDir: 'src/main/atscript',
+  plugins: [dbPlugin(), MongoPlugin()],
+  db: { adapter: '@atscript/db-mongo', connection: 'mongodb://localhost:27017/shop?replicaSet=rs0' },
+}
+```
+
+:::
+
+And in `application.properties`:
+
+::: code-group
+
+```properties [PostgreSQL]
+spring.datasource.url=jdbc:postgresql://localhost:5432/shop
+spring.datasource.username=shop
+spring.datasource.password=${DB_PASSWORD}
+```
+
+```properties [MySQL]
+spring.datasource.url=jdbc:mysql://localhost:3306/shop
+spring.datasource.username=shop
+spring.datasource.password=${DB_PASSWORD}
+```
+
+```properties [SQLite]
+spring.datasource.url=jdbc:sqlite:shop.db?foreign_keys=true&transaction_mode=IMMEDIATE
+```
+
+```properties [MongoDB]
+spring.mongodb.uri=mongodb://localhost:27017/shop?replicaSet=rs0
+```
+
+:::
+
 ## Search by database
 
 | | PostgreSQL | SQLite | MySQL | MongoDB |
@@ -26,7 +101,18 @@ The PostgreSQL driver comes with `atscript-db`. The two parameters of the SQLite
 | Atlas Search (`@db.mongo.search.*`) | – | – | – | with Atlas |
 | Vector search (`@db.search.vector`) | with pgvector | no | no | with Atlas |
 
-`/meta` tells clients which of them a table has. Vector search needs an `Embedding` bean, which turns the search text into a vector.
+`/meta` tells clients which of them a table has. Vector search needs an `Embedding` bean, which turns the search text into a vector. It has to use the model that also made the vectors in the table:
+
+```java
+@Bean
+Embedding embedding(@Value("${app.embedding-url}") String url) {
+  RestClient service = RestClient.create(url);
+  return (text, table, index) ->
+      service.post().body(Map.of("text", text)).retrieve().body(double[].class);
+}
+```
+
+Here a service of your own answers `{"text": "…"}` with a list of numbers.
 
 ## Atlas Search and vector search on MongoDB
 

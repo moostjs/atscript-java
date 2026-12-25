@@ -6,6 +6,37 @@ outline: deep
 
 Every exported interface of an `.as` file becomes a Java record with a constant `TYPE` that validates, parses and describes it. Validation gives the same errors, with the same paths, messages and codes, as the TypeScript validator.
 
+## From a model to a record
+
+```atscript
+export interface Customer {
+    @meta.id
+    id: number.int
+    @meta.label 'Name'
+    @expect.minLength 2
+    name: string
+    email: string.email
+    city?: string
+    level: 'basic' | 'gold'
+}
+```
+
+```java
+Customer customer = Customer.TYPE.parseJson(json);
+
+customer.name();                                   // "Ann"
+customer.city();                                   // null: it is optional
+customer.level() == Customer.Level.GOLD;           // true
+customer.toMap();                                  // {id=1, name=Ann, email=ann@example.com, level=gold}
+```
+
+If the JSON is `{"id": 1, "name": "A", "email": "x", "level": "gold"}`, `parseJson` throws a `ValidationException`, and its `errors()` are:
+
+```
+name: Expected minimum length of 2 characters, got 1 characters
+email: Invalid email format.
+```
+
 ## How Atscript types map to Java
 
 | Atscript | Java |
@@ -39,6 +70,16 @@ Map<String, Object> plain = booking.toMap();
 Booking.TYPE.node().validator(ValidatorOptions.DEFAULT.unknownProps(UnknownProps.STRIP));
 ```
 
+What some of them do with `{"name": "Ann"}`, or with a customer who has a `color` too:
+
+| Options | Result |
+| --- | --- |
+| `DEFAULT` | errors for `id`, `email` and `level`, which are missing |
+| `DEFAULT.partial(Partial.TOP)` | no error: right for a change of some fields |
+| `DEFAULT.errorLimit(1)` | only the first error |
+| `DEFAULT`, with `color` | `color: Unexpected property` |
+| `DEFAULT.unknownProps(UnknownProps.STRIP)`, with `color` | no error, and `color` is taken out of the map |
+
 `Normalizer.normalize(node, value)` applies `@normalize.*` annotations.
 
 ## Records as request bodies in Spring
@@ -65,9 +106,45 @@ Every annotation of the model can be read at run time, for example to label a co
 Object label = Booking.TYPE.node().prop("email").meta("meta.label");
 ```
 
+An export to CSV with the labels of the model as its first line:
+
+```java
+@GetMapping(path = "/api/customers.csv", produces = "text/csv")
+String export() {
+  List<String> fields = List.of("name", "email", "city");
+  String head = fields.stream()
+      .map(field -> label(Customer.TYPE.node().prop(field), field))
+      .collect(Collectors.joining(";"));
+  return customers.find(Map.of()).stream()
+      .map(Customer::toMap)
+      .map(row -> fields.stream()
+          .map(field -> Objects.toString(row.get(field), ""))
+          .collect(Collectors.joining(";")))
+      .collect(Collectors.joining("\n", head + "\n", "\n"));
+}
+
+private static String label(AtNode field, String name) {
+  return field.meta("meta.label") instanceof String label ? label : name;
+}
+```
+
 ## Messages in other languages
 
-A `Translator` bean gives labels, validation messages, action names and refusals in the language of `Accept-Language`. `Translator.of("en", Map.of("de", Map.of("Customers", "Kunden", "MIN_LENGTH", "Mindestens {min} Zeichen")))` takes them from maps: a text of the model is found by itself, a built-in message by its code.
+A `Translator` bean gives labels, validation messages, action names and refusals in the language of `Accept-Language`. `Translator.of` takes them from maps: a text of the model is found by itself, a built-in message by its code:
+
+```java
+@Bean
+Translator translator() {
+  return Translator.of("en", Map.of(
+      "de", Map.of(
+          "Name", "Name des Kunden",                       // a text of a model
+          "Cancel", "Stornieren",                          // the label of an action
+          "Shipped already", "Schon verschickt",           // the reason of a refusal
+          "MIN_LENGTH", "Mindestens {min} Zeichen")));     // a message of the validator, by its code
+}
+```
+
+With `Accept-Language: de`, a name that is too short is answered with `name: Mindestens 2 Zeichen`.
 
 ## See also
 

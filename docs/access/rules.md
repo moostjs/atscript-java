@@ -72,6 +72,100 @@ A read `scope()` does not limit which rows can be **stored**: use `check()` for 
 
 `allows(name)` says whether the action exists for the request: if not, `/meta` does not list it and running it is refused with 403. `scope(name)` limits an action to rows that meet a condition, in addition to `scope()` of the read rules: it is not offered on other rows, and running it on one is answered as if there were no such row.
 
+## Example: tickets of a team
+
+Everyone sees the tickets of their own team and writes new ones. Only who leads the team sees the internal note and removes tickets. The others close only their own.
+
+The classes are in `dev.atscript.db`. What each request sees:
+
+```java
+private static Member me() {
+  return (Member) SecurityContextHolder.getContext().getAuthentication().getPrincipal();
+}
+
+/** The rows of the own team. Only who leads it sees the internal note. */
+@Override
+protected ReadRules rules() {
+  Member me = me();
+  return new ReadRules() {
+    @Override
+    public Map<String, Object> scope() {
+      return Map.of("teamId", me.teamId());
+    }
+
+    @Override
+    public boolean visible(String path) {
+      return me.leads() || !path.equals("internalNote");
+    }
+  };
+}
+```
+
+What it may write:
+
+```java
+/** New rows are of the user and their team. Only who leads it removes rows, and nobody replaces them. */
+@Override
+protected WriteRules writeRules() {
+  Member me = me();
+  return new WriteRules() {
+    @Override
+    public void allow(WriteAction action) {
+      if (!writable().contains(action)) {
+        throw new AccessDeniedException("Not for you");
+      }
+    }
+
+    @Override
+    public Map<String, Object> incoming(WriteAction action, Map<String, Object> row) {
+      row.remove("authorId");
+      row.remove("teamId");
+      if (action == WriteAction.INSERT) {
+        row.put("authorId", me.id());
+        row.put("teamId", me.teamId());
+      }
+      return row;
+    }
+  };
+}
+```
+
+What `/meta` offers, and which rows an action is for:
+
+```java
+/** What /meta offers. */
+@Override
+protected Set<WriteAction> writable() {
+  return me().leads()
+      ? EnumSet.of(WriteAction.INSERT, WriteAction.UPDATE, WriteAction.REMOVE)
+      : EnumSet.of(WriteAction.INSERT, WriteAction.UPDATE);
+}
+
+/** Who does not lead the team closes only their own tickets. */
+@Override
+protected ActionRules actionRules() {
+  Member me = me();
+  return new ActionRules() {
+    @Override
+    public Map<String, Object> scope(String action) {
+      return me.leads() ? null : Map.of("authorId", me.id());
+    }
+  };
+}
+```
+
+`Member` is what the security of the app knows about the user. What Bob gets, who is in team 1 and does not lead it:
+
+| Request | Answer |
+| --- | --- |
+| `GET /query` | the tickets of team 1, without `internalNote` |
+| `GET /one/3`, a ticket of team 2 | 404 |
+| `GET /query?internalNote=x` | 400 `UNKNOWN_FIELD` |
+| `POST {"title": "Door", "teamId": 7}` | 201, stored with team 1 and Bob as the author |
+| `PATCH {"id": 3, "title": "x"}` | 200 `{"matchedCount": 0, "modifiedCount": 0}`: for him there is no ticket 3 |
+| `DELETE /2` | 403 |
+| the action `close` on a ticket of someone else | 404 |
+
 ## With Spring Security
 
 Rules read the user from `SecurityContextHolder`. `@PreAuthorize` works on action methods. Paths are secured in the `SecurityFilterChain` like any others.

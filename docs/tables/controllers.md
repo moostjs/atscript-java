@@ -20,6 +20,49 @@ class CustomerController extends AtTableController<Customer> {
 
 `AtReadOnlyTableController` has the reading half, for tables clients may not write and for views. A view marked `@db.view.writable` can use `AtTableController`: it reads the view and writes to its table.
 
+## Add to it
+
+The controller is an ordinary Spring bean. This one marks late orders for the page, and has an endpoint of its own beside those for the table:
+
+```java
+import dev.atscript.db.Database;
+import dev.atscript.db.Rows;
+import dev.atscript.db.Take;
+import dev.atscript.spring.AtTableController;
+
+@RestController
+@RequestMapping("/api/orders")
+class OrderController extends AtTableController<Order> {
+  private final Rows<Order> orders;
+
+  OrderController(Database database) {
+    super(Order.TYPE, database);
+    this.orders = Rows.of(Order.TYPE, database);
+  }
+
+  /** Keys that start with $ are for clients: here to mark late orders. */
+  @Override
+  protected void decorateRows(List<Map<String, Object>> rows) {
+    long now = System.currentTimeMillis();
+    for (Map<String, Object> row : rows) {
+      if (row.get("dueAt") instanceof Number due && due.longValue() < now) {
+        row.put("$late", true);
+      }
+    }
+  }
+
+  /** An endpoint of your own beside the others: GET /api/orders/late */
+  @GetMapping("/late")
+  List<Order> late() {
+    return orders.find(
+        Map.of("status", "open", "dueAt", Map.of("$lt", System.currentTimeMillis())),
+        Take.first(50).by("dueAt").with("customer"));
+  }
+}
+```
+
+A row then comes as `{"id": 2, "status": "open", …, "$late": true}`. `decorateRows` gets the rows as the request asked for them, so a field that `$select` leaves out is not there.
+
 ## Endpoints
 
 | Request | Answer |
@@ -33,6 +76,8 @@ class CustomerController extends AtTableController<Customer> {
 | `PATCH` a patch or a list | changes by primary key; `{"stays": {"$inc": 1}}` works |
 | `DELETE /7`, `DELETE ?id=7` | `{deletedCount}` |
 | `GET /meta` | fields, relations, controls and actions for clients |
+
+[Requests and answers](/tables/requests) shows them with real rows.
 
 ## What a controller may override
 
@@ -92,6 +137,7 @@ Refused requests are answered with `{message, statusCode, code, errors}`: 400 fo
 
 ## See also
 
+- [Requests and answers](/tables/requests)
 - [Tables in your own code](/tables/rows)
 - [Saved table presets](/tables/presets)
 - [Actions](/tables/actions)

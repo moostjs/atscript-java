@@ -87,6 +87,7 @@ A method under the roles can take a `Grant`, and `CurrentAccess` turns it into t
 
 ## See also
 
+- [Roles by example](/access/examples)
 - [Protect your own endpoints](/access/endpoints): `@ArbacResource`, `@ArbacAction`
 - [Roles and scopes](/access/roles)
 - [Table controllers](/tables/controllers)

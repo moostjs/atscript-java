@@ -31,6 +31,20 @@ protected Factors factors(SignInState state) {
 | `addressOf` | the address of a factor where the user has no choice, as that of their company |
 | `needsEmail`, `needsPhone` | the user has to give an address when they sign in, and show that it is theirs |
 
+For example, a code by email for administrators only, and a box "Trust this device" for the others who have a factor:
+
+```java
+@Override
+protected Factors factors(SignInState state) {
+  return isAdmin(state.userId()) ? Factors.required("email") : Factors.offered("totp");
+}
+
+@Override
+protected TrustDevices trust(SignInState state) {
+  return isAdmin(state.userId()) ? TrustDevices.NO : TrustDevices.ASK;
+}
+```
+
 A user who is signed in adds, replaces and removes factors with `auth/add-mfa/flow`. They show one they have first, or without one type their password again. Who has neither gets a code at their verified address.
 
 ## Passwords
@@ -71,6 +85,27 @@ The third value is the message for a user who does not agree. Null makes it opti
 | `session` | fields of the app in the session, or another lifetime for it |
 | `afterLogin`, `afterPasswordChanged`, `afterFactorsChanged` | called when it has happened. An exception from `afterLogin` keeps the user out |
 
+```java
+/** Three places at most: at the fourth, the user is asked to end the others. */
+@Override
+protected SessionLimit sessionLimit(SignInState state) {
+  return new SessionLimit(3, false);
+}
+
+/** Admins have to sign in again after a working day. */
+@Override
+protected Sessions.Grant session(SignInState state) {
+  Sessions.Grant session = new Sessions.Grant();
+  return isAdmin(state.userId()) ? session.refreshTime(Duration.ofHours(10)) : session;
+}
+
+/** Where the browser goes next. */
+@Override
+protected String goesTo(SignInState state) {
+  return state.firstLogin() ? "/welcome" : "/";
+}
+```
+
 ## Your own fields and forms
 
 A form of the app extends the one it replaces:
@@ -107,6 +142,26 @@ The forms with nothing but a button (`LINK_OPENED`, `SESSION_LIMIT`, `SEND_CODE`
 :::
 
 ## Messages
+
+```java
+@Override
+protected void deliver(SignInMessage message) {
+  String text = switch (message.kind()) {
+    case CODE, ADDRESS_CODE, RECOVERY_CODE, SIGN_UP_CODE -> "Your code is " + message.code();
+    case LOGIN_LINK -> "Sign in here: " + message.link();
+    case RECOVERY_LINK -> "Choose a new password here: " + message.link();
+    case INVITATION -> "You are invited: " + message.link();
+    case NEW_DEVICE -> "Somebody has signed in to your account from a new device.";
+  };
+  if (message.method().equals("sms")) {
+    texts.send(message.recipient(), text);
+  } else {
+    mail.send(message.recipient(), text);
+  }
+}
+```
+
+`mail` and `texts` are beans of the app. The `switch` has no `default` on purpose: if a version adds a kind, the compiler tells you.
 
 `deliver` gets a `SignInMessage`: its `kind`, the `method` (`email` or `sms`), the `recipient`, a `code` or a `link`, how long that is good, and the `language` of the request. One about a sign-in from a new device has the `device`, such as `Firefox on Windows`. The app writes the text. If it throws, the error goes to the log, and the user reads that nothing was sent and can ask again. Texts of forms and errors are translated by a [`Translator`](/models/#messages-in-other-languages), with the codes of aooth.
 

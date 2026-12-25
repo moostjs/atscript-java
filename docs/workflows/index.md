@@ -187,6 +187,7 @@ What a step throws is answered as from any controller: a `ResponseStatusExceptio
 
 ## See also
 
+- [Example: an approval by email](/workflows/example)
 - [Forms and actions](/workflows/forms)
 - [States and links](/workflows/states)
 - [Tables in your own code](/tables/rows)

@@ -199,6 +199,7 @@ In a controller of the app, `@AuthenticationPrincipal Session session` is who is
 
 ## Next
 
+- [Manage users in your code](/users/manage): create, block, tokens for scripts
 - [Signing in](/users/sign-in): passwords, second factors, devices, forms
 - [Recovery, sign-up and invitations](/users/accounts)
 - [Before going live](/users/production)

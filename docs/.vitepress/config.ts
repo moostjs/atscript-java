@@ -33,6 +33,7 @@ const sidebar = [
     items: [
       { text: 'Overview', link: '/tables/' },
       { text: 'Table Controllers', link: '/tables/controllers' },
+      { text: 'Requests and Answers', link: '/tables/requests' },
       { text: 'Actions', link: '/tables/actions' },
       { text: 'Saved Table Presets', link: '/tables/presets' },
       { text: 'Tables in Your Own Code', link: '/tables/rows' },
@@ -45,6 +46,7 @@ const sidebar = [
       { text: 'Overview', link: '/workflows/' },
       { text: 'Forms and Actions', link: '/workflows/forms' },
       { text: 'States and Links', link: '/workflows/states' },
+      { text: 'Example: An Approval by Email', link: '/workflows/example' },
     ],
   },
   {
@@ -53,6 +55,7 @@ const sidebar = [
       { text: 'Overview', link: '/users/' },
       { text: 'Signing In', link: '/users/sign-in' },
       { text: 'Recovery, Sign-Up, Invitations', link: '/users/accounts' },
+      { text: 'Manage Users in Your Code', link: '/users/manage' },
       { text: 'Before Going Live', link: '/users/production' },
     ],
   },
@@ -60,6 +63,7 @@ const sidebar = [
     text: 'Access Control (ARBAC)',
     items: [
       { text: 'Roles', link: '/access/' },
+      { text: 'Roles by Example', link: '/access/examples' },
       { text: 'Protect Your Own Endpoints', link: '/access/endpoints' },
       { text: 'Roles and Scopes in Detail', link: '/access/roles' },
       { text: 'Rules Written by Hand', link: '/access/rules' },

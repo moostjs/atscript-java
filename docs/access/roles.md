@@ -87,5 +87,6 @@ return user.narrowed(new Subject.Narrowing<>(List.of("reader"), null, false));
 
 ## See also
 
+- [Roles by example](/access/examples)
 - [Setup of access control](/access/)
 - [Actions](/tables/actions)

@@ -1,0 +1,192 @@
+---
+outline: deep
+description: "Requests to an Atscript table controller in Java and their answers: filters, sorting, pages, related rows, totals, writes and errors."
+---
+
+# Requests and Answers
+
+What a [table controller](/tables/controllers) answers, request by request. The Atscript tables in the browser send these for you; you need them for a program, a test or `curl`.
+
+The examples use two tables:
+
+```atscript
+@db.table 'customers'
+export interface Customer {
+    @meta.id
+    @db.default.increment
+    id: number.int
+    name: string
+    @db.index.unique 'email'
+    email: string.email
+    city?: string
+}
+
+@db.table 'orders'
+@db.depth.limit 1            // rows of a relation can be written inside an order
+export interface Order {
+    @meta.id
+    @db.default.increment
+    id: number.int
+    @db.rel.FK
+    customerId: Customer.id
+    @db.rel.to
+    @db.rel.filterable       // clients may filter orders by their customer
+    customer?: Customer
+    @db.default 'open'
+    status: 'open' | 'paid' | 'shipped' | 'cancelled'
+    total: decimal
+    @db.rel.from
+    @db.rel.filterable
+    lines?: OrderLine[]
+}
+```
+
+An order line has an `orderId`, a `productId` and a number of `pieces`. Fields that are left out below to save room have `…`.
+
+## Send one with curl
+
+Quotes keep the shell away from `$` and `&`, and `-g` keeps curl away from `{}`:
+
+```bash
+curl -g 'http://localhost:8080/api/orders/query?status=open&$sort=-total&$limit=20'
+```
+
+```json
+[
+  { "id": 1, "customerId": 1, "status": "open", "total": "31.23" },
+  { "id": 2, "customerId": 2, "status": "open", "total": "6.24" }
+]
+```
+
+A `decimal` is text, so that no digit is lost.
+
+## Find rows
+
+| After `/api/orders/query?` | Finds |
+| --- | --- |
+| `status=open` | one value |
+| `status{open,paid}` | one of several values |
+| `total>=10&total<100` | both conditions |
+| `(status=open^total>40)` | one condition or the other |
+| `customer=$some(city=Delft)` | orders of customers in Delft |
+| `lines=$some(productId=2)` | orders with this product in a line |
+| `status=open&$count` | only the number: `2` |
+
+For customers, `name~=/^a/i` finds names that begin with an A, and `city=null` those without a city. All operators are described under [URL query syntax](https://db.atscript.dev/http/query-syntax).
+
+## Choose fields and load related rows
+
+```
+GET /api/orders/query?$select=id,total&$with=customer($select=name),lines($with=product($select=name))&$limit=1
+```
+
+```json
+[{
+  "id": 1,
+  "total": "31.23",
+  "customer": { "id": 1, "name": "Ann" },
+  "lines": [
+    { "id": 1, "orderId": 1, "productId": 1, "pieces": 1, "product": { "id": 1, "name": "Teapot" } },
+    { "id": 2, "orderId": 1, "productId": 2, "pieces": 1, "product": { "id": 2, "name": "Cup" } }
+  ]
+}]
+```
+
+## Pages
+
+```
+GET /api/orders/pages?$page=1&$size=2&$sort=id&$select=id,status
+```
+
+```json
+{
+  "data": [{ "id": 1, "status": "open" }, { "id": 2, "status": "open" }],
+  "page": 1, "itemsPerPage": 2, "pages": 2, "count": 3
+}
+```
+
+## Totals
+
+```
+GET /api/orders/query?$groupBy=status&$select=status,count(*):orders,sum(total):total&$sort=status
+```
+
+```json
+[
+  { "status": "open", "orders": 2, "total": "37.47" },
+  { "status": "shipped", "orders": 1, "total": "49.98" }
+]
+```
+
+## Write rows
+
+An order with its lines is stored as a whole or not at all:
+
+```
+POST /api/orders
+{ "customerId": 1, "total": "31.23", "lines": [{ "productId": 1, "pieces": 1 }, { "productId": 2, "pieces": 1 }] }
+
+201 { "insertedId": 1 }
+```
+
+A change names the row by its key and has only what changes. A list changes several rows:
+
+```
+PATCH /api/orders
+{ "id": 1, "status": "paid" }
+
+200 { "matchedCount": 1, "modifiedCount": 1 }
+```
+
+```
+PATCH /api/products
+[{ "id": 1, "stock": { "$inc": -1 } }, { "id": 2, "stock": { "$inc": -2 } }]
+
+200 { "matchedCount": 2, "modifiedCount": 2 }
+```
+
+One more line for an order that is there:
+
+```
+PATCH /api/orders
+{ "id": 2, "lines": { "$insert": [{ "productId": 1, "pieces": 2 }] } }
+```
+
+`matchedCount` 0 means that there is no such row, or none this user may see. (A user whose [role](/access/) reaches only some rows gets a 404 instead.) Remove a row with `DELETE /api/customers/2`.
+
+## When something is wrong
+
+An invalid row gets all its errors at once, each with the path of its field:
+
+```
+POST /api/customers
+{ "name": "C", "email": "nobody" }
+
+400
+{
+  "message": "name: Expected minimum length of 2 characters, got 1 characters",
+  "statusCode": 400,
+  "errors": [
+    { "path": "name", "message": "Expected minimum length of 2 characters, got 1 characters", "code": "MIN_LENGTH", … },
+    { "path": "email", "message": "Invalid email format.", "code": "EMAIL", … }
+  ],
+  …
+}
+```
+
+| Request | Answer |
+| --- | --- |
+| a customer with an address that is taken | 409 `CONFLICT`; in `errors`, `UNIQUE` at `email` |
+| an order of a customer that is not there | 400 `FK_VIOLATION`; in `errors`, `FK_MISSING` at `customerId` |
+| `DELETE` a customer who has orders | 409 `CONFLICT`; in `errors`, `FK_RESTRICT` |
+| `query?nme=Ann` | 400 `UNKNOWN_FIELD` |
+| `one/99` | 404 `NOT_FOUND` |
+| a filter by a relation without `@db.rel.filterable` | 400 `RELATION_NOT_FILTERABLE` |
+
+Programs should read the code, not the message: messages can be [translated](/models/#messages-in-other-languages).
+
+## See also
+
+- [Table controllers](/tables/controllers)
+- [Tables in your own code](/tables/rows)
+- [Actions](/tables/actions)

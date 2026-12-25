@@ -29,6 +29,21 @@ Filters are those of the query language as maps: `$gt`, `$in`, `$or`, and `$some
 
 `filterOf("id", text)` gives the filter for an id that comes as a text, from a URL or a token; it is empty when the text can be no value of that field.
 
+### Filters
+
+| Filter | Finds |
+| --- | --- |
+| `Map.of("status", "open", "total", Map.of("$gte", 100))` | both conditions |
+| `Map.of("status", Map.of("$in", List.of("open", "paid")))` | one of several values |
+| `Map.of("dueAt", Map.of("$gte", now, "$lt", tomorrow))` | a range |
+| `Map.of("$or", List.of(Map.of("status", "open"), Map.of("total", Map.of("$gt", 40))))` | one condition or the other |
+| `Map.of("note", Map.of("$exists", false))` | rows without a value |
+| `Map.of("name", Map.of("$regex", "/^d/i"))` | texts that begin with a D |
+| `Map.of("customer", Map.of("$some", Map.of("city", "Gouda")))` | orders of customers in Gouda |
+| `Map.of("lines", Map.of("$none", Map.of()))` | orders without lines |
+
+`Map.of` takes no null and at most ten pairs. Use a `HashMap` for more.
+
 ## Writing rows
 
 | Method | Does |
@@ -41,6 +56,45 @@ Filters are those of the query language as maps: `$gt`, `$in`, `$or`, and `$some
 | `touch(keys)` | counts versions up, so that whoever read the rows before cannot write them any more |
 
 Patches take the same operators as PATCH requests: `Map.of("stays", Map.of("$inc", 1))`, `Map.of("tags", Map.of("$insert", List.of("new")))`. In `updateMany` they work on each row by itself.
+
+## Example: a service that sells something
+
+It takes the pieces from the stock and stores an order with its line. Both happen, or neither:
+
+```java
+@Service
+class OrderService {
+  private final Database database;
+  private final Rows<Order> orders;
+  private final Rows<Product> products;
+
+  OrderService(Database database) {
+    this.database = database;
+    this.orders = Rows.of(Order.TYPE, database);
+    this.products = Rows.of(Product.TYPE, database);
+  }
+
+  Order place(long customerId, long productId, int pieces) {
+    return database.transaction(() -> {
+      Product product = products.first(Map.of("id", productId)).orElseThrow();
+      // takes them only if there are enough, also when two orders come at once
+      long taken = products.updateMany(
+          Map.of("id", productId, "stock", Map.of("$gte", pieces)),
+          Map.of("stock", Map.of("$inc", -pieces))).matched();
+      if (taken == 0) {
+        throw new SoldOut(product.name());
+      }
+      Object id = orders.insert(Map.of(
+          "customerId", customerId,
+          "total", product.price().multiply(BigDecimal.valueOf(pieces)),
+          "lines", List.of(Map.of("productId", productId, "pieces", pieces))));
+      return orders.first(Map.of("id", id)).orElseThrow();
+    });
+  }
+}
+```
+
+`SoldOut` is an exception of the app. Lines inside an order need `@db.depth.limit 1` on the model `Order`.
 
 ## Some rows at a time
 

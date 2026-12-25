@@ -25,6 +25,51 @@ void clean() {
 
 These are the `TableSessions` and `TableStates` of the [setup](/users/): make them beans of their own for this.
 
+## Count for several servers
+
+This bean counts in Redis. It needs `spring-boot-starter-data-redis`:
+
+```java
+@Component
+class RedisCounters implements Counters {
+  /** Counts, and sets the time with the first one: both at once, or a counter could stay for ever. */
+  private static final RedisScript<Long> HIT = RedisScript.of("""
+      local n = redis.call('INCR', KEYS[1])
+      if n == 1 then redis.call('PEXPIRE', KEYS[1], ARGV[1]) end
+      return n
+      """, Long.class);
+
+  private final StringRedisTemplate redis;
+
+  RedisCounters(StringRedisTemplate redis) {
+    this.redis = redis;
+  }
+
+  @Override
+  public long hit(String key, Duration time) {
+    return redis.execute(HIT, List.of("signin:" + key), String.valueOf(time.toMillis()));
+  }
+
+  @Override
+  public long count(String key) {
+    String found = redis.opsForValue().get("signin:" + key);
+    return found == null ? 0 : Long.parseLong(found);
+  }
+
+  @Override
+  public void keep(String key, Duration time) {
+    redis.expire("signin:" + key, time);
+  }
+
+  @Override
+  public void reset(String key) {
+    redis.delete("signin:" + key);
+  }
+}
+```
+
+Without such a bean, someone who guesses codes has the tries of each server.
+
 ## Forged requests
 
 There is no token against them, as the starter needs none: its cookies are `SameSite=Lax`, a request that changes something and comes from another site counts as nobody's, and its endpoints take only JSON.
