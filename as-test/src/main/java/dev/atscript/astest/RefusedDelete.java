@@ -4,6 +4,7 @@ import dev.atscript.AtModel;
 import dev.atscript.AtType;
 import dev.atscript.astest.models.*;
 import dev.atscript.db.Database;
+import dev.atscript.db.DatabaseException;
 import dev.atscript.db.RequestException;
 import dev.atscript.db.Rows;
 import dev.atscript.db.Tables;
@@ -66,23 +67,37 @@ class RefusedDelete extends AtTableController<RdOwner> {
     return Map.of("ok", true);
   }
 
-  /** Deletes in a transaction, which goes on when that is refused. */
+  /** Deletes in a transaction, which goes on when that is refused; PostgreSQL ends it then. */
   @PostMapping("/fixture/tx-delete")
   Map<String, Object> delete(@RequestBody Map<String, Object> body) {
-    return database.transaction(
-        () -> {
-          try {
-            return Map.of(
-                "deletedCount", rows(RdOwner.TYPE).removeMany(Map.of("id", body.get("id"))));
-          } catch (RequestException e) {
-            List<Map<String, Object>> errors = new ArrayList<>();
-            for (Object error : (List<?>) e.body().get("errors")) {
-              Map<?, ?> one = (Map<?, ?>) error;
-              errors.add(Map.of("path", one.get("path"), "code", one.get("code")));
-            }
-            return Map.of("error", Map.of("code", e.body().get("code"), "errors", errors));
-          }
-        });
+    Map<String, Object> out = new LinkedHashMap<>();
+    try {
+      database.transaction(
+          () -> {
+            out.putAll(refusal(body));
+            return null;
+          });
+    } catch (DatabaseException e) {
+      if (!out.containsKey("error")) {
+        throw e;
+      }
+      out.put("ended", true);
+    }
+    return out;
+  }
+
+  private Map<String, Object> refusal(Map<String, Object> body) {
+    try {
+      return Map.of(
+          "deletedCount", rows(RdOwner.TYPE).removeMany(Map.of("id", body.get("id"))));
+    } catch (RequestException e) {
+      List<Map<String, Object>> errors = new ArrayList<>();
+      for (Object error : (List<?>) e.body().get("errors")) {
+        Map<?, ?> one = (Map<?, ?>) error;
+        errors.add(Map.of("path", one.get("path"), "code", one.get("code")));
+      }
+      return Map.of("error", Map.of("code", e.body().get("code"), "errors", errors));
+    }
   }
 
   @GetMapping("/fixture/state")

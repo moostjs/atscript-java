@@ -2,8 +2,10 @@ package dev.atscript.astest;
 
 import com.mongodb.client.MongoClient;
 import dev.atscript.astest.models.AoEntry;
+import dev.atscript.astest.models.CxRow;
 import dev.atscript.astest.models.RvItem;
 import dev.atscript.db.Database;
+import dev.atscript.db.DatabaseException;
 import dev.atscript.db.RequestException;
 import dev.atscript.db.Rows;
 import dev.atscript.db.Tables;
@@ -12,9 +14,12 @@ import dev.atscript.spring.AtTableController;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Primary;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -56,14 +61,14 @@ final class AppendOnly {
       calls.forEach((name, call) -> out.put(name, codeOf(call)));
       return out;
     }
+  }
 
-    private static String codeOf(Runnable write) {
-      try {
-        write.run();
-        return "written";
-      } catch (RequestException e) {
-        return String.valueOf(e.body().get("code"));
-      }
+  private static String codeOf(Runnable write) {
+    try {
+      write.run();
+      return "written";
+    } catch (RequestException e) {
+      return String.valueOf(e.body().get("code"));
     }
   }
 
@@ -106,6 +111,104 @@ final class AppendOnly {
       }
       out.put("ids", new Tables(database).all(rows.table()).stream().map(row -> row.get("id")).toList());
       return out;
+    }
+  }
+
+  /** Code that catches an error inside of a transaction. */
+  @Primary
+  @RestController
+  @RequestMapping("/db/cx-rows")
+  static class CxRowController extends AtTableController<CxRow> {
+    private final Database database;
+    private final Rows<CxRow> rows;
+
+    CxRowController(Database database) {
+      super(CxRow.TYPE, database);
+      this.database = database;
+      this.rows = Rows.of(CxRow.TYPE, database);
+    }
+
+    private void insert(int id, String note) {
+      rows.insert(Map.of("id", id, "note", note));
+    }
+
+    private void reset() {
+      rows.removeMany(Map.of());
+      insert(1, "a");
+      insert(2, "b");
+    }
+
+    private List<Object> all() {
+      return rows.find(Map.of(), Take.ALL.by("id")).stream()
+          .<Object>map(row -> List.of(row.toMap().get("id"), row.toMap().get("note")))
+          .toList();
+    }
+
+    private static void swallowed(Runnable write) {
+      try {
+        write.run();
+      } catch (RequestException | DatabaseException e) {
+        // (as the application does)
+      }
+    }
+
+    private String outcome(Runnable work) {
+      try {
+        return codeOf(
+            () ->
+                database.transaction(
+                    () -> {
+                      work.run();
+                      return null;
+                    }));
+      } catch (DatabaseException e) {
+        return "failed";
+      }
+    }
+
+    @PostMapping("/fixture/swallow")
+    Map<String, Object> swallow(@RequestBody Map<String, Object> body) {
+      reset();
+      String outcome =
+          outcome(
+              () -> {
+                insert(3, "before");
+                swallowed(() -> insert(1, "again"));
+                if (Boolean.TRUE.equals(body.get("after"))) {
+                  insert(4, "after");
+                }
+              });
+      return Map.of("outcome", outcome, "rows", all());
+    }
+
+    /** Two transactions lock two rows crosswise. */
+    @PostMapping("/fixture/deadlock")
+    Map<String, Object> deadlock(@RequestBody Map<String, Object> body) {
+      reset();
+      CountDownLatch locked = new CountDownLatch(2);
+      List<CompletableFuture<String>> both =
+          List.of(1, 2).stream()
+              .map(
+                  own ->
+                      CompletableFuture.supplyAsync(
+                          () -> outcome(() -> cross(own, locked, body.get("after")))))
+              .toList();
+      return Map.of("outcomes", both.stream().map(CompletableFuture::join).toList(), "rows", all());
+    }
+
+    private void cross(int own, CountDownLatch locked, Object after) {
+      String note = "by " + own;
+      rows.update(Map.of("id", own, "note", note));
+      locked.countDown();
+      try {
+        locked.await();
+      } catch (InterruptedException e) {
+        throw new IllegalStateException(e);
+      }
+      swallowed(() -> rows.update(Map.of("id", 3 - own, "note", note)));
+      if (Boolean.TRUE.equals(after)) {
+        swallowed(() -> insert(10 + own, note));
+      }
     }
   }
 }

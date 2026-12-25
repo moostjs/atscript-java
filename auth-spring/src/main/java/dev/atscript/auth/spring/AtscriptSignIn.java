@@ -22,7 +22,9 @@ import org.springframework.web.servlet.HandlerExceptionResolver;
  *   return http.with(new AtscriptSignIn(), signIn -> {})
  *       .authorizeHttpRequests(
  *           all ->
- *               all.requestMatchers("/auth/**", "/", "/assets/**").permitAll()
+ *               // ("/" is forwarded to index.html, and errors to the error page)
+ *               all.dispatcherTypeMatchers(DispatcherType.FORWARD, DispatcherType.ERROR).permitAll()
+ *                   .requestMatchers("/auth/**", "/", "/login", "/assets/**").permitAll()
  *                   .anyRequest().authenticated())
  *       .build();
  * }

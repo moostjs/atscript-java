@@ -56,4 +56,5 @@ jobs:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
       - run: pnpm --dir docs build
+      - run: pnpm --dir pilot exec playwright install --with-deps chromium
       - run: node scripts/try-example.mjs "$RUNNER_TEMP/example"
