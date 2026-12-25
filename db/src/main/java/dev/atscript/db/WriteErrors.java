@@ -142,12 +142,29 @@ final class WriteErrors {
   }
 
   private Map<String, Object> referenced(ConstraintViolation e, String verb) {
+    return referenced(table, verb, e.referencedBy(), "records", null);
+  }
+
+  /**
+   * @param from the table with the referring rows, or null
+   * @param rows what they are called, with their number where it is known
+   * @param fields those that refer, or null
+   */
+  static Map<String, Object> referenced(
+      AtTable table, String verb, String from, String rows, List<String> fields) {
     Map<String, Object> params = new LinkedHashMap<>();
     params.put("table", table.name());
-    if (e.referencedBy() != null) {
-      params.put("referencedBy", e.referencedBy());
+    if (from != null) {
+      params.put("referencedBy", from);
     }
-    String by = e.referencedBy() == null ? "child records" : "records in \"" + e.referencedBy() + "\"";
+    if (fields != null) {
+      params.put("fields", fields);
+    }
+    String by =
+        from == null
+            ? "child records"
+            : rows + " in \"" + from + "\""
+                + (fields == null ? "" : " (" + String.join(", ", fields) + ")");
     return RequestException.entry(
         table.name(),
         "Cannot " + verb + " \"" + table.name() + "\": referenced by " + by + " (RESTRICT)",
