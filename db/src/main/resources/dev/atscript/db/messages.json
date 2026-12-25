@@ -38,5 +38,9 @@
  "INVALID_QUERY": "Invalid query",
  "STORE_FAILED": "The data store failed to answer",
  "STORE_TIMEOUT": "The data store did not answer in time",
- "STORE_THROTTLED": "The data store is busy — try again later"
+ "STORE_THROTTLED": "The data store is busy — try again later",
+ "TARGET_INVALID": "The query cannot select the rows of this action",
+ "TARGET_TOO_LARGE": "The query matches too many rows",
+ "TARGET_CHANGED": "The query now matches a different number of rows",
+ "ACTION_TABLE_NOT_BOUND": "Internal server error"
 }

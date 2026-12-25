@@ -153,6 +153,17 @@ public final class RequestException extends RuntimeException {
     return of(400, "Bad Request", message, code, List.of(entry(path, message, null, null)));
   }
 
+  /**
+   * A stored value that cannot be opened: a fault of the server, not of the request.
+   *
+   * @param told all a client learns; the rest is for the log
+   */
+  static RequestException unreadable(String message, String told, String code) {
+    Map<String, Object> body =
+        of(500, "Internal Server Error", told, code, List.of(entry("", told, code, null))).body();
+    return new RequestException(500, message, body);
+  }
+
   /** There is no such place to look things up in. */
   static RequestException badIndex(String path, String message) {
     return of(

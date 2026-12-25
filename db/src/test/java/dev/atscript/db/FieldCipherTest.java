@@ -66,6 +66,9 @@ class FieldCipherTest {
               RequestException.class, () -> cipher.open("vaults", "pin", entry.get(0)), () -> "" + entry);
       assertEquals(expected.get("message"), refused.getMessage());
       assertEquals(expected.get("code"), refused.body().get("code"));
+      // (a client learns neither the field nor the key)
+      assertEquals(500, refused.status());
+      assertFalse(refused.body().toString().contains("vaults"), () -> "" + refused.body());
     }
     for (Object raw : (List<?>) golden.get("plain")) {
       List<?> entry = (List<?>) raw;

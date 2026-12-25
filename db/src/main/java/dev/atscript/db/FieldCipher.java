@@ -26,6 +26,8 @@ import javax.crypto.spec.SecretKeySpec;
  * there are values sealed with them.
  */
 public final class FieldCipher {
+  private static final System.Logger LOG = System.getLogger(FieldCipher.class.getName());
+
   private static final String VERSION = "aes1";
   private static final String ALGORITHM = "AES/GCM/NoPadding";
   private static final int KEY_BYTES = 32;
@@ -199,11 +201,11 @@ public final class FieldCipher {
       if (readsPlain) {
         return cell;
       }
-      throw RequestException.sealing(
-          path,
+      throw unreadable(
           "Field \"" + path + "\" on \"" + table + "\" holds a non-encrypted value while"
               + " @db.encrypted is declared — set encryption.onUnencrypted: 'passthrough' to read"
               + " legacy plaintext during a migration window",
+          "A stored value is not encrypted",
           "ENC_NOT_ENCRYPTED");
     }
     String[] parts = ((String) cell).split("\\$");
@@ -230,10 +232,16 @@ public final class FieldCipher {
   }
 
   private static RequestException failed(String table, String path, String key, String reason) {
-    return RequestException.sealing(
-        path,
+    return unreadable(
         "Decryption failed on " + table + "." + path + " (keyId: " + key + "): " + reason,
+        "A stored value could not be decrypted",
         "ENC_DECRYPT_FAILED");
+  }
+
+  /** (which field it is, and which key, is only for the log) */
+  private static RequestException unreadable(String message, String told, String code) {
+    LOG.log(System.Logger.Level.ERROR, message);
+    return RequestException.unreadable(message, told, code);
   }
 
   /** Why the sealed fields of a table cannot be used with a database, or null. */
