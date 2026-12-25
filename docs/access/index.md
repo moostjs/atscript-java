@@ -1,8 +1,9 @@
 ---
 outline: deep
+description: "Role-based access control (ARBAC) for Spring Boot: roles decide about tables, actions and your own endpoints."
 ---
 
-# Roles
+# Roles (ARBAC)
 
 Role-based access control (ARBAC) for a Spring Boot app: add the starter `dev.atscript:atscript-arbac-spring-boot-starter`, declare the roles as one bean, and every table, list and action answers only what the signed-in user's roles allow. `/meta` tells the same, so the Atscript UI shows only the fields, buttons and filters a user has.
 
@@ -69,7 +70,7 @@ A request from nobody is answered with 401 `ARBAC_NOT_AUTHORIZED`, one that no r
 ## Which endpoints are governed
 
 - **Controllers of tables and lists** (`AtTableController`, `AtReadOnlyTableController`, `AtListController`): all endpoints, also those the app adds. The resource is the name of the model (`Ticket`), and `@ArbacResource("tickets")` on the class gives another. An action is called as in `@AtAction`, any other method by its own name; `@ArbacAction` gives another name.
-- **Other controllers**: only with `@ArbacResource` on the class or a method, or `@ArbacAction` on a method.
+- **Other controllers**: only with `@ArbacResource` on the class or a method, or `@ArbacAction` on a method. [Protect your own endpoints](/access/endpoints) has an example.
 - `@ArbacPublic` leaves a method out. It has no effect on the endpoints that read and write a table.
 
 Two endpoints of one controller may not share a name when their annotations differ: the app refuses to start and names them. Give one of them an `@ArbacAction`.
@@ -82,22 +83,11 @@ Everything else stays with Spring Security. A table controller cannot override `
 
 ## Grants in the app's own endpoints
 
-A governed method can take a `Grant`, which is what the user may do of this action. `CurrentAccess` turns it into the rows it reaches:
-
-```java
-@PostMapping("/actions/archive")
-@AtAction(value = "archive", label = "Archive")
-void archive(Grant grant) {
-  access.rows(tickets, grant).updateMany(Map.of("status", "done"), Map.of("archived", true));
-}
-```
-
-- `access.rows(rows, grant)` gives [Rows](/tables/rows) without those outside the grant. A write that would leave it is refused with 403, and one to a row outside with 404.
-- `access.allows(resource, action)`, `access.grant(…)` and `access.require(…)` ask about anything else; `access.subject()` is the user.
-- Which fields such a write names is up to the app. Values of `Scope.set` are not added: they are in `grant.set()`.
+A method under the roles can take a `Grant`, and `CurrentAccess` turns it into the rows this user may reach: see [Protect your own endpoints](/access/endpoints#what-the-user-may-do-here-grant).
 
 ## See also
 
+- [Protect your own endpoints](/access/endpoints): `@ArbacResource`, `@ArbacAction`
 - [Roles and scopes](/access/roles)
 - [Table controllers](/tables/controllers)
 - [Actions](/tables/actions)

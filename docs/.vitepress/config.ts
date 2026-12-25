@@ -57,9 +57,10 @@ const sidebar = [
     ],
   },
   {
-    text: 'Access Control',
+    text: 'Access Control (ARBAC)',
     items: [
       { text: 'Roles', link: '/access/' },
+      { text: 'Protect Your Own Endpoints', link: '/access/endpoints' },
       { text: 'Roles and Scopes in Detail', link: '/access/roles' },
       { text: 'Rules Written by Hand', link: '/access/rules' },
       { text: 'Sign-In with an aooth Server', link: '/access/sign-in' },
@@ -105,7 +106,7 @@ export default defineConfig({
         text: 'Users',
         items: [
           { text: 'Sign-In', link: '/users/' },
-          { text: 'Access Control', link: '/access/' },
+          { text: 'Access Control (ARBAC)', link: '/access/' },
         ],
       },
       {
