@@ -56,17 +56,27 @@ final class SessionFilter extends OncePerRequestFilter {
       if (found == null) {
         Session session = sessions.look(token).orElse(null);
         found = session == null ? null : new SessionAuthentication(session, authorities.of(session));
-        request.setAttribute(FOUND, found);
       }
       if (found == null) {
-        request.setAttribute(REFUSED, true);
-        SecurityContextHolder.clearContext();
+        refuse(request);
       } else {
-        SecurityContext context = SecurityContextHolder.createEmptyContext();
-        context.setAuthentication(found);
-        SecurityContextHolder.setContext(context);
+        accept(request, found);
       }
     }
     chain.doFilter(request, response);
+  }
+
+  /** The request goes on as nobody's. */
+  static void refuse(HttpServletRequest request) {
+    request.removeAttribute(FOUND);
+    request.setAttribute(REFUSED, true);
+    SecurityContextHolder.clearContext();
+  }
+
+  static void accept(HttpServletRequest request, SessionAuthentication found) {
+    request.setAttribute(FOUND, found);
+    SecurityContext context = SecurityContextHolder.createEmptyContext();
+    context.setAuthentication(found);
+    SecurityContextHolder.setContext(context);
   }
 }

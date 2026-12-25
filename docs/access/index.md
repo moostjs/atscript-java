@@ -63,7 +63,7 @@ export interface Staff {
 - Two rows for one user name are an error, not a choice: give that field a unique index.
 - `@arbac.role` is on a text, on a list of texts, or on a `@db.rel.from` relation to a table with one row for each role.
 - The annotations come from `@aooth/arbac-moost/plugin`: add `arbacPlugin()` to the plugins of `atscript.config`.
-- The user is read once per request. `new UserTable<>(…).keeping(Duration.ofSeconds(10))` keeps users for that time; call `changed(name)` after changing one.
+- The user is read once per request, and again if [its body came in late](/users/production#bodies-that-come-in-late). `new UserTable<>(…).keeping(Duration.ofSeconds(10))` keeps users for that time; call `changed(name)` after changing one.
 
 A request from nobody is answered with 401 `ARBAC_NOT_AUTHORIZED`, one that no role allows with 403 `ARBAC_INSUFFICIENT_PRIVILEGES`. A `CurrentSubject` gives `null` for a user who is not there any more: that is the 401 too. What it throws, as when the database is down, is a 500, and the reason is only in the log of the app.
 

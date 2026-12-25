@@ -10,6 +10,8 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
+import org.springframework.core.Ordered;
+import org.springframework.core.annotation.Order;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.AuthenticationManagerResolver;
 import org.springframework.security.authentication.AuthenticationProvider;
@@ -37,6 +39,15 @@ public class AuthAutoConfiguration {
   @ConditionalOnMissingBean
   SessionCookies atscriptSessionCookies(AuthProperties properties) {
     return new SessionCookies(properties);
+  }
+
+  /** (before the roles are asked about the user) */
+  @Bean
+  @Order(Ordered.HIGHEST_PRECEDENCE)
+  @ConditionalOnBean(Sessions.class)
+  SessionCheck atscriptSessionCheck(
+      Sessions sessions, SessionCookies cookies, ObjectProvider<SessionAuthorities> authorities, AuthPaths paths) {
+    return new SessionCheck(sessions, cookies, authorities, paths);
   }
 
   @Bean

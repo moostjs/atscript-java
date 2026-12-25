@@ -8,6 +8,7 @@ import dev.atscript.db.ReadRules;
 import dev.atscript.db.WriteRules;
 import dev.atscript.spring.AtListController;
 import dev.atscript.spring.AtReadOnlyTableController;
+import dev.atscript.spring.LateBodyCheck;
 import dev.atscript.spring.TableGuard;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -38,7 +39,8 @@ import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
  * of others that are annotated for it.
  */
 final class ArbacGuard
-    implements TableGuard, WebMvcConfigurer, HandlerInterceptor, HandlerMethodArgumentResolver {
+    implements TableGuard, LateBodyCheck, WebMvcConfigurer, HandlerInterceptor,
+        HandlerMethodArgumentResolver {
   private final CurrentAccess<?> access;
   private volatile Map<Object, GovernedTable> tables = Map.of();
   private volatile Map<Object, Served> served = Map.of();
@@ -157,9 +159,19 @@ final class ArbacGuard
   @Override
   public boolean preHandle(
       HttpServletRequest request, HttpServletResponse response, Object handler) {
-    if (!(handler instanceof HandlerMethod method)) {
-      return true;
+    if (handler instanceof HandlerMethod method) {
+      check(method);
     }
+    return true;
+  }
+
+  @Override
+  public void checkAgain(HttpServletRequest request, HandlerMethod method) {
+    access.refresh();
+    check(method);
+  }
+
+  private void check(HandlerMethod method) {
     Object controller = TableGuard.controller(method);
     if (controller instanceof AtReadOnlyTableController<?>
         || controller instanceof AtListController<?>) {
@@ -173,13 +185,12 @@ final class ArbacGuard
           access.permissions().require(table, endpoint);
         }
       }
-      return true;
+      return;
     }
     GovernedTable.Name name = names.computeIfAbsent(Asked.of(method), key -> name(method));
     if (name != OPEN) {
       access.require(name.resource(), name.action());
     }
-    return true;
   }
 
   /** (those of the table itself are not: they ask for their rules anyway) */

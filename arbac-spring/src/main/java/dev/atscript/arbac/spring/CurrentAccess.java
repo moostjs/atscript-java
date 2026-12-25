@@ -104,6 +104,22 @@ public final class CurrentAccess<A> {
     return out;
   }
 
+  /**
+   * Has the user looked up again by whatever asks next. For work that takes long, as reading a large body as
+   * a stream, before its result is kept:
+   *
+   * <pre>{@code
+   * access.refresh();
+   * access.require("orders", "import");
+   * }</pre>
+   */
+  public void refresh() {
+    RequestAttributes request = RequestContextHolder.getRequestAttributes();
+    if (request != null) {
+      request.removeAttribute(KEPT, RequestAttributes.SCOPE_REQUEST);
+    }
+  }
+
   private Subject<A> asked() {
     // (what goes wrong here is an error of the server: to sign in again would not help)
     Subject<A> out = subject.get();

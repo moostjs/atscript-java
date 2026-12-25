@@ -61,6 +61,21 @@ public class AtscriptAutoConfiguration {
   }
 
   @Bean
+  LateBodies.Clock atscriptRequestClock() {
+    return new LateBodies.Clock();
+  }
+
+  @Bean
+  LateBodies.Filter atscriptBodyFilter() {
+    return new LateBodies.Filter();
+  }
+
+  @Bean
+  LateBodies atscriptLateBodies(ObjectProvider<LateBodyCheck> checks) {
+    return new LateBodies(checks);
+  }
+
+  @Bean
   TablePaths atscriptTablePaths(
       ObjectProvider<RequestMappingHandlerMapping> mappings,
       ConfigurableListableBeanFactory beans,
