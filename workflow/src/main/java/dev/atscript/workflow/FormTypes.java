@@ -120,8 +120,10 @@ final class FormTypes {
         };
     for (AtNode one : inner) {
       String own = withData(one);
-      if ((own == null ? plain(one) : own) instanceof String id && id.equals(action)
-          || declares(one.type(), action, seen)) {
+      if (own == null) {
+        own = plain(one);
+      }
+      if (own != null && own.equals(action) || declares(one.type(), action, seen)) {
         return true;
       }
     }
