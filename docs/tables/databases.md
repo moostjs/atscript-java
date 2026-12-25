@@ -146,6 +146,8 @@ readings.removeMany(Map.of("sensorId", 7, "at", Map.of("$lt", before)));
 
 A write request is stored as a whole or not at all, with its related rows. `database.transaction(() -> …)` does the same for application code; on SQL databases `@Transactional` works too.
 
+MongoDB does not check references itself: the library looks up the row a foreign key names before it writes. So `$inc`, `$dec` and `$mul` on a foreign key are refused there with 400 `NOT_SUPPORTED`; send the new value instead.
+
 On MongoDB, transactions need a replica set; on a standalone server every write stands alone. MongoDB may run a transaction's work again after a conflict, so the work passed to `database.transaction` must do nothing outside the database that may not happen twice.
 
 ## Encrypted fields
