@@ -280,7 +280,7 @@ public final class Rows<T extends AtModel> {
    * }</pre>
    */
   public Changed updateMany(Map<String, Object> filter, Map<String, Object> patch, Take take) {
-    requests().insertOnly(TableWriter.UNCHANGED);
+    requests().insertOnly(InsertOnly.Write.UPDATE);
     if (writes != WriteRules.ALL) {
       return database.transaction(() -> updateEach(filter, patch, take));
     }
@@ -331,7 +331,7 @@ public final class Rows<T extends AtModel> {
 
   /** Removes some rows of a filter at a time: 0 says that none is left. */
   public long removeMany(Map<String, Object> filter, Take take) {
-    requests().insertOnly(null);
+    requests().insertOnly(InsertOnly.Write.REMOVE_MANY);
     writes.allow(WriteAction.REMOVE);
     RowWriter.Some some = some(filter, take);
     return some.limit() == null
@@ -356,7 +356,7 @@ public final class Rows<T extends AtModel> {
   }
 
   private Changed touch(List<Map<String, Object>> keys, boolean all) {
-    requests();
+    requests().insertOnly(InsertOnly.Write.UPDATE);
     if (scope != null || writes != WriteRules.ALL) {
       throw new UnsupportedOperationException("Rows within a scope cannot be touched");
     }

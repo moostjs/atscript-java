@@ -225,10 +225,22 @@ public final class AtTable {
   }
 
   /**
-   * Whether its rows are only ever inserted and read, as those of {@code @db.mongo.timeseries}: no
-   * request changes or removes one.
+   * Whether its rows are only ever inserted and read, as those of {@code @db.table.appendOnly} and
+   * {@code @db.mongo.timeseries}: no request changes or removes one.
    */
   public boolean insertOnly() {
+    return insertOnlyBy() != null;
+  }
+
+  /** What makes it a table whose rows are only inserted, or null. */
+  InsertOnly insertOnlyBy() {
+    return timeSeries()
+        ? InsertOnly.SERIES
+        : layout.containsKey("appendOnly") ? InsertOnly.APPEND : null;
+  }
+
+  /** Whether it is one of {@code @db.mongo.timeseries}, whose rows have no id. */
+  boolean timeSeries() {
     return layout.containsKey("series");
   }
 

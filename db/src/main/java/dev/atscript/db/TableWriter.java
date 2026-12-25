@@ -29,9 +29,6 @@ import java.util.function.Supplier;
  * ValidationException} for a row that does not match its type. Nothing is stored then.
  */
 public final class TableWriter {
-  static final String UNCHANGED = "its rows are not updated or replaced";
-  private static final String NO_ID = "a row has no id to be deleted by";
-
   private final AtTable table;
   private final Database database;
   private final Clock clock;
@@ -96,19 +93,15 @@ public final class TableWriter {
     writes.allow(WriteAction.INSERT);
     boolean ignore = ignoresConflicts(query);
     List<Map<String, Object>> rows = rows(body, WriteAction.INSERT, reads, writes);
-    if (table.insertOnly()) {
-      insertOnly(
-          ignore
-              ? "an insert cannot ignore conflicts, as the rows have no unique key"
-              : writes.check() == null
-                  ? null
-                  : "an inserted row cannot be read back, as it has no key");
-    }
+    insertOnly(
+        ignore
+            ? InsertOnly.Write.IGNORE
+            : writes.check() == null ? null : InsertOnly.Write.READ_BACK);
     boolean many = body instanceof List;
     Level level = new Level(reads, 0, clock.millis());
     writer.prepareInsert(rows, level, ignore);
-    if (table.insertOnly() && writer.checks().in(rows)) {
-      throw RequestException.insertOnly(table, RelatedChecks.ON_THEIR_OWN, "");
+    if (writer.checks().in(rows)) {
+      InsertOnly.check(table, InsertOnly.Write.NESTED, "");
     }
     // (MongoDB stores no such rows in a transaction)
     boolean single =
@@ -147,7 +140,7 @@ public final class TableWriter {
   public Map<String, Object> replace(Object body, ReadRules reads, WriteRules writes) {
     writes.allow(WriteAction.REPLACE);
     List<Map<String, Object>> rows = rows(body, WriteAction.REPLACE, reads, writes);
-    insertOnly(UNCHANGED);
+    insertOnly(InsertOnly.Write.UPDATE);
     List<RowWriter.Item> items = items(body, rows);
     Set<String> kept = writes.kept();
     if (!kept.isEmpty()) {
@@ -170,7 +163,7 @@ public final class TableWriter {
   public Map<String, Object> update(Object body, ReadRules reads, WriteRules writes) {
     writes.allow(WriteAction.UPDATE);
     List<Map<String, Object>> rows = rows(body, WriteAction.UPDATE, reads, writes);
-    insertOnly(UNCHANGED);
+    insertOnly(InsertOnly.Write.UPDATE);
     List<RowWriter.Item> items = items(body, rows);
     Level level = new Level(reads, 0, clock.millis());
     writer.prepareUpdate(items, level);
@@ -187,29 +180,28 @@ public final class TableWriter {
   /** {@code DELETE /<id>}: removes the row a single value addresses. {@code id} is decoded. */
   public Map<String, Object> remove(String id, ReadRules reads, WriteRules writes) {
     writes.allow(WriteAction.REMOVE);
-    insertOnly(NO_ID);
+    insertOnly(InsertOnly.Write.REMOVE);
     return remove(keys.of(id, RowIdUse.Purpose.REMOVE, reads), reads);
   }
 
   /** {@code DELETE /?a=1&b=2}: removes the row the fields of a key address. */
   public Map<String, Object> removeByKey(String query, ReadRules reads, WriteRules writes) {
     writes.allow(WriteAction.REMOVE);
-    insertOnly(NO_ID);
     Map<String, String> fields = RowKeys.formFields(query == null ? "" : query);
+    insertOnly(InsertOnly.Write.REMOVE);
     return remove(keys.of(fields, RowIdUse.Purpose.REMOVE, reads), reads);
   }
 
   /**
-   * Refuses a write that a table whose rows are only inserted does not take; null for one it does.
-   * None is a part of a transaction, so that all databases refuse the same.
+   * Refuses a write that a table whose rows are only inserted does not take; null for one that all
+   * take.
    */
-  void insertOnly(String reason) {
-    if (!table.insertOnly()) {
-      return;
+  void insertOnly(InsertOnly.Write write) {
+    if (write != null) {
+      InsertOnly.check(table, write, "");
     }
-    if (reason != null || database.inTransaction()) {
-      throw RequestException.insertOnly(
-          table, reason == null ? "it cannot be written inside a transaction" : reason, "");
+    if (table.insertOnly() && database.inTransaction()) {
+      InsertOnly.check(table, InsertOnly.Write.TRANSACTION, "");
     }
   }
 

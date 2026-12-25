@@ -70,7 +70,7 @@ final class Selection {
       }
     }
     add(out, table.preferredId(), open);
-    if (table.dialect().documents() && !table.insertOnly()) {
+    if (table.dialect().documents() && !table.timeSeries()) {
       add(out, List.of("_id"), open);
     }
     Selected selected = table.host().selected(List.copyOf(out), select, rules);
@@ -125,7 +125,7 @@ final class Selection {
 
   /** Whether a column is read unless told otherwise: nothing names a row of a time series. */
   private boolean told(AtColumn column) {
-    return !(table.insertOnly() && table.dialect().documents() && column.path().equals("_id"));
+    return !(table.timeSeries() && table.dialect().documents() && column.path().equals("_id"));
   }
 
   private List<AtColumn> open(ReadRules rules) {

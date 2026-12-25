@@ -2,6 +2,7 @@ package dev.atscript.db;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 
 import dev.atscript.db.GeoSearch.Point;
@@ -66,6 +67,17 @@ class MysqlDialectTest {
             refused(1062, "(conn=12) Duplicate entry 'Ann' for key 'authors_name'"));
     assertEquals(ConstraintViolation.Kind.UNIQUE, twice.kind());
     assertEquals("authors_name", twice.name());
+  }
+
+  @Test
+  void aCheckAndATriggerAreRules() {
+    String check = "CONSTRAINT `positive` failed for `shop`.`items`";
+    assertEquals(check, DIALECT.rule(new SQLException("(conn=7) " + check, "23000", 4025)));
+    assertEquals(
+        "Check constraint 'positive' is violated.",
+        DIALECT.rule(new SQLException("Check constraint 'positive' is violated.", "HY000", 3819)));
+    assertEquals("mine", DIALECT.rule(new SQLException("(conn=7) mine", "45000", 1644)));
+    assertNull(DIALECT.rule(new SQLException("Column 'a' cannot be null", "23000", 1048)));
   }
 
   private static Object read(AtColumn column, String type, Object value) throws SQLException {

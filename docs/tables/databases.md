@@ -138,6 +138,48 @@ MariaDB uses the adapter of MySQL: the generated classes are the same, and so is
 - From MariaDB 11.6.2 on, a transaction that changes a row another one has changed in the meantime is refused with 503 `SERIALIZATION_FAILURE`. The client may send the request again.
 - Leave the SQL mode `ONLY_FULL_GROUP_BY` off, as it is by default: with it MariaDB refuses some sorted totals.
 
+## Append-only tables
+
+For a ledger, an audit log or incoming events: rows are inserted and read, and never changed or deleted.
+
+```as
+@db.table 'ledger_entries'
+@db.table.appendOnly
+export interface LedgerEntry {
+    @meta.id
+    @db.default.uuid
+    id: string
+
+    @db.rel.FK
+    @db.rel.onDelete 'restrict'
+    accountId: Account.id
+
+    amount: decimal
+}
+```
+
+`PUT`, `PATCH` and `DELETE` answer 400 `INSERT_ONLY`, `/meta` does not offer them, and `Rows` refuses them in your own code too. Everything else works as on any table: `$onConflict=ignore`, transactions, rules, and inserting entries together with their account. A write of the account that would change or remove entries is refused.
+
+- A foreign key of such a table cannot `cascade` or `setNull`: the build stops and says so. With `restrict` an account with entries cannot be deleted.
+- It holds for writes through Atscript. SQL of your own is not stopped; for that, use a trigger in the database.
+
+## Rules in the database
+
+A write that a trigger, a `CHECK` or, on MongoDB, the validator of the collection refuses is answered with 409 `RULE_VIOLATION` and a neutral text. What the database said goes to the log. Your own code gets it from the exception:
+
+```java
+try {
+  orders.insert(row);
+} catch (RequestException e) {
+  if ("RULE_VIOLATION".equals(e.body().get("code"))) {
+    log.info("{}", e.getMessage()); // the text of the trigger; e.getCause() is the driver's exception
+  }
+  throw e;
+}
+```
+
+On PostgreSQL, a `RAISE EXCEPTION` with an `ERRCODE` of its own is no such rule: it stays the error of the driver.
+
 ## Time series
 
 A model with `@db.mongo.timeseries` is a time series collection on MongoDB, and an ordinary table with the same rules elsewhere: its rows are inserted and read, and never changed.

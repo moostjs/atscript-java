@@ -41,6 +41,9 @@ final class SqliteDialect extends Dialect {
   /** Twice the radius of the earth, in meters. */
   private static final String DIAMETER = "12742000.0";
 
+  /** What a rule says, inside of the words of the driver. */
+  private static final Pattern OWN = Pattern.compile("(?s)\\[\\w+]\\s.*? \\((.*)\\)");
+
   private static final Pattern UNIQUE = Pattern.compile("UNIQUE constraint failed: ([^)]+)");
 
   private SqliteDialect() {}
@@ -340,6 +343,17 @@ final class SqliteDialect extends Dialect {
   }
 
   // ── Errors ────────────────────────────────────────────────────────────────
+
+  @Override
+  String rule(SQLException e) {
+    String code = e instanceof SQLiteException own ? own.getResultCode().name() : "";
+    if (!code.equals("SQLITE_CONSTRAINT_CHECK") && !code.equals("SQLITE_CONSTRAINT_TRIGGER")) {
+      return null;
+    }
+    String message = String.valueOf(e.getMessage());
+    Matcher own = OWN.matcher(message);
+    return own.matches() ? own.group(1) : message;
+  }
 
   @Override
   RuntimeException refused(Sql sql, SQLException e) {

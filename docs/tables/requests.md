@@ -181,6 +181,8 @@ POST /api/customers
 | a customer with an address that is taken | 409 `CONFLICT`; in `errors`, `UNIQUE` at `email` |
 | an order of a customer that is not there | 400 `FK_VIOLATION`; in `errors`, `FK_MISSING` at `customerId` |
 | `DELETE` a customer who has orders | 409 `CONFLICT`; in `errors`, `FK_RESTRICT` |
+| a change of a row of an [append-only table](/tables/databases#append-only-tables) | 400 `INSERT_ONLY` |
+| a write that a [rule in the database](/tables/databases#rules-in-the-database) refuses | 409 `RULE_VIOLATION` |
 | `query?nme=Ann` | 400 `UNKNOWN_FIELD` |
 | `one/99` | 404 `NOT_FOUND` |
 | a filter by a relation without `@db.rel.filterable` | 400 `RELATION_NOT_FILTERABLE` |

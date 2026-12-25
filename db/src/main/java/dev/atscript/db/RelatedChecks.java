@@ -23,7 +23,6 @@ import static dev.atscript.db.RelatedEntries.together;
 import static dev.atscript.db.RelatedEntries.with;
 
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.IdentityHashMap;
@@ -44,10 +43,6 @@ final class RelatedChecks {
     /** What a row in between holds to link an existing row, by the entry that names it. */
     final Map<Object, Object> links = new IdentityHashMap<>();
   }
-
-  /** Why rows of a table that are only inserted are no related rows of a write. */
-  static final String ON_THEIR_OWN =
-      "its rows and related rows are written on their own, not in one nested write";
 
   /** The changes of rows referred to; {@code index} is the place of the row that refers to it. */
   record Patches(AtTable.Relation relation, List<Integer> index, List<Map<String, Object>> rows) {}
@@ -134,13 +129,27 @@ final class RelatedChecks {
     return writers.of(target);
   }
 
-  /** Rows that are only ever inserted are not a part of a nested write, which is one transaction. */
-  private void refuseInsertOnly(AtTable.Relation relation) {
-    AtTable between = relation.via() == null ? null : table.between(relation);
-    for (AtTable one : Arrays.asList(table.related(relation), between)) {
-      if (one != null && one.insertOnly()) {
-        throw RequestException.insertOnly(one, ON_THEIR_OWN, relation.name());
-      }
+  /** Rows of a time series are not a part of a nested write, which is one transaction. */
+  private void refuseSeries(AtTable.Relation relation) {
+    InsertOnly.check(table.related(relation), InsertOnly.Write.NESTED, relation.name());
+    if (relation.via() != null) {
+      InsertOnly.check(table.between(relation), InsertOnly.Write.NESTED, relation.name());
+    }
+  }
+
+  /**
+   * Rows that are only inserted are not changed or removed through others either. A list put in
+   * place of the stored one counts as removing, whatever is stored.
+   */
+  private void refuseChanges(Share share, boolean removes) {
+    AtTable.Relation relation = share.relation;
+    if (!share.replace.isEmpty() || !share.patch.isEmpty() || removes && from(relation)) {
+      InsertOnly.check(
+          table.related(relation), InsertOnly.Write.NESTED_CHANGE, relation.name());
+    }
+    if (removes && relation.via() != null) {
+      InsertOnly.check(
+          table.between(relation), InsertOnly.Write.NESTED_CHANGE, relation.name());
     }
   }
 
@@ -180,7 +189,7 @@ final class RelatedChecks {
         continue;
       }
       if (given(rows, relation)) {
-        refuseInsertOnly(relation);
+        refuseSeries(relation);
       }
       RowWriter writer = writer(relation, rows);
       if (writer == null) {
@@ -313,7 +322,7 @@ final class RelatedChecks {
   Plan plan(List<Map<String, Object>> rows, WriteMode mode, Level level) {
     for (AtTable.Relation relation : table.relations()) {
       if (!to(relation) && carry(rows, relation)) {
-        refuseInsertOnly(relation);
+        refuseSeries(relation);
         requireKeyLinks(relation, rows);
       }
     }
@@ -516,6 +525,7 @@ final class RelatedChecks {
       out.add(share);
       List<String> key = writer.table().primaryKey();
       Set<String> owned = plan == null ? null : plan.owned.getOrDefault(relation.name(), Set.of());
+      boolean removes = false;
       for (Map<String, Object> row : rows) {
         if (to(relation)) {
           Map<String, Object> target = target(row, relation);
@@ -525,6 +535,8 @@ final class RelatedChecks {
           continue;
         }
         Map<String, List<?>> ops = ops(row.get(relation.name()), mode);
+        removes |=
+            ops.containsKey("$replace") || !ops.getOrDefault("$remove", List.of()).isEmpty();
         for (String op : List.of("$replace", "$insert", "$update", "$upsert")) {
           for (Map<String, Object> entry : objects(ops.get(op))) {
             WriteMode as;
@@ -545,6 +557,7 @@ final class RelatedChecks {
           }
         }
       }
+      refuseChanges(share, removes);
     }
     return out;
   }
@@ -653,7 +666,7 @@ final class RelatedChecks {
           continue;
         }
         if (!to(relation)) {
-          refuseInsertOnly(relation);
+          refuseSeries(relation);
           requireKeyLinks(relation, rows);
         } else if (mode == WriteMode.REPLACE) {
           requireReferredKeys(relation, rows);

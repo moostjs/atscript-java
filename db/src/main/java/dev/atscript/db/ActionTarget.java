@@ -159,7 +159,8 @@ public final class ActionTarget {
       out.put("code", code);
     }
     // (rows that fail together have one cause: it is told once)
-    if (((Number) body.get("statusCode")).intValue() >= 500
+    if ((((Number) body.get("statusCode")).intValue() >= 500 || error.getCause() != null
+            && error instanceof RequestException)
         && logged.add(List.of(error.getClass(), String.valueOf(error.getMessage())))) {
       LOG.log(Logger.Level.ERROR, "Action \"" + run.action.name + "\" failed", error);
     }

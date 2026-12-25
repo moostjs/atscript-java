@@ -239,6 +239,8 @@ export interface TTableLayout {
   /** Not for views. */
   writes?: TWriteLayout
   series?: TSeriesLayout
+  /** `@db.table.appendOnly`: its rows are only ever inserted and read. */
+  appendOnly?: 1
   /** `@db.mongo.capped`: MongoDB writes to such a collection in no transaction. */
   capped?: 1
   /** The field with `@meta.id` where the collection has a key of its own: what an insert answers with. */
@@ -449,6 +451,7 @@ function layoutOf(
     ...(table.isWritable ? { entry: { target: nodeOf(table.entryTable.type), own: [...db.writableViewReadOnlyFields(type)] } } : {}),
     ...(table.isView ? {} : { writes: writesOf(table, db, space, nodeOf) }),
     ...(table.timeSeries ? { series: seriesOf(table, documents) } : {}),
+    ...(table.appendOnly ? { appendOnly: 1 as const } : {}),
     ...(documents && type.metadata.has('db.mongo.capped') ? { capped: 1 as const } : {}),
     ...toldOf(table),
     ...(search.length > 0 ? { search } : {}),

@@ -20,8 +20,13 @@ public final class RequestException extends RuntimeException {
   private final transient Map<String, Object> body;
 
   private RequestException(int status, String message, Map<String, Object> body) {
+    this(status, message, body, null);
+  }
+
+  private RequestException(
+      int status, String message, Map<String, Object> body, Throwable cause) {
     // (an answer, not a fault: no stack trace)
-    super(message, null, false, false);
+    super(message, cause, false, false);
     this.status = status;
     this.body = body;
   }
@@ -164,6 +169,17 @@ public final class RequestException extends RuntimeException {
     return new RequestException(500, message, body);
   }
 
+  /**
+   * A trigger, a CHECK or a validator of the database refused the write. The client learns no more
+   * than that; what the database said is the message, for the application and the log.
+   */
+  static RequestException rule(String message, Throwable cause) {
+    String told = "A rule of the database refused the write";
+    Map<String, Object> body =
+        conflict("RULE_VIOLATION", List.of(entry("", told, "RULE_VIOLATION", null))).body();
+    return new RequestException(409, message, body, cause);
+  }
+
   /** There is no such place to look things up in. */
   static RequestException badIndex(String path, String message) {
     return of(
@@ -185,10 +201,8 @@ public final class RequestException extends RuntimeException {
     return badRequest(path, message, "NOT_SUPPORTED", null);
   }
 
-  /** Rows of a {@code @db.mongo.timeseries} table are inserted and read, and no more. */
-  static RequestException insertOnly(AtTable table, String reason, String path) {
-    String message =
-        "Table \"" + table.name() + "\" is insert-only (@db.mongo.timeseries): " + reason;
+  /** The rows of the table are inserted and read, and no more. */
+  static RequestException insertOnly(String message, String path) {
     return of(
         400, "Bad Request", message, "INSERT_ONLY",
         List.of(entry(path, message, "INSERT_ONLY", null)));
@@ -231,9 +245,9 @@ public final class RequestException extends RuntimeException {
     return "".equals(path) ? relation : relation + "." + path;
   }
 
-  /** The refusal of a related row, told from the row that holds it. */
+  /** The refusal of a related row, told from the row that holds it. (A rule names no row.) */
   RequestException below(String relation) {
-    if (!(body.get("errors") instanceof List<?> errors)) {
+    if (getCause() != null || !(body.get("errors") instanceof List<?> errors)) {
       return this;
     }
     List<Map<String, Object>> told = new ArrayList<>();

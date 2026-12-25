@@ -1,5 +1,6 @@
 package dev.atscript.db;
 
+import com.mongodb.client.MongoClient;
 import java.time.Clock;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -97,6 +98,45 @@ public final class Tables {
 
   public <T> T transaction(java.util.function.Supplier<T> work) {
     return database.transaction(work);
+  }
+
+  /** Puts a rule into the database itself: a trigger, or by {@code client} the validator of a collection. */
+  public void refuseNegative(AtTable table, String column, String words, MongoClient client) {
+    String name = table.name();
+    if (database instanceof MongoDatabase mongo) {
+      Document not = new Document("$exists", false);
+      String of = mongo.collection(name).getNamespace().getDatabaseName();
+      client.getDatabase(of).runCommand(
+          new Document("collMod", name)
+              .append(
+                  "validator",
+                  new Document(
+                      "$or",
+                      List.of(
+                          new Document(column, new Document("$gte", 0)),
+                          new Document(column, not)))));
+      return;
+    }
+    if (table.dialect() instanceof PostgresDialect) {
+      run("CREATE OR REPLACE FUNCTION own_rule() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW."
+          + column + " < 0 THEN RAISE EXCEPTION '" + words + "'; END IF; RETURN NEW; END $$");
+      run("CREATE TRIGGER own_rule BEFORE INSERT OR UPDATE ON " + name
+          + " FOR EACH ROW EXECUTE FUNCTION own_rule()");
+      return;
+    }
+    boolean sqlite = table.dialect() instanceof SqliteDialect;
+    for (String on : List.of("INSERT", "UPDATE")) {
+      String when = "NEW." + column + " < 0";
+      run("CREATE TRIGGER own_rule_" + on + " BEFORE " + on + " ON " + name
+          + (sqlite
+              ? " WHEN " + when + " BEGIN SELECT RAISE(ABORT, '" + words + "'); END"
+              : " FOR EACH ROW BEGIN IF " + when + " THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '"
+                  + words + "'; END IF; END"));
+    }
+  }
+
+  private void run(String sql) {
+    database.update(new Sql(sql, List.of()));
   }
 
   // ── MongoDB ───────────────────────────────────────────────────────────────

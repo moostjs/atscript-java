@@ -163,7 +163,15 @@ public final class JdbcDatabase implements Database {
 
   private RuntimeException refused(Sql sql, SQLException e) {
     // (null: there was no connection)
-    return dialect == null ? new DatabaseException(sql, e) : dialect.refused(sql, e);
+    if (dialect == null) {
+      return new DatabaseException(sql, e);
+    }
+    RuntimeException refused = dialect.refused(sql, e);
+    String rule =
+        refused instanceof ConstraintViolation || sql.text().startsWith("SELECT")
+            ? null
+            : dialect.rule(e);
+    return rule == null ? refused : RequestException.rule(rule, e);
   }
 
   private void ready(Connection connection) throws SQLException {

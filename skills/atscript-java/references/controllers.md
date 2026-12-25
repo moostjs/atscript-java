@@ -50,6 +50,7 @@ Filters, `$with`, `$select`, operators of a PATCH: skill `moostjs/atscript-db`. 
 | 9 | `resolveRowIds` returns one id for each, in the same order, unknown ones unchanged; look up with `use.within(filter)`, or a hidden row takes the place of a visible one. It is not called for the rows of a PUT or PATCH. |
 | 10 | On MongoDB `$inc`, `$dec`, `$mul` on a foreign key are refused: send the value. |
 | 11 | `@db.mongo.timeseries` tables are only inserted into and read (400 `INSERT_ONLY`), and `WriteRules.check()` refuses every write there: use `guard()`. |
+| 12 | `@db.table.appendOnly` tables take inserts and reads only (400 `INSERT_ONLY` for the rest), from clients, through related rows and from `Rows`. Their foreign keys need `@db.rel.onDelete 'restrict'`. SQL of the app is not stopped. |
 
 ## Errors
 
@@ -63,6 +64,7 @@ Filters, `$with`, `$select`, operators of a PATCH: skill `moostjs/atscript-db`. 
 | 400 `FK_VIOLATION`, `FK_MISSING` at the field | the row it refers to is not there |
 | 404 `NOT_FOUND` | no such row for this user |
 | 409 `CONFLICT` with `UNIQUE`, `FK_RESTRICT` | a taken key; rows still refer to it |
+| 409 `RULE_VIOLATION` | a trigger, `CHECK` or MongoDB validator refused the write; its text is in the log, and in `getMessage()` of the `RequestException` |
 
 An exception of the app: throw `ValidationException` for the 400 of a form, or Spring's `ResponseStatusException`.
 

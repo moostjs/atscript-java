@@ -311,6 +311,15 @@ final class PostgresDialect extends Dialect {
         server.getConstraint(), columns, null, e);
   }
 
+  /** (a trigger that gives its error a code of its own means that one) */
+  @Override
+  String rule(SQLException e) {
+    ServerErrorMessage server = e instanceof PSQLException pg ? pg.getServerErrorMessage() : null;
+    return server != null && ("23514".equals(e.getSQLState()) || "P0001".equals(e.getSQLState()))
+        ? server.getMessage()
+        : null;
+  }
+
   @Override
   RuntimeException refused(Sql sql, SQLException e) {
     ServerErrorMessage server = e instanceof PSQLException pg ? pg.getServerErrorMessage() : null;

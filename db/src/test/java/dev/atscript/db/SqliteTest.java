@@ -1,11 +1,15 @@
 package dev.atscript.db;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.zaxxer.hikari.HikariDataSource;
 import dev.atscript.AtGraph;
+import dev.atscript.AtModel;
+import dev.atscript.AtType;
+import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.time.Clock;
 import java.util.ArrayList;
@@ -17,9 +21,12 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.function.Executable;
 
 /** What the recorded answers of SQLite do not show: several connections, and transactions. */
 class SqliteTest {
+  private record Any(Map<String, Object> toMap) implements AtModel {}
+
   private static AtTable table(String name) throws Exception {
     AtGraph graph = AtGraph.parse(Files.readString(SqliteTables.DIR.resolve("graph.json")));
     String[] parts = name.split("#");
@@ -103,6 +110,61 @@ class SqliteTest {
     }
     try (HikariDataSource source = SqliteTables.source("?foreign_keys=true")) {
       assertEquals(1L, one(new JdbcDatabase(source, theirs), table, "1").get("id"));
+    }
+  }
+
+  /** The client learns that a rule refused, and only the application what it says. */
+  @Test
+  void aTriggerThatRefusesAnswers409() throws Exception {
+    AtTable table = table("orders.as#Team");
+    try (HikariDataSource source = SqliteTables.source("")) {
+      Database database = new JdbcDatabase(source, null, TableReaderTest.CIPHER);
+      database.update(
+          new Sql(
+              "CREATE TRIGGER own BEFORE UPDATE ON teams WHEN NEW.name = 'no'"
+                  + " BEGIN SELECT RAISE(ABORT, 'not (this) one'); END",
+              List.of()));
+      TableWriter writer = new TableWriter(table, database);
+      RequestException refused =
+          assertThrows(
+              RequestException.class,
+              () ->
+                  writer.update(
+                      new LinkedHashMap<>(Map.of("id", 1, "name", "no")),
+                      ReadRules.ALL,
+                      WriteRules.ALL));
+      assertEquals(409, refused.status());
+      assertEquals("RULE_VIOLATION", refused.body().get("code"));
+      assertEquals("not (this) one", refused.getMessage());
+      assertTrue(refused.getCause() instanceof java.sql.SQLException);
+      assertFalse(refused.body().toString().contains("this"), refused.body().toString());
+      assertEquals(refused.body(), refused.below("team").body());
+    }
+  }
+
+  /** What no request asks for: writes of the application by a filter. */
+  @Test
+  void theApplicationChangesNoAppendOnlyRowsEither() throws Exception {
+    AtTable table = table("writeonce.as#Entry");
+    try (HikariDataSource source = SqliteTables.source("")) {
+      Database database = new JdbcDatabase(source, null, TableReaderTest.CIPHER);
+      Rows<?> rows = Rows.of(new AtType<>(Any.class, table.type(), row -> new Any(Map.of())), database);
+      Map<String, Object> first = Map.of("id", 1);
+      for (Executable write :
+          List.<Executable>of(
+              () -> rows.updateMany(first, Map.of("note", "x")),
+              () -> rows.removeMany(first),
+              () -> rows.removeMany(Map.of()),
+              () -> rows.touch(List.of(first)),
+              () -> database.transaction(() -> rows.removeMany(first)))) {
+        RequestException refused = assertThrows(RequestException.class, write);
+        assertEquals("INSERT_ONLY", refused.body().get("code"));
+      }
+      database.transaction(
+          () ->
+              rows.insert(
+                  Map.of("id", 101, "accountId", 1, "ref", "new", "amount", new BigDecimal(1))));
+      assertEquals(1, rows.count(Map.of("ref", "new")));
     }
   }
 

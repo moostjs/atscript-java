@@ -545,9 +545,22 @@ final class MysqlDialect extends Dialect {
 
   // ── Errors ────────────────────────────────────────────────────────────────
 
+  private static String message(SQLException e) {
+    return OF_DRIVER.matcher(String.valueOf(e.getMessage())).replaceFirst("");
+  }
+
+  /** (a CHECK of MySQL, one of MariaDB, and what a trigger says with SIGNAL) */
+  @Override
+  String rule(SQLException e) {
+    int code = e.getErrorCode();
+    return code == 3819 || code == 4025 || code == 1644 || "45000".equals(e.getSQLState())
+        ? message(e)
+        : null;
+  }
+
   @Override
   RuntimeException refused(Sql sql, SQLException e) {
-    String message = OF_DRIVER.matcher(String.valueOf(e.getMessage())).replaceFirst("");
+    String message = message(e);
     int code = e.getErrorCode();
     return switch (code) {
       case 1062, 1586 -> {

@@ -141,6 +141,10 @@ const MAKE: Record<string, (i: number) => Record<string, unknown>> = {
   Board: i => ({ id: i + 1, title: words(3), note: maybe(words(6)), about: maybe({ text: maybe(words(4)) }), parts: maybe([{ name: words(2) }, { name: words(1) }]), stars: pick([12, 39, 3]) }),
   Meter: i => ({ id: i + 1, name: pick(TEXTS) }),
   Reading: i => ({ at: 1767225600000 + pick([0, 0, 3600000, -1, 86400000, 40 * 86400000]), meterId: 1 + (i % 7), kind: pick(['a', 'b', 'A']), value: pick(NUMBERS), note: maybe(pick(TEXTS)) }),
+  Account: i => ({ id: i + 1, name: `a${i}` }),
+  Stamp: i => ({ id: i + 1, text: TEXTS[i % TEXTS.length] || 'x' }),
+  Entry: i => ({ id: i + 1, accountId: 1 + (i % 7), ref: `r${i}`, amount: ['0', '12.50', '-3'][i % 3], ...(i % 2 ? { note: 'n' } : {}) }),
+  AccountStamp: i => ({ accountId: 1 + i, stampId: 1 + (i % 5) }),
   Swatch: i => ({ id: i + 1, brand: pick(['acme', 'ACME', 'Acme']), color: pick(['red', 'RED', 'Red', 'blue', 'a.b']), shade: maybe(pick(['é', 'E', 'e', 'É', 'z'])), size: pick(['s', 'S', 'm']) }),
   Seal: i => ({ id: i + 1, title: words(3), secret: maybe(words(3)) }),
   Idea: i => ({
@@ -359,6 +363,29 @@ export const liveWrites: Record<string, Array<[string, string, unknown?]>> = {
     ]),
     ['PATCH', '/', { code: null, text: 'x' }], ['PUT', '/', { code: null, text: 'x' }],
   ],
+  'writeonce.as#Entry': [
+    ['POST', '/', { id: 101, accountId: 1, ref: 'new', amount: '1' }], ['POST', '/', { id: 1, accountId: 1, ref: 'new', amount: '1' }], ['POST', '/', { id: 101, accountId: 1, ref: 'r1', amount: '1' }],
+    ['POST', '/?$onConflict=ignore', [{ id: 101, accountId: 1, ref: 'r1', amount: '1' }, { id: 102, accountId: 1, ref: 'new', amount: '1' }]],
+    ['POST', '/', { id: 101, ref: 'new', amount: '1', account: { id: 101, name: 'x' } }],
+    ['PATCH', '/', { id: 1, note: 'x' }], ['PATCH', '/', { id: 1, account: { name: 'x' } }], ['PATCH', '/', [{ id: 1, note: 'x' }]], ['PATCH', '/', { id: 999, note: 'x' }], ['PATCH', '/', { id: 'x' }],
+    ['PUT', '/', { id: 1, accountId: 1, ref: 'r0', amount: '1' }], ['DELETE', '/1'], ['DELETE', '/nope'], ['DELETE', '/?id=1'], ['DELETE', '/?nope=1'], ['DELETE', '/?ref=r1'],
+  ],
+  'writeonce.as#AccountStamp': [
+    ['POST', '/', { accountId: 1, stampId: 9 }], ['PUT', '/', { accountId: 1, stampId: 1 }], ['DELETE', '/?accountId=1&stampId=1'],
+  ],
+  'writeonce.as#Account': [
+    ['POST', '/', { id: 101, name: 'x', entries: [{ id: 101, ref: 'new', amount: '1' }], stamps: [{ id: 1 }, { id: 101, text: 'new' }] }], ['POST', '/', { id: 101, name: 'x', entries: [{ id: 1, ref: 'new', amount: '1' }] }],
+    ['PUT', '/', { id: 1, name: 'x', entries: [] }], ['PUT', '/', { id: 1, name: 'x', stamps: [] }], ['PUT', '/', { id: 1, name: 'x', stamps: [{ id: 1 }] }], ['PUT', '/', { id: 101, name: 'x', entries: [{ id: 101, ref: 'new', amount: '1' }] }],
+    ['PUT', '/', { id: 1, name: 'x' }], ['PUT', '/', { id: 1, name: 'x', entries: null }],
+    ...['entries', 'stamps'].flatMap((name): Array<[string, string, unknown?]> => {
+      const made = name === 'entries' ? { id: 101, ref: 'new', amount: '1' } : { id: 101, text: 'new' }
+      return [
+        { $insert: [made] }, { $upsert: [made] }, { $upsert: [{ id: 1, note: 'x' }] }, { $upsert: [{ id: 2 }] }, { $update: [{ id: 1, note: 'x' }] }, { $update: [{ id: 1, text: 'x' }] }, { $update: [{ id: 2 }] }, { $remove: [{ id: 1 }] }, { $remove: [] },
+        { $replace: [] }, { $replace: [made] }, { $insert: [made], $remove: [{ id: 1 }] }, { $insert: [] }, [], [made],
+      ].map(ops => ['PATCH', '/', { id: 1, name: 'x', [name]: ops }])
+    }),
+    ['DELETE', '/1'], ['DELETE', '/60'],
+  ],
   'orders.as#Team': [
     ['DELETE', '/1'], ['DELETE', '/60'], ['PATCH', '/', { id: 1, name: 'x' }], ['POST', '/', { id: 1, name: 'x' }],
     ['POST', '/', [{ id: 101, name: 'x' }, { id: 1, name: 'x' }]], ['POST', '/?$onConflict=ignore', [{ id: 101, name: 'x' }, { id: 1, name: 'x' }]],
@@ -392,7 +419,7 @@ export const liveWrites: Record<string, Array<[string, string, unknown?]>> = {
 
 async function clear(driver: PgDriver): Promise<void> {
   await driver.exec('DROP VIEW IF EXISTS ticket_rows, agent_load, meter_days, swatch_rows, vip_parcels, parcel_totals')
-  await driver.exec('DROP TABLE IF EXISTS tickets, agents, customers, coupons, tasks, teams, authors, tags, book_tags, shelves, copies, marks, clients, people, projects, memberships, stages, checks, remarks, reviews, articles, writers, badges, sales, places, vaults, memos, readings, meters, swatches, parcels, __atscript_control, __atscript_counters CASCADE')
+  await driver.exec('DROP TABLE IF EXISTS tickets, agents, customers, coupons, tasks, teams, authors, tags, book_tags, shelves, copies, marks, clients, people, projects, memberships, stages, checks, remarks, reviews, articles, writers, badges, sales, places, vaults, memos, readings, meters, swatches, parcels, entries, account_stamps, stamps, accounts, __atscript_control, __atscript_counters CASCADE')
   await driver.exec('DROP SCHEMA IF EXISTS warehouse CASCADE; CREATE SCHEMA warehouse')
   await driver.exec('DROP SCHEMA IF EXISTS library CASCADE; CREATE SCHEMA library')
 }

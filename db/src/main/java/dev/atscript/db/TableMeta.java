@@ -131,7 +131,7 @@ public final class TableMeta {
     crud.put("query", QUERY_CONTROLS.stream().filter(name -> !without.contains(name)).toList());
     crud.put("pages", PAGES_CONTROLS.stream().filter(name -> !without.contains(name)).toList());
     // (one that only reads offers it all the same, as the other side does)
-    if (!table.insertOnly() || !writes.contains(WriteAction.INSERT)) {
+    if (!table.timeSeries() || !writes.contains(WriteAction.INSERT)) {
       crud.put("one", ONE_CONTROLS);
     }
     if (table.geo().any(rules)) {
@@ -143,7 +143,7 @@ public final class TableMeta {
       }
       crud.put(
           action.name().toLowerCase(Locale.ROOT),
-          action == WriteAction.INSERT && !table.insertOnly() ? List.of("onConflict") : List.of());
+          action == WriteAction.INSERT && !table.timeSeries() ? List.of("onConflict") : List.of());
     }
     out.put("crud", crud);
     if (table.versionColumn() != null) {

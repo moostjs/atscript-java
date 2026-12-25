@@ -21,6 +21,7 @@ import java.util.Set;
 import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import org.bson.Document;
 import org.bson.types.Decimal128;
 
@@ -33,6 +34,9 @@ final class MongoStore extends RowStore {
   private static final Pattern INDEX =
       Pattern.compile("index: (\\S+)(?: collation: .*)? dup key", Pattern.DOTALL);
   private static final int DUPLICATE = 11000;
+
+  /** The validator of the collection refused a document. */
+  private static final int INVALID = 121;
 
   /** The keys to look for, and the documents to change, in one question. */
   private static final int MAX_KEYS = 1000;
@@ -89,14 +93,17 @@ final class MongoStore extends RowStore {
   }
 
   private RuntimeException broken(MongoException e) {
-    boolean duplicate = e.getCode() == DUPLICATE;
+    Set<Integer> codes = Set.of(e.getCode());
     if (e instanceof MongoBulkWriteException bulk) {
-      duplicate =
+      codes =
           bulk.getWriteConcernError() == null
-              && !bulk.getWriteErrors().isEmpty()
-              && bulk.getWriteErrors().stream().allMatch(error -> error.getCode() == DUPLICATE);
+              ? bulk.getWriteErrors().stream().map(BulkWriteError::getCode).collect(Collectors.toSet())
+              : Set.of();
     }
-    if (!duplicate) {
+    if (codes.contains(INVALID) && Set.of(INVALID, DUPLICATE).containsAll(codes)) {
+      return RequestException.rule(String.valueOf(e.getMessage()), e);
+    }
+    if (!codes.equals(Set.of(DUPLICATE))) {
       return e;
     }
     Matcher index = INDEX.matcher(String.valueOf(e.getMessage()));

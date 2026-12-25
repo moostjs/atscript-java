@@ -251,6 +251,11 @@ abstract class Dialect {
    */
   abstract RuntimeException refused(Sql sql, SQLException e);
 
+  /** What a trigger or a CHECK said when it refused a write, or null when it was none. */
+  String rule(SQLException e) {
+    return null;
+  }
+
   /** Half a character cannot be stored: the replacement character is, as Node does it. */
   static String wellFormed(String text) {
     StringBuilder out = null;
