@@ -284,16 +284,22 @@ function met(token: string, trigger: string) {
 const value: Record<string, () => unknown> = {
   NameForm: () => ({ name: pick(['Ann', ' Bob ', 'x', 'A name too long', 5]), ...(chance(0.8) ? { count: pick([1, 2, 1.5]) } : {}) }),
   ActionForm: () => ({ code: pick(['123', '', '9']), ...(chance(0.4) ? { email: pick(['a@b.co', 'no']) } : {}), address: { city: 'Rome', ...(chance(0.3) ? { zip: 1 } : {}), ...(chance(0.3) ? { other: 1 } : {}) } }),
-  DraftForm: () => ({ ...(chance(0.8) ? { title: pick(['A book', 'x']) } : {}), ...(chance(0.7) ? { pages: pick([3, 0]) } : {}) }),
+  DraftForm: () => {
+    const draft: Record<string, unknown[]> = {
+      title: ['A book', 'A book', 'x', ''], pages: [3, 3, 0, null, ''], mail: ['a@b.co', '', 'no', null], size: ['s', '', null, 'x', false], price: ['1.5', '', null, 'x'], nick: ['Al', '', null, 'x'], terms: [true, false, null, ''],
+      guests: [[{ name: 'Ann', age: 3 }], [], [{ name: '', age: null }], [{ name: 'Ann' }, {}], [{ name: 5 }], null, ''], spot: [[1, 2], [1, null], ['', 2], [1], null], contact: ['x', '', { phone: '12345' }, { phone: '' }, { phone: 'x' }, null],
+    }
+    return Object.fromEntries(Object.entries(draft).filter(() => chance(0.7)).map(([name, list]) => [name, chance(0.5) ? list[0] : pick(list)]))
+  },
   OrderForm: () => ({ item: pick(['tea', 'coffee', 'beer']), role: pick([1, 2, 'x']) }),
 }
 const FITS: Record<string, () => unknown> = {
   NameForm: () => ({ name: pick(['Ann', ' Bob ']), count: 2 }),
   ActionForm: () => ({ code: '123', address: { city: 'Rome', more: true } }),
-  DraftForm: () => ({ title: 'A book', pages: 3 }),
+  DraftForm: () => ({ title: 'A book', pages: 3, mail: 'a@b.co', size: 's', price: '1.5', nick: null, terms: true, guests: [{ name: 'Ann', age: 3 }], spot: [1, 2], contact: { phone: '12345' } }),
   OrderForm: () => ({ item: 'tea', role: 2 }),
 }
-const ACTIONS: Record<string, string[]> = { NameForm: ['skip'], ActionForm: ['resend', 'skip', 'lookup', 'row'], DraftForm: ['save', 'forget', 'cancel'], OrderForm: ['x'] }
+const ACTIONS: Record<string, string[]> = { NameForm: ['skip'], ActionForm: ['resend', 'skip', 'lookup', 'row'], DraftForm: ['save', 'save', 'save', 'forget', 'cancel', 'call'], OrderForm: ['x'] }
 
 /** Which form the client of a token was asked for. */
 const forms = new Map<string, string>()

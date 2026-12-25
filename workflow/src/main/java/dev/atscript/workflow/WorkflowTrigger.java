@@ -48,6 +48,9 @@ public final class WorkflowTrigger {
 
   private static final String RESTORES = "restores";
   private static final String OUTLET = "outlet";
+  /** What is told of a workflow that waits, and an outlet that says nothing. */
+  private static final Map<String, Object> ELSEWHERE = Map.of("waiting", true);
+
   private static final List<String> MARKERS =
       List.of("inputRequired", "finished", "error", "sent", OUTLET);
 
@@ -266,7 +269,9 @@ public final class WorkflowTrigger {
 
     /** An answer of the app's own is told from one of a workflow that goes on. */
     private static Object wrapped(Object body) {
-      if (!(body instanceof Map<?, ?> map) || MARKERS.stream().anyMatch(map::containsKey)) {
+      if (!(body instanceof Map<?, ?> map)
+          || map.equals(ELSEWHERE)
+          || MARKERS.stream().anyMatch(map::containsKey)) {
         return body;
       }
       Map<String, Object> out = new LinkedHashMap<>();
@@ -491,7 +496,7 @@ public final class WorkflowTrigger {
       String whole = pause.strategy() + "." + raw;
       Object delivered = outlet.tell(pause, whole);
       told = outlet.elsewhere();
-      Object value = delivered == null ? Map.of("waiting", true) : delivered;
+      Object value = delivered == null ? ELSEWHERE : delivered;
       value = answers.apply(value, new About(flow, pause.outlet(), context));
       if (told) {
         dropsCookie = fromCookie && used != null;

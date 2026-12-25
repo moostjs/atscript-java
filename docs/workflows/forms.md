@@ -108,7 +108,9 @@ void code(SignUp signUp, @StepInput FormInput<CodeForm> form, StepRun<SignUp> ru
 | `value()` | the generated record | throws | throws |
 | `values()` | all values, as a map | null | those filled in so far, checked |
 
-An action the form does not have is refused. A step that takes the form itself, not a `FormInput`, refuses all of them: the user reads why in the form. A form with `@wf.action.withData` has to be taken as a `FormInput`, or the app does not start.
+With an action that brings data, fields that are still empty are no error: a missing one, an empty text, a box that is not ticked, a list with too few rows. They are in `values()` as they were sent, so check the form again before you use it as a whole.
+
+An action the form does not have is refused, and so is one in a row of a list: the form could not tell which row. A step that takes the form itself, not a `FormInput`, refuses all of them: the user reads why in the form. A form with `@wf.action.withData` has to be taken as a `FormInput`, or the app does not start.
 
 ## Other languages
 

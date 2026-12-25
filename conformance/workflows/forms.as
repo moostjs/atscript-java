@@ -54,6 +54,35 @@ export interface DraftForm {
     @expect.min 1
     pages: number
 
+    mail: string.email
+
+    size: 's' | 'm'
+
+    price: decimal
+
+    @expect.minLength 2
+    nick: string | null
+
+    @meta.required 'Accept them'
+    terms: boolean
+
+    @expect.minLength 1
+    guests: {
+        @meta.required 'Name the guest'
+        name: string
+        age: number
+    }[]
+
+    spot: [number, number]
+
+    contact: {
+        @expect.minLength 3, 'Too short'
+        phone: string
+
+        @ui.form.action 'call', 'Call'
+        call: ui.action
+    } | string
+
     @wf.action.withData 'save'
     save: ui.action
 

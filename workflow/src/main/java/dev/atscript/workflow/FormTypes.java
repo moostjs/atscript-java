@@ -87,6 +87,47 @@ final class FormTypes {
         });
   }
 
+  private static String withData(AtNode field) {
+    return field.meta(WITH_DATA) instanceof String action && !action.isEmpty() ? action : null;
+  }
+
+  private static String plain(AtNode field) {
+    Object action = field.meta(ACTION);
+    if (action instanceof Map<?, ?> labelled) {
+      action = labelled.get("id");
+    }
+    return action instanceof String id && !id.isEmpty() ? id : null;
+  }
+
+  /**
+   * Whether the action is somewhere in the form, in a row of a list or a variant of a union too. Those
+   * are no actions of the form: it could not tell which row.
+   */
+  static boolean declares(AtNode form, Object action) {
+    return declares(form.type(), action, Collections.newSetFromMap(new IdentityHashMap<>()));
+  }
+
+  private static boolean declares(AtDef def, Object action, Set<AtDef> seen) {
+    if (!seen.add(def)) {
+      return false;
+    }
+    List<AtNode> inner =
+        switch (def.kind()) {
+          case OBJECT -> def.propNames().stream().map(def::prop).toList();
+          case ARRAY -> List.of(def.of());
+          case FINAL -> List.of();
+          default -> def.items();
+        };
+    for (AtNode one : inner) {
+      String own = withData(one);
+      if ((own == null ? plain(one) : own) instanceof String id && id.equals(action)
+          || declares(one.type(), action, seen)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
   private static void collect(AtNode type, Actions out, Set<AtDef> seen) {
     AtDef def = type.type();
     if (def.kind() != AtDef.Kind.OBJECT || !seen.add(def)) {
@@ -94,16 +135,14 @@ final class FormTypes {
     }
     for (String name : def.propNames()) {
       AtNode field = def.prop(name);
-      if (field.meta(WITH_DATA) instanceof String action && !action.isEmpty()) {
+      String action = withData(field);
+      if (action != null) {
         out.withData.add(action);
         continue;
       }
-      Object action = field.meta(ACTION);
-      if (action instanceof Map<?, ?> labelled) {
-        action = labelled.get("id");
-      }
-      if (action instanceof String id && !id.isEmpty()) {
-        out.plain.add(id);
+      action = plain(field);
+      if (action != null) {
+        out.plain.add(action);
       } else if (RELATIONS.stream().noneMatch(field.metadata()::containsKey)) {
         // (related rows are not the form's own fields)
         collect(field, out, seen);

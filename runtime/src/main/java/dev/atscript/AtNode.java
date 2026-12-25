@@ -1,6 +1,7 @@
 package dev.atscript;
 
 import java.util.Collection;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
 
@@ -129,8 +130,19 @@ public final class AtNode {
     return copy(part);
   }
 
+  /** The type without one of its annotations. */
+  public AtNode without(String annotation) {
+    Map<String, Object> others = new LinkedHashMap<>(metadata);
+    others.remove(annotation);
+    return copy(def, others, optional);
+  }
+
   private AtNode copy(AtDef def) {
-    AtNode copy = new AtNode(def, metadata, id, false);
+    return copy(def, metadata, false);
+  }
+
+  private AtNode copy(AtDef def, Map<String, Object> metadata, boolean optional) {
+    AtNode copy = new AtNode(def, metadata, id, optional);
     copy.refTarget = refTarget;
     copy.refField = refField;
     return copy;

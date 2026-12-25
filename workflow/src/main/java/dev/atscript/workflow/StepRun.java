@@ -13,7 +13,8 @@ import java.util.Map;
 public final class StepRun<C> {
   private static final ValidatorOptions WHOLE =
       ValidatorOptions.DEFAULT.unknownProps(ValidatorOptions.UnknownProps.STRIP);
-  private static final ValidatorOptions PART = WHOLE.partial(ValidatorOptions.Partial.DEEP);
+  private static final ValidatorOptions PART =
+      WHOLE.partial(ValidatorOptions.Partial.DEEP).plugins(new Draft());
 
   final Workflows.Definition<C> flow;
   final Workflows workflows;
@@ -197,7 +198,12 @@ public final class StepRun<C> {
         && (offered.plain().contains(name) || offered.withData().contains(name))) {
       return name;
     }
-    throw Pause.refused(form, "Action \"{action}\" is not supported", action);
+    throw Pause.refused(
+        form,
+        FormTypes.declares(form, action)
+            ? "Action \"{action}\" is not supported in a row of a list or in a variant of a union"
+            : "Action \"{action}\" is not supported",
+        action);
   }
 
   @SuppressWarnings("unchecked")
