@@ -37,9 +37,10 @@ tasks.test {
     inputs.dir(it)
     systemProperty("tables.dir", it)
   }
-  // Answers recorded with --database, and that database: -Pdatabase.url=jdbc:postgresql://…
-  providers.gradleProperty("database.url").orNull?.let {
-    systemProperty("database.url", it)
+  // Answers recorded with --database, and that database: LIVE_DATABASE=jdbc:postgresql://…
+  // (the tests read it from there: all can see the arguments of a program)
+  providers.environmentVariable("LIVE_DATABASE").orNull?.let {
+    systemProperty("database.kind", it.substringBefore("//"))
     // (what is in the database is no input Gradle knows of)
     outputs.upToDateWhen { false }
   }

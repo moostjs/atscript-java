@@ -15,7 +15,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 
 /** What the answers compared by {@code conformance/live.ts}, which runs this, do not show. */
-@EnabledIfSystemProperty(named = "database.url", matches = "jdbc:postgresql:.*")
+@EnabledIfSystemProperty(named = "database.kind", matches = "jdbc:postgresql:.*")
 class PostgresTest {
   /** The server answers a COMMIT after an error with ROLLBACK, which is no error to it. */
   @Test
@@ -24,7 +24,7 @@ class PostgresTest {
         AtGraph.parse(Files.readString(Path.of(System.getProperty("tables.dir"), "graph.json")));
     AtTable table = AtTable.of(graph.type("library.as", "Author"));
     HikariConfig config = new HikariConfig();
-    config.setJdbcUrl(System.getProperty("database.url").replace("{part}", "0"));
+    config.setJdbcUrl(System.getenv("LIVE_DATABASE").replace("{part}", "0"));
     try (HikariDataSource source = new HikariDataSource(config)) {
       Database database = new JdbcDatabase(source, null, TableReaderTest.CIPHER);
       assertThrows(

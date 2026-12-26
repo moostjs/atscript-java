@@ -141,14 +141,14 @@ class AtscriptAutoConfigurationTest {
 
   /** The server answers the COMMIT with ROLLBACK, and neither the driver nor Spring says so. */
   @Test
-  @EnabledIfSystemProperty(named = "database.url", matches = "jdbc:postgresql:.*")
+  @EnabledIfSystemProperty(named = "database.kind", matches = "jdbc:postgresql:.*")
   void aTransactionOfTheAppThatStoredNothingFails() {
     app.withConfiguration(
             AutoConfigurations.of(
                 DataSourceAutoConfiguration.class,
                 DataSourceTransactionManagerAutoConfiguration.class,
                 TransactionAutoConfiguration.class))
-        .withPropertyValues("spring.datasource.url=" + System.getProperty("database.url"))
+        .withPropertyValues("spring.datasource.url=" + System.getenv("LIVE_DATABASE"))
         .run(
             context -> {
               Database database = context.getBean(Database.class);

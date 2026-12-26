@@ -8,6 +8,9 @@
  *   node conformance/live.ts 'mssql://sa:<password>@127.0.0.1:1433/library?trustServerCertificate=true' [--every 20]
  *   node conformance/live.ts mongodb://127.0.0.1:27017/library?replicaSet=rs0 [--every 20]
  *
+ * The address may be in LIVE_DATABASE instead: others on the computer can read the arguments of a
+ * program. The programs started here get it that way.
+ *
  * With `--report <path>` all differences are written to files that begin so.
  *
  * For a server of its own: the databases `library` and (MySQL) `warehouse` there are dropped and made
@@ -27,8 +30,10 @@ import { dropMssql, makeMssql, mssqlAddress } from './space.ts'
 
 const { values, positionals } = parseArgs({ allowPositionals: true, options: { every: { type: 'string', default: '20' }, report: { type: 'string' }, new: { type: 'boolean', default: false } } })
 // (one adapter is for both; the driver of Java is another)
-const maria = positionals[0]!.startsWith('mariadb:')
-const url = new URL(positionals[0]!.replace(/^mariadb:/, 'mysql:'))
+const given = positionals[0] ?? process.env.LIVE_DATABASE
+if (!given) throw new Error('Which database? Give its address, or put it into LIVE_DATABASE')
+const maria = given.startsWith('mariadb:')
+const url = new URL(given.replace(/^mariadb:/, 'mysql:'))
 const mongo = url.protocol === 'mongodb:'
 let address = url.href
 if (url.protocol === 'mssql:') {
@@ -42,15 +47,15 @@ if (url.protocol === 'mssql:') {
 }
 
 const here = import.meta.dirname
-const run = (cwd: string, command: string, ...args: string[]) =>
-  spawnSync(command, args, { cwd, stdio: 'inherit' }).status === 0
+const run = (cwd: string, database: string, command: string, ...args: string[]) =>
+  spawnSync(command, args, { cwd, stdio: 'inherit', env: { ...process.env, LIVE_DATABASE: database } }).status === 0
 const checks = {
   'db.ts': ['TableReaderTest.answersAsTheT*', 'TotalsReaderTest.answersAsTheT*', 'TableMetaTest.answersAsTheT*'],
   'writes.ts': ['TableWriterTest.answersAsTheT*'],
 }
 const own = { 'mongodb:': 'MongoTest', 'postgresql:': 'PostgresTest', 'mssql:': 'MssqlTest' }[url.protocol] ?? 'MysqlTest'
 const compare = (out: string, tests: string[], module = 'atscript-db') =>
-  run(path.join(here, '..'), './gradlew', `:${module}:test`, `-Ptables.dir=${out}`, `-Pdatabase.url=${address}`, ...(values.report ? [`-Ptables.report=${values.report}-${module}-${tests[0]!.split('.')[0]}`] : []), ...tests.flatMap(test => ['--tests', `*${test}`]))
+  run(path.join(here, '..'), address, './gradlew', `:${module}:test`, `-Ptables.dir=${out}`, ...(values.report ? [`-Ptables.report=${values.report}-${module}-${tests[0]!.split('.')[0]}`] : []), ...tests.flatMap(test => ['--tests', `*${test}`]))
 // (made at the server's own database)
 const name = url.pathname.slice(1)
 const server = Object.assign(new URL(url), { pathname: '/master' }).href
@@ -59,7 +64,7 @@ let right = true
 for (const [script, tests] of Object.entries(checks)) {
   const out = mkdtempSync(path.join(tmpdir(), 'atscript-live-'))
   right =
-    run(here, process.execPath, path.join(here, script), '--database', url.href, '--out', out, '--every', values.every) &&
+    run(here, url.href, process.execPath, path.join(here, script), '--out', out, '--every', values.every) &&
     compare(out, tests) &&
     right
   // (last: it changes a row the answers are about)

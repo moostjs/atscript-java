@@ -25,7 +25,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
 /** What the answers compared by {@code conformance/live.ts}, which runs this, do not show. */
-@EnabledIfSystemProperty(named = "database.url", matches = "jdbc:sqlserver:.*")
+@EnabledIfSystemProperty(named = "database.kind", matches = "jdbc:sqlserver:.*")
 class MssqlTest {
   private static final int FIRST = 900_000_001;
 
@@ -39,7 +39,7 @@ class MssqlTest {
         AtGraph.parse(Files.readString(Path.of(System.getProperty("tables.dir"), "graph.json")));
     authors = AtTable.of(graph.type("library.as", "Author"));
     HikariConfig config = new HikariConfig();
-    config.setJdbcUrl(System.getProperty("database.url"));
+    config.setJdbcUrl(System.getenv("LIVE_DATABASE"));
     source = new HikariDataSource(config);
     database = new JdbcDatabase(source, null, TableReaderTest.CIPHER);
   }

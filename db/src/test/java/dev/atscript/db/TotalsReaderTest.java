@@ -19,7 +19,7 @@ import org.junit.jupiter.api.Test;
 
 /**
  * Requests for totals against the answers of the TypeScript controller, and the SQL it sent for
- * them. With a {@code database.url}, against its answers from that database.
+ * them. With a {@code LIVE_DATABASE}, against its answers from that database.
  */
 class TotalsReaderTest {
   private static final Path DIR =

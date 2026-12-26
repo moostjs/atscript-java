@@ -104,3 +104,27 @@ its OpenID Connect provider; this is tried and documented.
 
 Not there yet: `deviceRecognition.passLockout` of aooth, by which a browser the user has signed in with
 before does not wait for a lock that somebody else caused. It is off by default there.
+
+## The owner of a row (`@db.table.ownedBy`), in work
+
+As atscript-db 0.1.258 and aooth 0.2.92 have it. Until it is done the generator refuses such a model.
+
+- **Whose rows a table or view holds** is worked out by the generator (`table.ownership` of
+  `@atscript/db`: the fields, or why a view cannot tell owners apart) and written into the layout. So
+  are its refusals: a text that the database compares inexactly, a foreign key that would move a row.
+- **The owner belongs to a `Database`**: `database.of(Map.of("tenantId", "acme"))` and
+  `database.ofAll()` give the same database for these rows. A table with an owner refuses each row of a
+  database without one (`OWNER_MISSING`). A controller gives its readers and writers a database that
+  asks for the owner of the current request.
+- **One guard each for reads and writes.** All statements go through `RowSource` and `RowStore`. For a
+  table with an owner `of` wraps them: each filter gets the owner added, each row to be stored must hold
+  it, a change must not name it. Related rows in one statement (`$some`, `$every`, junctions) get it
+  where `FilterSql` and `MongoFilter` make their subquery.
+- **Before the guard** the owner is filled into new rows, nested ones too, and one that differs is
+  refused at its path (`OWNER_MISMATCH`, 400). A key that has the owner in it is whole without it.
+- **Foreign keys**: a row of somebody else is a missing one, also where the database checks the key
+  itself. Delete rules follow the key, whoever owns the rows.
+- **HTTP**: `rowOwner()` of a controller, asked once for a request after the guards; `ALL_OWNERS` for
+  the operator. Without the method the app does not start. `/meta` marks the fields `readOnly`.
+- **Checked by recordings** of two owners with the same random data in the TypeScript controllers, for
+  reads, writes, roles and actions; then as-test and all databases.

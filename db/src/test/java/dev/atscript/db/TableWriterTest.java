@@ -32,7 +32,7 @@ import org.junit.jupiter.api.Test;
 
 /**
  * Write requests against the answers of the TypeScript controller and what it sent to the database.
- * With a {@code database.url}, against the rows it left there.
+ * With a {@code LIVE_DATABASE}, against the rows it left there.
  */
 class TableWriterTest {
   private static final Path DIR =

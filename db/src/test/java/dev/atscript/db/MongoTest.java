@@ -30,7 +30,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
 
 /** What the answers compared by {@code conformance/live.ts}, which runs this, do not show. */
-@EnabledIfSystemProperty(named = "database.url", matches = "mongodb:.*")
+@EnabledIfSystemProperty(named = "database.kind", matches = "mongodb:.*")
 class MongoTest {
   /** The rows made here, for {@link #close}. */
   private static final int FIRST = 390_000_000;

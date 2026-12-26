@@ -55,7 +55,7 @@ jobs:
       - uses: ./.github/actions/database
         with:
           name: ${{ matrix.database }}
-      - run: node conformance/live.ts "$DATABASE" --every ${{ startsWith(matrix.database, 'mssql') && 20 || 10 }} --report "$RUNNER_TEMP/differences"
+      - run: LIVE_DATABASE="$DATABASE" node conformance/live.ts --every ${{ startsWith(matrix.database, 'mssql') && 20 || 10 }} --report "$RUNNER_TEMP/differences"
       - if: failure()
         run: head -c 6000 "$RUNNER_TEMP"/differences*
 

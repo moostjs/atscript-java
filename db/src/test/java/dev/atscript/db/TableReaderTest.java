@@ -33,7 +33,7 @@ import org.junit.jupiter.api.Test;
 
 /**
  * Read requests against the answers of the TypeScript controller, and the SQL it sent for them. With
- * a {@code database.url}, against its answers from that database.
+ * a {@code LIVE_DATABASE}, against its answers from that database.
  */
 class TableReaderTest {
   private static final Path DIR =
@@ -68,12 +68,12 @@ class TableReaderTest {
   }
 
   static ConnectionString address(String part) {
-    return new ConnectionString(System.getProperty("database.url").replace("{part}", part));
+    return new ConnectionString(System.getenv("LIVE_DATABASE").replace("{part}", part));
   }
 
   /** {@code {part}} in the address is that part of a recording. */
   static Database live(String part) {
-    String url = System.getProperty("database.url");
+    String url = System.getenv("LIVE_DATABASE");
     if (url == null) {
       return null;
     }

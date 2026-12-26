@@ -33,7 +33,8 @@ const { values: args } = parseArgs({
     out: { type: 'string', default: path.join(here, 'golden/tables') },
     count: { type: 'string', default: '12' },
     nested: { type: 'string', default: '40' },
-    database: { type: 'string' },
+    // (conformance/live.ts gives it so: every user of the computer can read the arguments of a program)
+    database: { type: 'string', default: process.env.LIVE_DATABASE },
     part: { type: 'string', default: '0/1' },
     // One of so many requests only
     every: { type: 'string', default: '1' },
