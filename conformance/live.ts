@@ -15,7 +15,7 @@
  * MongoDB has to be a replica set. PostgreSQL needs PostGIS, pgvector and an empty database: tables of
  * the same names are dropped there, and the schemas `library` and `warehouse`.
  * SQL Server needs a database that is there, of any name: everything in it is dropped. With `--new` it
- * is made for the run and dropped afterwards; on Azure SQL, MSSQL_POOL names the elastic pool for it.
+ * is made for the run and dropped afterwards; on Azure SQL, MSSQL_ELASTIC_POOL names the elastic pool for it.
  */
 import { spawnSync } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'

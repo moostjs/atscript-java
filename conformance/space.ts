@@ -54,7 +54,7 @@ export function mssqlAddress(url: URL): string {
 const AZURE = 5
 
 /**
- * Makes a database on a SQL Server. One on Azure SQL goes into the elastic pool that MSSQL_POOL
+ * Makes a database on a SQL Server. One on Azure SQL goes into the elastic pool that MSSQL_ELASTIC_POOL
  * names: outside of a pool each database is billed on its own.
  */
 export async function makeMssql(server: string, name: string): Promise<void> {
@@ -62,8 +62,8 @@ export async function makeMssql(server: string, name: string): Promise<void> {
   const admin = new MssqlDriver(server)
   try {
     if ((await admin.serverInfo()).engineEdition === AZURE) {
-      const pool = process.env.MSSQL_POOL
-      if (!pool || !/^[\w-]+$/.test(pool)) throw new Error('MSSQL_POOL does not name the elastic pool of Azure SQL: no database is made')
+      const pool = process.env.MSSQL_ELASTIC_POOL
+      if (!pool || !/^[\w-]+$/.test(pool)) throw new Error('MSSQL_ELASTIC_POOL does not name the elastic pool of Azure SQL: no database is made')
       // (it has READ_COMMITTED_SNAPSHOT already)
       await admin.exec(`CREATE DATABASE "${name}" (SERVICE_OBJECTIVE = ELASTIC_POOL(name = [${pool}]))`)
     } else {

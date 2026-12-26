@@ -7,7 +7,7 @@
  *
  * or DB_ADAPTER=mysql with a MYSQL_URI, or DB_ADAPTER=mssql with a MSSQL_URI, or DB_ADAPTER=mongodb with a
  * MONGODB_URI (a replica set), or
- * DB_ADAPTER=sqlite, which needs no address. On Azure SQL, MSSQL_POOL names the elastic pool for the database. E2E_SERVER=mariadb says that the MYSQL_URI is that of a MariaDB.
+ * DB_ADAPTER=sqlite, which needs no address. On Azure SQL, MSSQL_ELASTIC_POOL names the elastic pool for the database. E2E_SERVER=mariadb says that the MYSQL_URI is that of a MariaDB.
  *
  * The tables are made here, in a database of the run: the tests drop it, and a file of SQLite
  * and a database of MongoDB go with the server. Needs `:as-test:bootJar`, with `-Pdatabase=` for
