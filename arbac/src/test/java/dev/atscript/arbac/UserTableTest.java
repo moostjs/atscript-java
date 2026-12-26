@@ -12,6 +12,7 @@ import dev.atscript.AtModel;
 import dev.atscript.AtType;
 import dev.atscript.db.Database;
 import dev.atscript.db.JdbcDatabase;
+import dev.atscript.db.RowOwner;
 import dev.atscript.db.Rows;
 import java.io.IOException;
 import java.nio.file.Files;
@@ -99,6 +100,19 @@ class UserTableTest {
     assertEquals(List.of(), brief.find("bob@x").roles());
     staff.update(Map.of("id", 2, "roles", List.of("lead")));
     assertEquals(List.of("lead"), brief.find("bob@x").roles());
+  }
+
+  @Test
+  void keepsNobodyWhereTheOwnerChanges() throws IOException {
+    Database database = open();
+    AtGraph graph = AtGraph.parse(Files.readString(Path.of("../conformance/golden/owners/graph.json")));
+    AtType<Row> owned =
+        new AtType<>(Row.class, graph.type("owned.as", "Customer"), row -> new Row(object(row)));
+    Database changing = RowOwner.database(database, () -> RowOwner.ALL);
+    UserTable<Row> users = new UserTable<>(owned, changing);
+    assertThrows(IllegalArgumentException.class, () -> users.keeping(Duration.ofHours(1)));
+    new UserTable<>(owned, database.ofAll()).keeping(Duration.ofHours(1));
+    new UserTable<>(type("Staff"), changing).keeping(Duration.ofHours(1));
   }
 
   @Test

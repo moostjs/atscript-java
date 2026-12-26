@@ -159,6 +159,29 @@ public final class TableMeta {
     return out;
   }
 
+  /**
+   * The same for a client that works on the rows of one owner ({@code @db.table.ownedBy}): the server
+   * fills the owner in, so a form need not ask for it.
+   */
+  public static Map<String, Object> ofOwner(AtTable table, Map<String, Object> meta) {
+    if (table.ownership() == null || table.ownership().fields() == null) {
+      return meta;
+    }
+    Map<String, Object> fields = new LinkedHashMap<>(Values.object(meta.get("fields")));
+    for (RowOwner.Field owner : table.ownership().fields()) {
+      fields.computeIfPresent(
+          owner.path(),
+          (path, told) -> {
+            Map<String, Object> field = new LinkedHashMap<>(Values.object(told));
+            field.put("readOnly", true);
+            return field;
+          });
+    }
+    Map<String, Object> out = new LinkedHashMap<>(meta);
+    out.put("fields", fields);
+    return out;
+  }
+
   private static Map<String, Object> index(SearchIndex index) {
     Map<String, Object> out = new LinkedHashMap<>();
     out.put("name", index.name);

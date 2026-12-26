@@ -7,6 +7,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Supplier;
 
 /**
  * Checks each field a request names against what the table allows in that place. {@code /meta} is made
@@ -814,14 +815,29 @@ final class FieldGate {
 
   /** Refuses values the fields cannot have, first those in conditions on related rows. */
   void values(Map<?, ?> filter) {
+    values(filter, null);
+  }
+
+  /**
+   * {@link #values(Map)}, refusing before that conditions on related rows that belong to an owner who
+   * is not known.
+   *
+   * @param owner whose rows may be asked about, or null where that is checked elsewhere
+   */
+  void values(Map<?, ?> filter, Supplier<RowOwner> owner) {
     encrypted(filter);
     eachField(
         filter,
         (path, value) -> {
           if (Filters.hasRelationOp(value)) {
             FieldGate target = table.related(table.relationNamed(path)).gate();
+            if (owner != null) {
+              RowOwner.held(target.table, owner);
+            }
             try {
-              ((Map<?, ?>) value).values().forEach(operand -> target.values((Map<?, ?>) operand));
+              ((Map<?, ?>) value)
+                  .values()
+                  .forEach(operand -> target.values((Map<?, ?>) operand, owner));
             } catch (RequestException e) {
               throw e.inside(path);
             }

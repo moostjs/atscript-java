@@ -8,9 +8,9 @@
     "e2e": "node client/e2e.mjs"
   },
   "devDependencies": {
-    "@aooth/arbac-moost": "0.2.91",
-    "@aooth/auth": "0.2.91",
-    "@aooth/user": "0.2.91",
+    "@aooth/arbac-moost": "0.2.92",
+    "@aooth/auth": "0.2.92",
+    "@aooth/user": "0.2.92",
     "@atscript/core": "0.2.63",
     "@atscript/db": "0.1.258",
     "@atscript/db-sqlite": "0.1.258",

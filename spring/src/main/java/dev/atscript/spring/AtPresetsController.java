@@ -51,7 +51,7 @@ public abstract class AtPresetsController<T extends AtModel> extends AtTableCont
   @SuppressWarnings("this-escape")
   protected AtPresetsController(AtType<T> type, Database database) {
     super(type, database);
-    this.writes = new PresetWrites(Rows.of(type, database), this);
+    this.writes = new PresetWrites(Rows.of(type, database()), this);
   }
 
   /**

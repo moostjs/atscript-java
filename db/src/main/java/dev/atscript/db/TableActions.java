@@ -299,7 +299,7 @@ public final class TableActions {
     read.addAll(listed.columns());
     Map<String, Object> row = null;
     for (Map<String, Object> filter : filters) {
-      source.gate.values(filter);
+      source.values(filter);
       row = row == null ? first(source.where(filter, reads), List.copyOf(read)) : row;
     }
     return row == null ? RowActions.Listed.none() : listed.of(List.of(row)).get(0);

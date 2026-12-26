@@ -185,7 +185,7 @@ final class RowIds {
       List<Map<String, Object>> part =
           wanted.subList(from, Math.min(from + MAX_AT_ONCE, wanted.size()));
       Map<String, Object> filter = any(part, shapes);
-      source.gate.values(filter);
+      source.values(filter);
       Condition where = source.where(filter, ReadRules.ALL, null).and(within);
       for (Map<String, Object> row :
           source.find(all, List.of(), where, List.of(), most, null).rows()) {

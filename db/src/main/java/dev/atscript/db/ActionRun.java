@@ -158,7 +158,11 @@ public final class ActionRun {
 
   /** Whether some ids may name rows this action cannot have. */
   private boolean checks() {
-    return action.refuse != null || action.loads || overlay != Condition.ALL || scope != Condition.ALL;
+    return action.refuse != null
+        || action.loads
+        || overlay != Condition.ALL
+        || scope != Condition.ALL
+        || on.table.owned() && OwnedValues.bound(on.source.owner);
   }
 
   /** The ids of the rows, by the fields the client named. */
@@ -214,7 +218,7 @@ public final class ActionRun {
   public ActionRow row() {
     if (rows == null) {
       Map<String, Object> id = given.get(0);
-      on.source.gate.values(id);
+      on.source.values(id);
       Set<AtColumn> read = new LinkedHashSet<>(columns());
       read.addAll(on.table.columns(List.copyOf(id.keySet())));
       Map<String, Object> found =

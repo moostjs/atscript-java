@@ -105,9 +105,9 @@ its OpenID Connect provider; this is tried and documented.
 Not there yet: `deviceRecognition.passLockout` of aooth, by which a browser the user has signed in with
 before does not wait for a lock that somebody else caused. It is off by default there.
 
-## The owner of a row (`@db.table.ownedBy`), in work
+## The owner of a row (`@db.table.ownedBy`)
 
-As atscript-db 0.1.258 and aooth 0.2.92 have it. Until it is done the generator refuses such a model.
+As atscript-db 0.1.258 and aooth 0.2.92 have it. For 0.1.5.
 
 - **Whose rows a table or view holds** is worked out by the generator (`table.ownership` of
   `@atscript/db`: the fields, or why a view cannot tell owners apart) and written into the layout. So

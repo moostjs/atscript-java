@@ -135,6 +135,7 @@ final class RowWriter {
 
   private final AtTable table;
   private final ServerValues values;
+  private final OwnedValues owned;
   private final WriteLayout layout;
   private final RowKeys keys;
   private final RowStore store;
@@ -155,6 +156,7 @@ final class RowWriter {
     this.table = table;
     this.writers = writers;
     this.values = new ServerValues(table, writers.uuids);
+    this.owned = new OwnedValues(table, writers.owner);
     this.layout = table.writes();
     this.keys = writers.own ? RowKeys.own(table) : new RowKeys(table);
     this.store = RowStore.of(table, writers.database);
@@ -266,8 +268,9 @@ final class RowWriter {
           }
         }
       }
-      values.fillIn(row, now, false);
     }
+    owned.fill(rows, false);
+    rows.forEach(row -> values.fillIn(row, now, false));
   }
 
   // ── Changes ───────────────────────────────────────────────────────────────
@@ -290,8 +293,9 @@ final class RowWriter {
   /** Makes rows ready to take the place of those with their keys. */
   void prepareReplace(List<Item> items, Level level) {
     requireDepth(rowsOf(items), level);
+    items.forEach(item -> dropCreateOnly(item, level.reads()));
+    owned.fill(rowsOf(items), false);
     for (Item item : items) {
-      dropCreateOnly(item, level.reads());
       values.fillIn(item.row, level.now(), true);
       // (nor is a field that stays filled in)
       item.left.forEach(path -> Values.remove(item.row, path));
@@ -344,8 +348,9 @@ final class RowWriter {
   /** Makes patches ready to be applied to the rows with their keys. */
   void prepareUpdate(List<Item> items, Level level) {
     requireDepth(rowsOf(items), level);
+    items.forEach(item -> dropCreateOnly(item, level.reads()));
+    owned.fill(rowsOf(items), true);
     for (Item item : items) {
-      dropCreateOnly(item, level.reads());
       values.stamp(item.row, level.now());
       item.row.keySet().removeIf(name -> layout.now.contains(name));
     }
@@ -455,6 +460,8 @@ final class RowWriter {
     item.at = "";
     item.row = patch;
     patch.keySet().removeAll(layout.createOnly);
+    owned.fill(List.of(patch), true);
+    owned.drop(patch);
     values.stamp(patch, level.now());
     patch.keySet().removeIf(name -> layout.now.contains(name));
     prepare(List.of(item), WriteMode.PATCH, level);
@@ -786,13 +793,13 @@ final class RowWriter {
         // (a change of the stored value: which row it leads to is not known before)
         return 0;
       }
-      RowWriter target = writers.of(table());
-      Map<String, Object> scope = target.table.gate().scope(condition);
+      AtTable target = table();
+      Map<String, Object> scope = target.gate().scope(condition);
       Map<String, Object> any = References.any(key.refers(), values);
       // (a value the target cannot hold is that of no row)
-      target.table.gate().values(any);
-      return target.store.count(
-          scope.isEmpty() ? any : Map.of("$and", List.of(any, scope)));
+      target.gate().values(any);
+      return references.count(
+          target, scope.isEmpty() ? any : Map.of("$and", List.of(any, scope)));
     }
   }
 
@@ -856,6 +863,7 @@ final class RowWriter {
     row.keySet().removeAll(item.key.keySet());
     row.keySet().removeIf(this::derived);
     row.keySet().removeAll(layout.insertOnly);
+    owned.leaveOut(row);
     RowPatch patch = new RowPatch(table, row);
     if (patch.isEmpty() && item.expected == null) {
       return null;
@@ -1007,7 +1015,7 @@ final class RowWriter {
     }
     Set<String> key;
     try {
-      key = owned(item, keyOf(item.row, reads)).keySet();
+      key = through(item, keyOf(item.row, reads)).keySet();
     } catch (RequestException e) {
       key = Set.of();
     }
@@ -1040,7 +1048,11 @@ final class RowWriter {
           validator.validate(
               rows.get(i),
               new WriteChecks.Pass(
-                  mode, at, outermost, items == null ? Set.of() : items.get(i).left));
+                  mode,
+                  at,
+                  outermost,
+                  items == null ? Set.of() : items.get(i).left,
+                  OwnedValues.bound(writers.owner)));
       if (!found.isEmpty()) {
         throw invalid(found, at);
       }
@@ -1087,6 +1099,7 @@ final class RowWriter {
         if (asked
             && !Values.has(row, path)
             && (filled == null || !filled.get(i).contains(path))
+            && !owned.gives(path)
             && !checks.gives(row, path)) {
           missing.add(required(path));
         }
@@ -1126,11 +1139,11 @@ final class RowWriter {
       row = new LinkedHashMap<>(row);
       row.put("_id", item.id);
     }
-    item.key = owned(item, keyOf(row, reads));
-    item.filter = within(item.key, reads);
+    item.key = through(item, keyOf(row, reads));
+    item.filter = within(owned.named(item.key, row), reads);
   }
 
-  private static Map<String, Object> owned(Item item, Map<String, Object> key) {
+  private static Map<String, Object> through(Item item, Map<String, Object> key) {
     if (item.owner == null || !item.row.containsKey(item.owner)) {
       return key;
     }
@@ -1146,7 +1159,8 @@ final class RowWriter {
   }
 
   /** The filter for the one row a body is about: by primary key, else by a unique index. */
-  private Map<String, Object> keyOf(Map<String, Object> row, ReadRules reads) {
+  private Map<String, Object> keyOf(Map<String, Object> given, ReadRules reads) {
+    Map<String, Object> row = owned.whole(given);
     // (a primary key to be counted up is no key, and no other key is asked then)
     if (table.primaryKey().stream().anyMatch(field -> Values.fieldOp(row.get(field)) != null)) {
       throw missingKey(row);

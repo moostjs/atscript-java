@@ -37,6 +37,7 @@ const sidebar = [
       { text: 'Actions', link: '/tables/actions' },
       { text: 'Saved Table Presets', link: '/tables/presets' },
       { text: 'Tables in Your Own Code', link: '/tables/rows' },
+      { text: 'Rows of Many Customers', link: '/tables/owners' },
       { text: 'Databases', link: '/tables/databases' },
     ],
   },

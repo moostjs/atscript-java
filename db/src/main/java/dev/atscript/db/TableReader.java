@@ -179,7 +179,7 @@ public final class TableReader {
       source.selection.columns(controls.get("$select"), rules);
       row(controls, "$limit");
       row(controls, "$skip");
-      source.gate.values(request.filter);
+      source.values(request.filter);
       return found.blank() ? 0L : source.count(where(found, rules));
     }
     Selected columns = selected(request, rules);
@@ -189,7 +189,7 @@ public final class TableReader {
     }
     Long skip = row(controls, "$skip");
     Excerpt excerpt = search.excerpt(found, controls);
-    source.gate.values(request.filter);
+    source.values(request.filter);
     return rows(
         columns,
         page(found, controls, source.sorting.orderBy(controls), excerpt, rules),
@@ -211,7 +211,7 @@ public final class TableReader {
     }
     Long skip = row(controls, "$skip");
     table.search().excerpt(none, controls);
-    source.gate.values(request.filter);
+    source.values(request.filter);
     Ranking near = table.vectors().of(controls, embedding.get());
     Condition where = source.where(request.filter, rules);
     List<Key> order = source.sorting.orderBy(controls);
@@ -255,7 +255,7 @@ public final class TableReader {
     long skip = safe("$skip", (page - 1) * size);
     Excerpt excerpt = search.excerpt(found, controls);
     if (VectorSearch.asked(controls)) {
-      source.gate.values(request.filter);
+      source.values(request.filter);
       Ranking near = table.vectors().of(controls, embedding.get());
       Condition around = source.where(request.filter, rules);
       List<Key> order = source.sorting.orderBy(controls);
@@ -268,7 +268,7 @@ public final class TableReader {
               keys -> source.near(columns.columns(), keys, around, near, order, limit, started(skip)));
       return page(data, page, limit, skip, () -> source.count(around, near, skip + limit));
     }
-    source.gate.values(request.filter);
+    source.values(request.filter);
     List<Map<String, Object>> data =
         rows(
             columns,
@@ -329,7 +329,7 @@ public final class TableReader {
     Long asked = row(controls, "$limit");
     long limit = paged ? safe("$limit", size) : asked == null ? DEFAULT_LIMIT : asked;
     Long skip = paged ? Long.valueOf(safe("$skip", (page - 1) * size)) : row(controls, "$skip");
-    source.gate.values(request.filter);
+    source.values(request.filter);
     Condition where = source.where(request.filter, rules);
     List<Map<String, Object>> data =
         loaded(
@@ -394,7 +394,7 @@ public final class TableReader {
     RowActions listed = listed(request, rules, actionRules);
     Search none = table.search().of(source.database, Map.of(), Map.of(), rules);
     for (Map<String, Object> key : keys) {
-      source.gate.values(key);
+      source.values(key);
       List<Map<String, Object>> found =
           rows(
               columns,

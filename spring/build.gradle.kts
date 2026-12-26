@@ -26,6 +26,7 @@ dependencies {
 
 tasks.test {
   inputs.dir("../conformance/golden/presets")
+  inputs.dir("../conformance/golden/owners")
   // (others that conformance/presets.ts recorded)
   providers.gradleProperty("presets.dir").orNull?.let { systemProperty("presets.dir", it) }
   // (conformance/live.ts gives one)

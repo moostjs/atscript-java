@@ -6,16 +6,17 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.function.Supplier;
 
 /** Stores rows with SQL. */
 final class SqlStore extends RowStore {
   private final Database database;
   private final RowSql sql;
 
-  SqlStore(AtTable table, Database database) {
+  SqlStore(AtTable table, Database database, Supplier<RowOwner> owner) {
     super(table);
     this.database = database;
-    this.sql = new RowSql(table, database);
+    this.sql = new RowSql(table, database, owner);
   }
 
   // ── Inserts ───────────────────────────────────────────────────────────────

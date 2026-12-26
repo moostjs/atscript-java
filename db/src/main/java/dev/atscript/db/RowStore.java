@@ -3,6 +3,7 @@ package dev.atscript.db;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Supplier;
 
 /** Stores the rows of one table, and reads what a write has to know of them. */
 abstract class RowStore {
@@ -26,9 +27,13 @@ abstract class RowStore {
   }
 
   static RowStore of(AtTable table, Database database) {
-    return database instanceof MongoDatabase mongo
-        ? new MongoStore(table, mongo)
-        : new SqlStore(table, database);
+    Database store = OwnedDatabase.store(database);
+    Supplier<RowOwner> owner = OwnedDatabase.owner(database);
+    RowStore rows =
+        store instanceof MongoDatabase mongo
+            ? new MongoStore(table, mongo, owner)
+            : new SqlStore(table, store, owner);
+    return table.owned() ? new OwnedStore(rows, owner) : rows;
   }
 
   /** Whether a transaction may run its work several times. */

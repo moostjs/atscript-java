@@ -4,6 +4,7 @@ import dev.atscript.AtModel;
 import dev.atscript.AtType;
 import dev.atscript.db.AtTable;
 import dev.atscript.db.Database;
+import dev.atscript.db.RowOwner;
 import dev.atscript.db.Rows;
 import dev.atscript.db.Take;
 import java.time.Duration;
@@ -59,6 +60,9 @@ public final class UserTable<T extends AtModel> {
   /** The field of the related rows that names a role; null when the roles are in the row itself. */
   private final String named;
 
+  /** Whether the users are those of an owner that may be another one with each request. */
+  private final boolean owners;
+
   /** How long users are kept, or null. */
   private final Duration time;
 
@@ -87,6 +91,7 @@ public final class UserTable<T extends AtModel> {
               + ": it has to be a @db.rel.from");
     }
     this.named = relation == null ? null : identifier(table.related(relation));
+    this.owners = RowOwner.changes(database) && (table.owned() || relation != null && table.related(relation).owned());
   }
 
   private UserTable(UserTable<T> from, Duration time) {
@@ -94,6 +99,7 @@ public final class UserTable<T extends AtModel> {
     this.id = from.id;
     this.role = from.role;
     this.named = from.named;
+    this.owners = from.owners;
     this.time = time;
   }
 
@@ -126,6 +132,10 @@ public final class UserTable<T extends AtModel> {
   public UserTable<T> keeping(Duration time) {
     if (time.isNegative() || time.isZero()) {
       throw new IllegalArgumentException("Users cannot be kept for " + time);
+    }
+    if (owners) {
+      throw new IllegalArgumentException(
+          "Users cannot be kept where each request has those of another owner");
     }
     return new UserTable<>(this, time);
   }

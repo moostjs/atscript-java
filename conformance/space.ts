@@ -14,7 +14,7 @@ import { MysqlAdapter, Mysql2Driver } from '@atscript/db-mysql'
 import { PgDriver, PostgresAdapter } from '@atscript/db-postgres'
 import { PostgresPlugin } from '@atscript/db-postgres/plugin'
 import { BetterSqlite3Driver, SqliteAdapter } from '@atscript/db-sqlite'
-import { AsDbReadableController } from '@atscript/moost-db'
+import { ALL_OWNERS, AsDbReadableController } from '@atscript/moost-db'
 import { type Db, MongoClient } from 'mongodb'
 import { Moost } from 'moost'
 
@@ -148,6 +148,9 @@ export async function openTables(rootDir: string, driver: unknown, without?: str
   const probe = new Moost()
   class Probe extends AsDbReadableController<any> {
     computeHost() {}
+    rowOwner() {
+      return ALL_OWNERS
+    }
   }
   for (const [file, types] of models) {
     for (const [name, type] of types) {

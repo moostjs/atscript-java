@@ -21,6 +21,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Supplier;
 import java.util.stream.IntStream;
 import org.bson.Document;
 
@@ -54,8 +55,8 @@ final class MongoRows extends RowSource {
 
   private final Map<String, Field> objects;
 
-  MongoRows(AtTable table, MongoDatabase database) {
-    super(table, database);
+  MongoRows(AtTable table, MongoDatabase database, Supplier<RowOwner> owner) {
+    super(table, database, owner);
     this.database = database;
     Map<String, Field> known = new LinkedHashMap<>();
     for (AtColumn column : table.columns().values()) {
@@ -154,7 +155,7 @@ final class MongoRows extends RowSource {
 
   @Override
   long count(Condition where) {
-    Plan plan = MongoFilter.plan(table, where);
+    Plan plan = MongoFilter.plan(table, where, owner);
     return database.ask(
         () -> {
           if (plan.stages() == null) {
@@ -182,7 +183,7 @@ final class MongoRows extends RowSource {
       List<AtColumn> shown, List<AtColumn> keys, Condition where, List<Key> order, Long limit,
       Long skip) {
     List<AtColumn> columns = with(shown, keys);
-    Plan plan = MongoFilter.plan(table, where);
+    Plan plan = MongoFilter.plan(table, where, owner);
     List<By> by = by(order);
     Document fields = projection(columns);
     if (plan.stages() == null && MongoOrder.flags(by) == null) {
@@ -234,7 +235,7 @@ final class MongoRows extends RowSource {
       return find(shown, keys, where, page.order(), limit, skip);
     }
     List<AtColumn> columns = with(shown, keys);
-    Plan plan = MongoFilter.plan(table, where);
+    Plan plan = MongoFilter.plan(table, where, owner);
     List<Document> stages = stages(plan);
     stages.addAll(
         page.best()
@@ -293,7 +294,7 @@ final class MongoRows extends RowSource {
       List<AtColumn> by, List<AtColumn> shown, List<AtColumn> keys, Condition where,
       List<Key> order, Long limit, Long skip) {
     List<AtColumn> columns = with(shown, keys);
-    Plan plan = MongoFilter.plan(table, where);
+    Plan plan = MongoFilter.plan(table, where, owner);
     List<Document> stages = stages(plan);
     Document flags = MongoOrder.flags(by(order));
     if (flags != null) {
@@ -381,7 +382,9 @@ final class MongoRows extends RowSource {
     }
     Plan plan =
         MongoFilter.plan(
-            table, new Where(new Document("$vectorSearch", search), List.of()).and(where));
+            table,
+            new Where(new Document("$vectorSearch", search), List.of()).and(where),
+            owner);
     List<Document> stages = stages(plan);
     stages.add(
         1,
@@ -400,7 +403,7 @@ final class MongoRows extends RowSource {
     if (near instanceof VectorSearch.Near meaning) {
       return nearest(where, meaning, reach);
     }
-    Plan plan = MongoFilter.plan(table, where);
+    Plan plan = MongoFilter.plan(table, where, owner);
     return new Plan(null, around(plan, (Near) near), plan.collation());
   }
 
@@ -621,7 +624,7 @@ final class MongoRows extends RowSource {
   List<Map<String, Object>> totals(
       Condition where, TotalsLevel level, TotalsLevel outer, boolean count) {
     MongoTotals totals = new MongoTotals(level, MongoFilter.Fields.of(table));
-    List<Document> stages = stages(MongoFilter.plan(table, where, true));
+    List<Document> stages = stages(MongoFilter.plan(table, where, true, owner));
     if (outer != null) {
       stages = totals.rows(stages);
       totals = new MongoTotals(outer, name -> level.result(name).column());

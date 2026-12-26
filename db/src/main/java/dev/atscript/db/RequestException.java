@@ -11,6 +11,8 @@ import java.util.stream.Collectors;
 public final class RequestException extends RuntimeException {
   private static final long serialVersionUID = 1;
 
+  private static final String IN = " (in \"";
+
   static final String OUT_OF_RANGE = "Numeric value out of range";
 
   /** How many reasons a message about several rows names. */
@@ -216,6 +218,41 @@ public final class RequestException extends RuntimeException {
         List.of(entry("", message, "SCHEMA_MISMATCH", null)));
   }
 
+  /**
+   * Nobody said whose rows are meant, or what was said is no owner: a fault of the server, not of the
+   * request.
+   *
+   * @param message what is wrong, for the log only
+   */
+  static RequestException noOwner(String code, String message) {
+    return unreadable(
+        message,
+        code.equals("OWNER_MISSING")
+            ? "The owner of the data is not known"
+            : "The owner of the data is not valid",
+        code);
+  }
+
+  /** A row that is said to belong to somebody else than the rows that may be written. */
+  static RequestException otherOwner(String at, String path) {
+    return mismatch(
+        at + path, "\"" + path + "\" names another owner than the one these rows belong to");
+  }
+
+  /** A row whose owner is none that rows could be asked for by. */
+  static RequestException nobody(String at, String path) {
+    return mismatch(
+        at + path,
+        "\"" + path + "\" names no owner: it is empty, has blanks around it or is no valid"
+            + " Unicode");
+  }
+
+  private static RequestException mismatch(String path, String message) {
+    return of(
+        400, "Bad Request", message, "OWNER_MISMATCH",
+        List.of(entry(path, message, "OWNER_MISMATCH", null)));
+  }
+
   static RequestException versionWrite(String field) {
     String message =
         "Cannot write to version column \"" + field + "\" directly; omit it from the payload or use"
@@ -324,12 +361,14 @@ public final class RequestException extends RuntimeException {
     Map<String, Object> entry = new LinkedHashMap<>();
     error.forEach((key, value) -> entry.put((String) key, value));
     entry.put("path", relation + "." + entry.get("path"));
-    return of(
-        400,
-        "Bad Request",
-        entry.get("message") + " (in \"" + relation + "\")",
-        "INVALID_QUERY",
-        List.of(entry));
+    // (a relation in another one is told by its whole path)
+    String told = entry.get("message") + IN;
+    String message = (String) body.get("message");
+    String at =
+        message.startsWith(told)
+            ? relation + "." + message.substring(told.length())
+            : relation + "\")";
+    return of(400, "Bad Request", told + at, "INVALID_QUERY", List.of(entry));
   }
 
   /** A control the rules refused. Its text is translated as it is, so it has no code on top. */

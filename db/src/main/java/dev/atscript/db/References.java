@@ -34,16 +34,17 @@ final class References {
   // ── Rows to be stored ─────────────────────────────────────────────────────
 
   /**
-   * Refuses rows, or patches, that refer to rows there are not.
+   * Refuses rows, or patches, that refer to rows there are not. Those of another owner are none,
+   * whatever the database itself says about its keys.
    *
    * @param coming tables whose rows may be yet to come
    */
   void check(List<Map<String, Object>> rows, Set<AtTable> coming) {
     for (ForeignKey key : table.writes().foreignKeys) {
-      if (!key.looked()) {
+      AtTable target = key.type() == null ? null : table.linked(key.type());
+      if (target == null || !key.looked() && shared(target) == null) {
         continue;
       }
-      AtTable target = table.linked(key.type());
       if (coming.contains(target)) {
         continue;
       }
@@ -57,12 +58,25 @@ final class References {
       List<List<Object>> all = List.copyOf(wanted.values());
       for (int from = 0; from < all.size(); from += MAX_KEYS) {
         List<List<Object>> some = all.subList(from, Math.min(all.size(), from + MAX_KEYS));
-        if (writers.of(target).count(any(key.refers(), some)) < some.size()) {
+        if (count(target, any(key.refers(), some)) < some.size()) {
           throw new ConstraintViolation(
               ConstraintViolation.Kind.MISSING_TARGET, null, key.columns(), null, null);
         }
       }
     }
+  }
+
+  private Map<String, Object> shared(AtTable target) {
+    RowOwner owner = target.owned() ? writers.owner.get() : null;
+    return owner == null ? null : owner.shared(target);
+  }
+
+  /** How many rows there are of those a key may lead to, for the rows that are written. */
+  long count(AtTable target, Map<String, Object> filter) {
+    Map<String, Object> shared = shared(target);
+    return writers
+        .ofAll(target)
+        .count(shared == null ? filter : Map.of("$and", List.of(shared, filter)));
   }
 
   private static Object known(Map<String, Object> row, String field) {
@@ -177,7 +191,7 @@ final class References {
       return;
     }
     Map<String, Object> children = children(reference, rows);
-    RowWriter writer = writers.of(table.linked(reference.table()));
+    RowWriter writer = writers.ofAll(table.linked(reference.table()));
     long count = children == null ? 0 : writer.store().count(children);
     boolean checked = table.dialect().checksKeys();
     if (count > 0 && (checked || reference.onDelete().equals("setDefault"))) {
@@ -232,7 +246,7 @@ final class References {
     if (children == null || reference.onDelete().equals("restrict")) {
       return;
     }
-    RowWriter writer = writers.of(table.linked(reference.table()));
+    RowWriter writer = writers.ofAll(table.linked(reference.table()));
     switch (reference.onDelete()) {
       case "cascade" ->
           writer.errors.removing(() -> writer.references().remove(children, going, depth + 1));

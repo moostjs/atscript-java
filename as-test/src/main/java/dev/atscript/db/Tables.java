@@ -32,6 +32,11 @@ public final class Tables {
     return new TableWriter(table, database).update(patch, ReadRules.ALL, WriteRules.ALL);
   }
 
+  /** Stores a whole row in place of the one with its key. */
+  public Map<String, Object> replace(AtTable table, Map<String, Object> row) {
+    return new TableWriter(table, database).replace(row, ReadRules.ALL, WriteRules.ALL);
+  }
+
   /** Stores the rows that are not there yet. */
   public Map<String, Object> insertNew(AtTable table, Object rows) {
     return new TableWriter(table, database)

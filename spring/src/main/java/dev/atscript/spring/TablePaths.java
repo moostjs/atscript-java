@@ -144,8 +144,11 @@ final class TablePaths implements SmartInitializingSingleton {
   /** (rules may refuse a request altogether, as they do when it is for the table itself) */
   private static ActionSource.Access access(AtReadOnlyTableController<?> table) {
     try {
-      return new ActionSource.Access(
-          Endpoint.Now.as(table, TableGuard.ACTIONS, table::rules), table.actionRules());
+      ActionSource.Access out =
+          new ActionSource.Access(
+              Endpoint.Now.as(table, TableGuard.ACTIONS, table::rules), table.actionRules());
+      table.owner();
+      return out;
     } catch (RuntimeException e) {
       if (Refusals.is(e)) {
         return null;

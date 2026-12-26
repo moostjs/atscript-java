@@ -9,7 +9,7 @@ description: >-
   AtTableController, AtReadOnlyTableController, AtListController,
   AtPresetsController, Rows, Take, Database, @AtAction, @AtRefusal, ReadRules,
   WriteRules, ActionRules, Arbac, Role, Scope, Access, Grant, CurrentAccess,
-  CurrentSubject, UserTable, @ArbacResource, @ArbacAction, @ArbacPublic,
+  CurrentSubject, UserTable, rowOwner, @ArbacResource, @ArbacAction, @ArbacPublic,
   AtSignIn, AtAuthController, Users, Sessions, Passkeys, Factors, @AtWorkflows, @AtFlow,
   @AtStep, AtWorkflowController, HeldStates, FieldCipher, Embedding, springdoc.
   Out of scope: .as syntax, @meta.*, @expect.* (skill atscript); @db.*, query
@@ -121,6 +121,7 @@ After each change of a model with a table: build (makes the records), then `asc 
 | Models | [models.md](references/models.md) | using a generated record, validating, own checks in an endpoint, reading labels, translating messages |
 | Controllers | [controllers.md](references/controllers.md) | serving a table, view or fixed list; overriding a controller; requests and their errors |
 | Rows | [rows.md](references/rows.md) | reading or writing a table in a service, job or action; transactions |
+| Owners | [owners.md](references/owners.md) | many customers in one table; `@db.table.ownedBy`, `rowOwner()`, `OWNER_*` errors |
 | Actions | [actions.md](references/actions.md) | a button for a row, a selection or a table; a form before it; refusing it on some rows |
 | Rules | [rules.md](references/rules.md) | permissions without the roles starter; capping queries |
 | Roles | [roles.md](references/roles.md) | the roles starter; row and field scopes; own endpoints under roles; 401, 403 or 500 from `ARBAC_*` |

@@ -13,6 +13,7 @@ import dev.atscript.db.Meanings;
 import dev.atscript.db.ReadRules;
 import dev.atscript.db.RowIdResolver;
 import dev.atscript.db.RowIdUse;
+import dev.atscript.db.RowOwner;
 import dev.atscript.db.TableActions;
 import dev.atscript.db.TableMeta;
 import dev.atscript.db.TableReader;
@@ -46,6 +47,8 @@ import org.springframework.util.ReflectionUtils;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 import org.springframework.web.servlet.HandlerMapping;
 
 /**
@@ -62,7 +65,15 @@ public abstract class AtReadOnlyTableController<T extends AtModel> {
 
   private static final Logger LOG = LoggerFactory.getLogger(AtReadOnlyTableController.class);
 
+  /** What {@link #rowOwner()} returns for the rows of all owners, on purpose. */
+  protected static final Object ALL_OWNERS = RowOwner.ALL;
+
   private final TableReader reader;
+
+  /** The attribute of a request with the owner it was found to be for; null when nobody is asked. */
+  private final String owned;
+
+  private final Database database;
 
   /** The unrestricted answers, by the path the table is served at. */
   private final Map<String, Served> metas = new ConcurrentHashMap<>();
@@ -81,10 +92,22 @@ public abstract class AtReadOnlyTableController<T extends AtModel> {
   // (of this only the class is looked at)
   @SuppressWarnings("this-escape")
   protected AtReadOnlyTableController(AtType<T> type, Database database) {
+    AtTable table = AtTable.of(type.node());
+    this.owned =
+        overrides("rowOwner")
+            ? RowOwner.class.getName() + "@" + Integer.toHexString(System.identityHashCode(this))
+            : null;
+    if (table.owned() && owned == null) {
+      throw new IllegalStateException(
+          ClassUtils.getUserClass(this).getName() + ": " + RowOwner.needed(table)
+              + ". Override rowOwner() to say whose rows a request works on, or return ALL_OWNERS from"
+              + " it to serve all of them");
+    }
+    this.database = owned == null ? database : RowOwner.database(database, this::owner);
     this.reader =
         new TableReader(
-            AtTable.of(type.node()),
-            database,
+            table,
+            this.database,
             ControllerActions.of(this),
             this::embedding,
             overrides("computeHost", List.class, Set.class) ? this::computeHost : null,
@@ -144,6 +167,74 @@ public abstract class AtReadOnlyTableController<T extends AtModel> {
     return ids;
   }
 
+  /**
+   * Whose rows the current request works on. A controller of a table or view with {@code
+   * @db.table.ownedBy} has to override it, or the app does not start:
+   *
+   * <pre>{@code
+   * @Override
+   * protected Object rowOwner() {
+   *   return SignedIn.now().tenantId();
+   * }
+   * }</pre>
+   *
+   * <p>All the controller does then is about these rows alone: reads, related rows, writes and actions.
+   * A row of somebody else is not found, and new rows get the owner filled in. It is asked once for each
+   * request, after its rules; throw an exception to refuse the request. Nothing, an empty text and the
+   * like refuse it too.
+   *
+   * <p>For a table without an owner it is optional, and says whose related rows a request sees: return a
+   * map then.
+   *
+   * @return the value of the field that names the owner, a map by names for one of several fields, or
+   *     {@link #ALL_OWNERS}
+   */
+  protected Object rowOwner() {
+    // (nobody: whoever calls this one gets no rows, and not those of all)
+    return null;
+  }
+
+  /**
+   * The database for the rows of {@link #rowOwner()}, for the code of the controller itself. Whose they
+   * are is found out with each request, so that this can be made once:
+   *
+   * <pre>{@code
+   * InvoiceController(Database database) {
+   *   super(Invoice.TYPE, database);
+   *   this.invoices = Rows.of(Invoice.TYPE, database());
+   * }
+   * }</pre>
+   *
+   * <p>It is the database given to the constructor where {@code rowOwner()} is not overridden.
+   */
+  protected final Database database() {
+    return database;
+  }
+
+  /** Whose rows the current request is about, or null when nobody is asked. */
+  final RowOwner owner() {
+    if (owned == null) {
+      return null;
+    }
+    // (a request made inside of another one may be about somebody else)
+    HttpServletRequest request =
+        RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes now
+            ? now.getRequest()
+            : null;
+    if (request != null
+        && request.getAttribute(owned) instanceof OwnerOf known
+        && known.request == request) {
+      return known.owner;
+    }
+    RowOwner owner = RowOwner.of(reader.table(), rowOwner());
+    if (request != null) {
+      request.setAttribute(owned, new OwnerOf(request, owner));
+    }
+    return owner;
+  }
+
+  private record OwnerOf(HttpServletRequest request, RowOwner owner) {}
+
   /** What the current request may see. Override it to decide from the signed-in user. */
   protected ReadRules rules() {
     return guard == null ? ReadRules.ALL : guard.reads(guarded(), Endpoint.Now.of(this));
@@ -152,6 +243,13 @@ public abstract class AtReadOnlyTableController<T extends AtModel> {
   /** Those for what an endpoint does, also where the application calls it from another one. */
   final ReadRules rules(String endpoint) {
     return Endpoint.Now.doing(this, endpoint, this::rules);
+  }
+
+  /** {@link #actionRules()} for a request that all rules have let in: now it is asked whose rows it is about. */
+  private ActionRules lastRules() {
+    ActionRules rules = actionRules();
+    owner();
+    return rules;
   }
 
   /** Which actions the current request may run. Override it to decide from the signed-in user. */
@@ -266,7 +364,7 @@ public abstract class AtReadOnlyTableController<T extends AtModel> {
     // (rows that a query finds must be some the request may read)
     boolean found = guard != null && body instanceof Map<?, ?> given && given.containsKey("query");
     ReadRules rules = found ? guard.targets(guarded(), action) : rules();
-    return reader.actions().start(action, body, rules, actionRules(), skips);
+    return reader.actions().start(action, body, rules, lastRules(), skips);
   }
 
   TableActions tableActions() {
@@ -280,7 +378,7 @@ public abstract class AtReadOnlyTableController<T extends AtModel> {
     String uri = request.getRequestURI();
     String path = uri.substring(0, uri.length() - "/meta".length());
     ReadRules rules = rules(TableGuard.META);
-    ActionRules actionRules = actionRules();
+    ActionRules actionRules = lastRules();
     Translation translation = translating.current();
     return served(
         rules == ReadRules.ALL
@@ -288,9 +386,15 @@ public abstract class AtReadOnlyTableController<T extends AtModel> {
                 && !varies(request)
                 && !reader.actions().offersOthers()
             ? metas.computeIfAbsent(
-                key(path, translation),
+                key(filled() ? path + "\nowner" : path, translation),
                 key -> describe(path, true, rules, actionRules, translation))
             : describe(path, !varies(request), rules, actionRules, translation));
+  }
+
+  /** Whether rows get their owner from the server, whatever the client says. */
+  private boolean filled() {
+    RowOwner owner = table().owned() ? owner() : null;
+    return owner != null && !owner.all();
   }
 
   /** What an answer is kept by: there is one for each language. */
@@ -308,7 +412,8 @@ public abstract class AtReadOnlyTableController<T extends AtModel> {
   @Endpoint("metaForm")
   @GetMapping("/meta/form/{name}")
   public ResponseEntity<byte[]> form(@PathVariable("name") String name) {
-    Map<String, Object> type = reader.actions().form(name, actionRules(), this::pathOf);
+    ActionRules rules = lastRules();
+    Map<String, Object> type = reader.actions().form(name, rules, this::pathOf);
     Translation translation = translating.current();
     if (guard != null) {
       Map<String, Object> told = guard.form(guarded(), reader.actions().formType(name), type);
@@ -324,7 +429,7 @@ public abstract class AtReadOnlyTableController<T extends AtModel> {
   @Endpoint(TableGuard.ACTIONS)
   @GetMapping("/meta/actions/{id}")
   public ResponseEntity<byte[]> actions(@PathVariable("id") String id) {
-    return available(reader.actions().available(id, rules(TableGuard.ACTIONS), actionRules()));
+    return available(reader.actions().available(id, rules(TableGuard.ACTIONS), lastRules()));
   }
 
   @Endpoint(TableGuard.ACTIONS)
@@ -333,7 +438,7 @@ public abstract class AtReadOnlyTableController<T extends AtModel> {
     return available(
         reader
             .actions()
-            .availableByKey(request.getQueryString(), rules(TableGuard.ACTIONS), actionRules()));
+            .availableByKey(request.getQueryString(), rules(TableGuard.ACTIONS), lastRules()));
   }
 
   /**
@@ -347,10 +452,10 @@ public abstract class AtReadOnlyTableController<T extends AtModel> {
       @PathVariable("name") String name, HttpServletRequest request, HttpServletResponse response)
       throws Exception {
     EndpointRunner runner = new EndpointRunner(request, response, translating);
+    ReadRules rules = rules(TableGuard.QUERY);
+    owner();
     Map<String, Object> out =
-        reader
-            .actions()
-            .runOffered(name, ActionSupport.body(request), rules(TableGuard.QUERY), runner);
+        reader.actions().runOffered(name, ActionSupport.body(request), rules, runner);
     return out == null
         ? runner.answer()
         : ResponseEntity.status(HttpStatus.CREATED)
@@ -413,16 +518,20 @@ public abstract class AtReadOnlyTableController<T extends AtModel> {
     Map<String, Object> meta =
         guard == null
             ? TableMeta.of(table(), at, rules, writable(), actions, this::pathOf, vectors)
-            : guard.meta(
-                guarded(),
-                TableMeta.whole(table(), at, rules, writable(), actions, this::pathOf, vectors));
+            : TableMeta.whole(table(), at, rules, writable(), actions, this::pathOf, vectors);
+    if (filled()) {
+      meta = TableMeta.ofOwner(table(), meta);
+    }
+    if (guard != null) {
+      meta = guard.meta(guarded(), meta);
+    }
     return Served.of(json(translation == null ? meta : translation.meta(meta)));
   }
 
   @Endpoint(TableGuard.QUERY)
   @GetMapping("/query")
   public ResponseEntity<byte[]> query(HttpServletRequest request) {
-    Object answer = reader.query(request.getQueryString(), rules(TableGuard.QUERY), actionRules());
+    Object answer = reader.query(request.getQueryString(), rules(TableGuard.QUERY), lastRules());
     return answer instanceof Long count
         ? ResponseEntity.ok().contentType(MediaType.TEXT_PLAIN).body(json(count))
         : answer(answer);
@@ -431,20 +540,20 @@ public abstract class AtReadOnlyTableController<T extends AtModel> {
   @Endpoint("pages")
   @GetMapping("/pages")
   public ResponseEntity<byte[]> pages(HttpServletRequest request) {
-    return answer(reader.pages(request.getQueryString(), rules("pages"), actionRules()));
+    return answer(reader.pages(request.getQueryString(), rules("pages"), lastRules()));
   }
 
   /** The rows around a point. Only for tables with an index of places. */
   @Endpoint("geo")
   @GetMapping("/geo")
   public ResponseEntity<byte[]> geo(HttpServletRequest request) {
-    return answer(reader.geo(request.getQueryString(), rules("geo"), actionRules()));
+    return answer(reader.geo(request.getQueryString(), rules("geo"), lastRules()));
   }
 
   @Endpoint(TableGuard.ONE)
   @GetMapping("/one/{id}")
   public ResponseEntity<byte[]> one(@PathVariable("id") String id, HttpServletRequest request) {
-    return answer(reader.one(id, request.getQueryString(), rules(TableGuard.ONE), actionRules()));
+    return answer(reader.one(id, request.getQueryString(), rules(TableGuard.ONE), lastRules()));
   }
 
   /** A row that was just inserted, or null when it cannot be shown. */
@@ -453,7 +562,7 @@ public abstract class AtReadOnlyTableController<T extends AtModel> {
       ReadRules rules =
           Endpoint.Now.as(
               this, id instanceof Map ? "getOneComposite" : TableGuard.ONE, this::rules);
-      return reader.inserted(id, rules, actionRules());
+      return reader.inserted(id, rules, lastRules());
     } catch (RuntimeException e) {
       if (guard != null && Refusals.is(e)) {
         return null;
@@ -467,7 +576,7 @@ public abstract class AtReadOnlyTableController<T extends AtModel> {
   @Endpoint("getOneComposite")
   @GetMapping("/one")
   public ResponseEntity<byte[]> one(HttpServletRequest request) {
-    return answer(reader.one(request.getQueryString(), rules("getOneComposite"), actionRules()));
+    return answer(reader.one(request.getQueryString(), rules("getOneComposite"), lastRules()));
   }
 
   static ResponseEntity<byte[]> answer(Object body) {

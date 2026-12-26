@@ -10,6 +10,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -39,6 +40,9 @@ final class FilterSql implements FilterVisitor<FilterSql.Part> {
   /** Counts the aliases of a statement. */
   private final int[] aliases;
 
+  /** Whose the related rows are. */
+  private final Supplier<RowOwner> owner;
+
   /** What names stand for that are not those of a table; else null. */
   private final Function<String, Operand> operands;
 
@@ -53,8 +57,9 @@ final class FilterSql implements FilterVisitor<FilterSql.Part> {
     GROUPS
   }
 
-  private FilterSql(AtTable table, ReadRules rules, String alias, int[] aliases) {
-    this(table.dialect(), table, rules, alias, aliases, null, Use.ROWS);
+  private FilterSql(
+      AtTable table, ReadRules rules, String alias, int[] aliases, Supplier<RowOwner> owner) {
+    this(table.dialect(), table, rules, alias, aliases, owner, null, Use.ROWS);
   }
 
   private FilterSql(
@@ -63,6 +68,7 @@ final class FilterSql implements FilterVisitor<FilterSql.Part> {
       ReadRules rules,
       String alias,
       int[] aliases,
+      Supplier<RowOwner> owner,
       Function<String, Operand> operands,
       Use use) {
     this.dialect = dialect;
@@ -72,6 +78,7 @@ final class FilterSql implements FilterVisitor<FilterSql.Part> {
     this.rules = rules;
     this.alias = alias;
     this.aliases = aliases;
+    this.owner = owner;
   }
 
   /** The condition on groups. */
@@ -93,7 +100,9 @@ final class FilterSql implements FilterVisitor<FilterSql.Part> {
 
   private static Sql where(
       Dialect dialect, AtTable table, Map<String, Object> filter, Function<String, Operand> operands, Use use) {
-    FilterSql visitor = new FilterSql(dialect, table, ReadRules.ALL, null, new int[1], operands, use);
+    FilterSql visitor =
+        new FilterSql(
+            dialect, table, ReadRules.ALL, null, new int[1], () -> null, operands, use);
     return Filters.walkFilter(filter, visitor).sql();
   }
 
@@ -105,26 +114,45 @@ final class FilterSql implements FilterVisitor<FilterSql.Part> {
     return column == null ? null : new Operand(column, name(column));
   }
 
-  static Sql where(AtTable table, Map<String, Object> filter) {
-    return where(table, filter, ReadRules.ALL, null);
+  static Sql where(AtTable table, Map<String, Object> filter, Supplier<RowOwner> owner) {
+    return where(table, filter, ReadRules.ALL, null, owner);
   }
 
   /**
    * The rows that meet the filter of a client and {@code scope}. The rules say which related rows
-   * the filter of the client sees; {@code scope} is one of them and sees all.
+   * the filter of the client sees; {@code scope} is one of them and sees all. Both see the related
+   * rows of {@code owner} only.
    */
   static Sql where(
-      AtTable table, Map<String, Object> filter, ReadRules rules, Map<String, Object> scope) {
+      AtTable table,
+      Map<String, Object> filter,
+      ReadRules rules,
+      Map<String, Object> scope,
+      Supplier<RowOwner> owner) {
     int[] aliases = new int[1];
-    return part(table, filter, rules, null, aliases)
-        .and(part(table, scope, ReadRules.ALL, null, aliases));
+    return part(table, filter, rules, null, aliases, owner)
+        .and(part(table, scope, ReadRules.ALL, null, aliases, owner));
   }
 
   private static Sql part(
-      AtTable table, Map<String, Object> filter, ReadRules rules, String alias, int[] aliases) {
+      AtTable table,
+      Map<String, Object> filter,
+      ReadRules rules,
+      String alias,
+      int[] aliases,
+      Supplier<RowOwner> owner) {
     return filter == null || filter.isEmpty()
         ? Sql.ALWAYS
-        : Filters.walkFilter(filter, new FilterSql(table, rules, alias, aliases)).sql();
+        : Filters.walkFilter(filter, new FilterSql(table, rules, alias, aliases, owner)).sql();
+  }
+
+  /** The condition on related rows. */
+  private Sql part(AtTable table, Map<String, Object> filter, ReadRules rules, String alias) {
+    return part(table, filter, rules, alias, aliases, owner);
+  }
+
+  private Sql own(AtTable table, String alias) {
+    return part(table, RowOwner.held(table, owner), ReadRules.ALL, alias);
   }
 
   /** The rows that hold one of {@code keys}, each the values of {@code columns}, as stored. */
@@ -175,11 +203,13 @@ final class FilterSql implements FilterVisitor<FilterSql.Part> {
       from.append(" JOIN ").append(target.quoted()).append(" AS ").append(row).append(" ON ");
       from.append(equal(row, target, relation.remote(), link, between, via.remote()).text());
       conditions.add(equal(link, between, via.local(), outer, table, relation.local()));
-      conditions.add(part(between, via.filter(), ReadRules.ALL, link, aliases));
+      conditions.add(own(between, link));
+      conditions.add(part(between, via.filter(), ReadRules.ALL, link));
     }
-    conditions.add(part(target, relation.filter(), ReadRules.ALL, row, aliases));
-    conditions.add(part(target, operand, inside, row, aliases));
-    conditions.add(part(target, target.gate().scope(inside), ReadRules.ALL, row, aliases));
+    conditions.add(own(target, row));
+    conditions.add(part(target, relation.filter(), ReadRules.ALL, row));
+    conditions.add(part(target, operand, inside, row));
+    conditions.add(part(target, target.gate().scope(inside), ReadRules.ALL, row));
     conditions.removeIf(condition -> condition == Sql.ALWAYS);
     return plain(
         Sql.join(

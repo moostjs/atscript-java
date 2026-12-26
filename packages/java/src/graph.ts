@@ -20,6 +20,9 @@ import { userTexts, type TUserTexts } from './texts.ts'
 
 export const GRAPH_VERSION = 1
 
+/** With a table that has an owner. Libraries that do not know owners would serve the rows of all. */
+export const GRAPH_VERSION_OWNERS = 2
+
 /** `[prop name, node index]` */
 type TGraphProp = [string, number]
 
@@ -298,7 +301,8 @@ export function dumpGraph(models: TLoadedModels, runtime?: TDbRuntime): TGraph {
     ...Object.values(tables).map(table => table.served),
     ...Object.values(served).map(type => JSON.parse(type)),
   ])
-  return { $graph: GRAPH_VERSION, files, nodes, defs, tables, served, texts }
+  const owners = Object.values(tables).some(table => table.owner)
+  return { $graph: owners ? GRAPH_VERSION_OWNERS : GRAPH_VERSION, files, nodes, defs, tables, served, texts }
 }
 
 /** The type an annotation value refers to: the type itself, or the getter generated for one. */

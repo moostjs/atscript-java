@@ -53,8 +53,12 @@ final class MongoStore extends RowStore {
   /** The names objects are stored by, by their path. */
   private final Map<String, String> objects = new HashMap<>();
 
-  MongoStore(AtTable table, MongoDatabase database) {
+  /** Whose the related rows are that filters name. */
+  private final Supplier<RowOwner> owner;
+
+  MongoStore(AtTable table, MongoDatabase database, Supplier<RowOwner> owner) {
     super(table);
+    this.owner = owner;
     this.database = database;
     this.stored =
         table.columns().values().stream().filter(c -> !c.derived() && !c.within()).toList();
@@ -636,7 +640,7 @@ final class MongoStore extends RowStore {
   }
 
   private Plan plan(Map<String, Object> filter) {
-    return MongoFilter.plan(table, MongoFilter.where(filter, ReadRules.ALL));
+    return MongoFilter.plan(table, MongoFilter.where(filter, ReadRules.ALL), owner);
   }
 
   @Override
@@ -681,7 +685,7 @@ final class MongoStore extends RowStore {
 
   @Override
   List<Object[]> pick(Map<String, Object> filter, List<Sorting.Key> order, Long limit) {
-    return new MongoRows(table, database)
+    return new MongoRows(table, database, owner)
         .find(keys, List.of(), MongoFilter.where(filter, ReadRules.ALL), order, limit, null)
         .cells();
   }
@@ -751,7 +755,7 @@ final class MongoStore extends RowStore {
 
   @Override
   long count(Map<String, Object> filter) {
-    return new MongoRows(table, database).count(MongoFilter.where(filter, ReadRules.ALL));
+    return new MongoRows(table, database, owner).count(MongoFilter.where(filter, ReadRules.ALL));
   }
 
   @Override
@@ -762,7 +766,7 @@ final class MongoStore extends RowStore {
   @Override
   List<Object[]> find(
       List<AtColumn> columns, Map<String, Object> filter, boolean one, boolean locked) {
-    return new MongoRows(table, database)
+    return new MongoRows(table, database, owner)
         .find(
             columns,
             List.of(),

@@ -82,6 +82,7 @@ A row then comes as `{"id": 2, "status": "open", …, "$late": true}`. `decorate
 ## What a controller may override
 
 - `rules()`, `writeRules()`, `actionRules()`: what the signed-in user may do, see [Rules](/access/rules).
+- `rowOwner()`: whose rows a request works on, for a table that [many customers share](/tables/owners).
 - `writable()`: the writes `/meta` tells clients about.
 - `computeHost(rows, fields)`: fills `@db.compute.host` fields of a view.
 - `decorateRows(rows)`: adds keys that start with `$` to the rows of an answer.

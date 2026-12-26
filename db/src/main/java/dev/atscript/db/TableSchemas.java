@@ -196,6 +196,10 @@ public final class TableSchemas {
       if (of.versionColumn() != null) {
         required.remove(of.versionColumn());
       }
+      if (of.ownership() != null && of.ownership().fields() != null) {
+        // (a request works on the rows of one owner, who is filled in)
+        of.ownership().fields().forEach(field -> filled(out, required, field.path()));
+      }
     }
     out.remove("required");
     if (kind == Kind.INPUT && !required.isEmpty()) {

@@ -1,7 +1,7 @@
 /** Classes come from the config an app has for `asc db sync`, whatever database it names. */
 import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { test } from 'node:test'
 
@@ -45,22 +45,26 @@ export default {
   })
 }
 
-test('a table with an owner is refused', () => {
+test('a table says whose its rows are', () => {
   const dir = mkdtempSync(path.join(import.meta.dirname, '../../../.config-test-'))
   try {
     mkdirSync(path.join(dir, 'models'))
     writeFileSync(
       path.join(dir, 'models/invoice.as'),
-      "@db.table 'invoices'\n@db.table.ownedBy 'tenantId'\nexport interface Invoice {\n    @meta.id\n    id: number.int\n    tenantId: string\n}\n"
+      "@db.table 'invoices'\n@db.table.ownedBy 'tenantId'\nexport interface Invoice {\n    @meta.id\n    id: number.int\n    @db.column.collate 'binary'\n    tenantId: string\n}\n\n@db.view 'amounts'\n@db.view.for Invoice\nexport interface Amount {\n    id: Invoice.id\n}\n"
     )
     writeFileSync(
       path.join(dir, 'atscript.config.mjs'),
       "import dbPlugin from '@atscript/db/plugin'\nexport default { rootDir: 'models', plugins: [dbPlugin()], db: { adapter: '@atscript/db-sqlite', connection: 'shop.db' } }\n"
     )
     const run = spawnSync(process.execPath, [cli, '--package', 'shop', '--out', 'out'], { cwd: dir, encoding: 'utf8', timeout: 60_000 })
-    assert.notEqual(run.status, 0)
-    assert.match(run.stderr + run.stdout, /invoice\.as#Invoice: @db\.table\.ownedBy is not supported in Java yet/)
-    assert.ok(!existsSync(path.join(dir, 'out')))
+    assert.equal(run.status, 0, run.stderr)
+    const all = readdirSync(path.join(dir, 'out'), { recursive: true }).map(String).filter(name => name.endsWith('.json'))
+    const text = all.map(name => readFileSync(path.join(dir, 'out', name), 'utf8')).join('\n')
+    assert.match(text, /"owner":\s*\{\s*"fields":\s*\[\s*\{\s*"name":\s*"tenantId",\s*"path":\s*"tenantId"/)
+    // (libraries that do not know owners must not take it)
+    assert.match(text, /"\$graph":\s*2/)
+    assert.match(text, /"owner":\s*\{\s*"problem":\s*"it does not show/)
   } finally {
     rmSync(dir, { recursive: true })
   }

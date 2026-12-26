@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.function.Supplier;
 
 /** Reads rows of one table. */
 abstract class RowSource {
@@ -68,22 +69,36 @@ abstract class RowSource {
 
   final AtTable table;
   final Database database;
+
+  /** Whose rows are asked for, also of the tables that relations lead to. */
+  final Supplier<RowOwner> owner;
+
   final FieldGate gate;
   final Selection selection;
   final Sorting sorting;
 
-  RowSource(AtTable table, Database database) {
+  RowSource(AtTable table, Database database, Supplier<RowOwner> owner) {
     this.table = table;
     this.database = database;
+    this.owner = owner;
     this.gate = table.gate();
     this.selection = new Selection(table);
     this.sorting = new Sorting(table);
   }
 
   static RowSource of(AtTable table, Database database) {
-    return table.dialect().documents()
-        ? new MongoRows(table, (MongoDatabase) database)
-        : new SqlRows(table, database);
+    Database store = OwnedDatabase.store(database);
+    Supplier<RowOwner> owner = OwnedDatabase.owner(database);
+    RowSource rows =
+        table.dialect().documents()
+            ? new MongoRows(table, (MongoDatabase) store, owner)
+            : new SqlRows(table, store, owner);
+    return table.owned() ? new OwnedRows(rows) : rows;
+  }
+
+  /** Refuses a filter with values its fields cannot have, or on related rows of nobody known. */
+  final void values(Map<?, ?> filter) {
+    gate.values(filter, owner);
   }
 
   // ── Conditions ────────────────────────────────────────────────────────────

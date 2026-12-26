@@ -151,6 +151,11 @@ final class RelationReader {
     }
     for (Load load : loads) {
       Relation relation = load.relation;
+      // (refused before a row says whether it leads to one)
+      RowOwner.held(load.source.table, load.source.owner);
+      if (relation.via() != null) {
+        RowOwner.held(parents.table().between(relation), load.source.owner);
+      }
       List<List<Object>> keys = keysOf(parents, relation.local());
       Map<List<Object>, List<Map<String, Object>>> related =
           keys.stream().allMatch(key -> key == null)

@@ -41,7 +41,11 @@ final class RowSql {
   /** The type each point column really has; asked once. */
   private final Map<AtColumn, String> places = new ConcurrentHashMap<>();
 
-  RowSql(AtTable table, Database database) {
+  /** Whose the related rows are that filters name. */
+  private final Supplier<RowOwner> owner;
+
+  RowSql(AtTable table, Database database, Supplier<RowOwner> owner) {
+    this.owner = owner;
     this.table = table;
     this.database = database;
     this.stored = table.columns().values().stream().filter(c -> !c.derived()).toList();
@@ -582,7 +586,7 @@ final class RowSql {
   }
 
   Sql count(Map<String, Object> filter) {
-    Sql where = FilterSql.where(table, filter);
+    Sql where = FilterSql.where(table, filter, owner);
     return new Sql("SELECT COUNT(*) as cnt FROM " + name + " WHERE " + where.text(), where.params());
   }
 
@@ -590,7 +594,7 @@ final class RowSql {
   Sql select(
       List<AtColumn> columns, Map<String, Object> filter, String orderBy, Long limit,
       boolean locked) {
-    Sql where = FilterSql.where(table, filter);
+    Sql where = FilterSql.where(table, filter, owner);
     StringBuilder text =
         new StringBuilder("SELECT ").append(names(columns)).append(" FROM ").append(name)
             .append(locked ? table.dialect().lockedTable() : "")
@@ -634,7 +638,7 @@ final class RowSql {
    * the same table does, the keys are collected first.
    */
   private Sql changed(Map<String, Object> filter) {
-    Sql where = FilterSql.where(table, filter);
+    Sql where = FilterSql.where(table, filter, owner);
     if (table.dialect().readsWritten()
         || !where.text().contains(" FROM " + name + " ")
             && !where.text().contains(" JOIN " + name + " ")) {
@@ -664,8 +668,15 @@ final class RowSql {
 
   private boolean exactKey(Map<String, Object> filter) {
     List<String> key = table.primaryKey();
+    // (the owner of the row only says what the one with this key must hold)
+    long more =
+        table.ownership() == null || table.ownership().fields() == null
+            ? 0
+            : table.ownership().fields().stream()
+                .filter(field -> !key.contains(field.path()) && filter.containsKey(field.path()))
+                .count();
     return !key.isEmpty()
-        && filter.size() == key.size()
+        && filter.size() == key.size() + more
         && key.stream()
             .allMatch(
                 field ->

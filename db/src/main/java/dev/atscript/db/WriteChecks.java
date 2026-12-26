@@ -33,16 +33,21 @@ final class WriteChecks implements ValidatorPlugin {
       String at,
       Set<String> ambiguous,
       Map<String, Integer> depths,
-      Set<String> left) {
-    /** {@code left}: the fields that may be missing. */
-    Pass(WriteMode mode, String at, boolean outermost, Set<String> left) {
-      this(mode, at, new HashSet<>(), outermost ? new HashMap<>() : null, left);
+      Set<String> left,
+      boolean owned) {
+    /**
+     * @param left the fields that may be missing
+     * @param owned whether each row gets its owner, so that it may be missing in rows inside others
+     */
+    Pass(WriteMode mode, String at, boolean outermost, Set<String> left, boolean owned) {
+      this(mode, at, new HashSet<>(), outermost ? new HashMap<>() : null, left, owned);
     }
   }
 
   /** A path as the table it is in has it: that of a related row is not the one of the request. */
   private record Place(AtTable table, String path) {}
 
+  private static final Pattern PLACE = Pattern.compile("\\d+");
   private static final Set<String> ARRAY_OPS =
       Set.of("$replace", "$insert", "$upsert", "$update", "$remove");
   private static final List<String> FULL_ITEMS = List.of("$replace", "$insert", "$upsert");
@@ -159,7 +164,8 @@ final class WriteChecks implements ValidatorPlugin {
       pass.ambiguous.add(schemaPath(context.path()));
     }
     boolean missing = value == Undefined.INSTANCE;
-    if (missing && pass.left.contains(context.path())) {
+    if (missing
+        && (pass.left.contains(context.path()) || pass.owned && ofOwner(context.path()))) {
       return true;
     }
     if (type.type().tags().contains("geoPoint") && !missing && value != null) {
@@ -366,6 +372,31 @@ final class WriteChecks implements ValidatorPlugin {
       at = relation == null ? at : at.related(relation);
     }
     return relation == null ? null : at;
+  }
+
+  /** Whether a field says whose the row is that it is in. */
+  private boolean ofOwner(String path) {
+    AtTable at = table;
+    String field = "";
+    for (String name : path.split("\\.")) {
+      AtTable.Relation relation = field.isEmpty() ? at.relationNamed(name) : null;
+      if (relation != null) {
+        at = at.related(relation);
+      } else if (!field.isEmpty() || !name.startsWith("$") && !PLACE.matcher(name).matches()) {
+        // (others are places in lists, and what is to be done with those)
+        field = field.isEmpty() ? name : field + "." + name;
+      }
+    }
+    RowOwner.Ownership ownership = at.ownership();
+    if (ownership == null || ownership.fields() == null) {
+      return false;
+    }
+    for (RowOwner.Field one : ownership.fields()) {
+      if (one.path().equals(field)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /** How many levels of written rows a relation is inside of; null below one that writes none. */

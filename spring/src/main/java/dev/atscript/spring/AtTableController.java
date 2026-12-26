@@ -54,7 +54,7 @@ public abstract class AtTableController<T extends AtModel> extends AtReadOnlyTab
   @SuppressWarnings("this-escape")
   protected AtTableController(AtType<T> type, Database database) {
     super(type, database);
-    this.writer = new TableWriter(AtTable.of(type.node()), database, resolver());
+    this.writer = new TableWriter(AtTable.of(type.node()), database(), resolver());
   }
 
   /** What the current request may write. Override it to decide from the signed-in user. */
@@ -65,7 +65,10 @@ public abstract class AtTableController<T extends AtModel> extends AtReadOnlyTab
   }
 
   private WriteRules writeRules(String endpoint) {
-    return Endpoint.Now.doing(this, endpoint, this::writeRules);
+    WriteRules rules = Endpoint.Now.doing(this, endpoint, this::writeRules);
+    // (all rules have let the request in: now it is asked whose rows it is about)
+    owner();
+    return rules;
   }
 
   @Override

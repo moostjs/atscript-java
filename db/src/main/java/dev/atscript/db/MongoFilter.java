@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import org.bson.BsonRegularExpression;
 import org.bson.Document;
@@ -106,7 +107,12 @@ final class MongoFilter {
   /** Numbers the look-ups of a request. */
   private int next;
 
-  private MongoFilter() {}
+  /** Whose the related rows are. */
+  private final Supplier<RowOwner> owner;
+
+  private MongoFilter(Supplier<RowOwner> owner) {
+    this.owner = owner;
+  }
 
   static Where where(Map<String, Object> filter, ReadRules rules) {
     return new Where(
@@ -132,7 +138,7 @@ final class MongoFilter {
 
   /** A condition on groups. */
   static Document having(Map<String, Object> filter, Fields fields) {
-    return Filters.walkFilter(filter, new MongoFilter().new Visitor(fields));
+    return Filters.walkFilter(filter, new MongoFilter(() -> null).new Visitor(fields));
   }
 
   /** The pattern a text is: {@code /source/flags}, or the source alone. */
@@ -160,18 +166,20 @@ final class MongoFilter {
     return MongoValues.compared(column, asked);
   }
 
-  static Plan plan(AtTable table, Condition where) {
-    return plan(table, where, table.view());
+  /** {@code owner} is whose the related rows are. */
+  static Plan plan(AtTable table, Condition where, Supplier<RowOwner> owner) {
+    return plan(table, where, table.view(), owner);
   }
 
   /**
    * @param each whether every field is to be compared its own way, with none for the whole question: it
    *     would be that of groups too, and no question may have another one than its view
    */
-  static Plan plan(AtTable table, Condition where, boolean each) {
+  static Plan plan(
+      AtTable table, Condition where, boolean each, Supplier<RowOwner> owner) {
     List<Part> parts = parts(where);
     Document first = where instanceof Where some ? some.first : null;
-    MongoFilter filter = new MongoFilter();
+    MongoFilter filter = new MongoFilter(owner);
     if (parts.stream().noneMatch(part -> relational(part.filter))) {
       String way = each ? BINARY : loosest(table, parts);
       List<Document> all = new ArrayList<>();
@@ -603,6 +611,7 @@ final class MongoFilter {
       List<Document> one =
           List.of(new Document("$limit", 1), new Document("$project", new Document("_id", 1)));
       List<Part> related = new ArrayList<>();
+      related.add(new Part(RowOwner.held(target, owner), ReadRules.ALL, null));
       related.add(new Part(relation.filter(), ReadRules.ALL, null));
       related.add(new Part(operand, inside, null));
       related.add(new Part(target.gate().scope(inside), ReadRules.ALL, null));
@@ -620,7 +629,12 @@ final class MongoFilter {
         then.addAll(one);
         List<Document> links =
             new ArrayList<>(
-                stages(between, List.of(new Part(via.filter(), ReadRules.ALL, null)), false));
+                stages(
+                    between,
+                    List.of(
+                        new Part(RowOwner.held(between, owner), ReadRules.ALL, null),
+                        new Part(via.filter(), ReadRules.ALL, null)),
+                    false));
         links.add(
             lookup(
                 target, TEMP + inner, "rf" + inner, between.columns(via.remote()), there, then));

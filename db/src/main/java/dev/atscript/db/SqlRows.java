@@ -8,6 +8,7 @@ import dev.atscript.db.TextSearch.Search;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 
 /** Reads rows of one table with SQL. */
@@ -29,8 +30,8 @@ final class SqlRows extends RowSource {
 
   private final String from;
 
-  SqlRows(AtTable table, Database database) {
-    super(table, database);
+  SqlRows(AtTable table, Database database, Supplier<RowOwner> owner) {
+    super(table, database, owner);
     this.from = " FROM " + table.quoted() + " WHERE ";
   }
 
@@ -38,7 +39,7 @@ final class SqlRows extends RowSource {
 
   @Override
   Sql where(Map<String, Object> filter, ReadRules rules, Map<String, Object> scope) {
-    return FilterSql.where(table, filter, rules, scope);
+    return FilterSql.where(table, filter, rules, scope, owner);
   }
 
   @Override

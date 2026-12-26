@@ -214,6 +214,8 @@ export interface TSeriesLayout {
   create?: object
 }
 
+export type TOwnerLayout = { fields: Array<{ name: string; path: string }> } | { problem: string }
+
 export interface TTableLayout {
   node: number
   /** The database the table is in; PostgreSQL where nothing is said. */
@@ -251,6 +253,8 @@ export interface TTableLayout {
   capped?: 1
   /** The field with `@meta.id` where the collection has a key of its own: what an insert answers with. */
   told?: string
+  /** `@db.table.ownedBy`: the fields that say whose a row is, or why a view cannot tell. */
+  owner?: TOwnerLayout
   search?: TSearchIndexLayout[]
   /** `@db.search.vector`: the first one serves a search that names none. */
   vectors?: TVectorLayout[]
@@ -312,10 +316,6 @@ export function tableLayouts(
   for (const [file, types] of models) {
     for (const [name, type] of types) {
       if (db.isDbEntityType(type)) {
-        // (without it everybody would get the rows of all owners)
-        if (type.metadata.has('db.table.ownedBy' as never)) {
-          throw new Error(`${file}#${name}: @db.table.ownedBy is not supported in Java yet`)
-        }
         out[`${file}#${name}`] = layoutOf(runtime.space.get(type), type, runtime, nodeOf)
       }
     }
@@ -360,7 +360,7 @@ function layoutOf(
       column: documents && fd.derived ? table._meta.documentPath(fd.path) : fd.physicalName,
       design: fd.designType,
       // (MongoDB has no columns)
-      sql: table.dbAdapter.typeMapper?.(fd) ?? '',
+      sql: storeOf(table).typeMapper?.(fd) ?? '',
       node: nodeOf({ ...fd.type, metadata: table.flatMap.get(fd.path).metadata }),
     }
     if (fd.storage !== 'column') {
@@ -368,7 +368,7 @@ function layoutOf(
     }
     if (fd.optional) column.optional = 1
     if (presence(type, fd.path) === 'partial') column.partial = 1
-    if (fd.designType === 'number' && column.storage !== 'json' && !fd.encrypted && table.dbAdapter.formatValue(fd)) column.text = 1
+    if (fd.designType === 'number' && column.storage !== 'json' && !fd.encrypted && storeOf(table).formatValue(fd)) column.text = 1
     if (fd.isPrimaryKey) column.key = 1
     if (fd.isGeoPoint) column.point = 1
     if (documents && db.jsonValueAncestor(fd.path, table.getMetadata().jsonValueParents) !== undefined) column.within = 1
@@ -386,7 +386,7 @@ function layoutOf(
     if (fd.defaultValue) {
       const { kind, fn } = fd.defaultValue
       column.default = kind === 'fn' ? fn : 'value'
-      if (table.dbAdapter.nativeDefaultFns().has(fn)) column.native = 1
+      if (storeOf(table).nativeDefaultFns().has(fn)) column.native = 1
       // (the application counts there)
       if (documents && fd.defaultValue.start !== undefined) column.start = fd.defaultValue.start
     }
@@ -419,7 +419,7 @@ function layoutOf(
   const stored = new Set(columns.map(column => column.path))
   const search = searchIndexes(table, columns, db)
   const searchable = searchableFields(table, columns, db)
-  const vectors = table.dbAdapter
+  const vectors = storeOf(table)
     .getSearchIndexes()
     .filter((info: any) => info.type === 'vector')
     .map(({ name, description, fields: [path] }: any) => {
@@ -428,7 +428,7 @@ function layoutOf(
       const threshold = metadata.get('db.search.vector.threshold')
       return {
         name, path, description, ...(similarity ? { similarity } : {}), ...(threshold === undefined ? {} : { threshold }),
-        ...(documents ? atlasVectors(table.dbAdapter.getMongoSearchIndex(name), columns) : {}),
+        ...(documents ? atlasVectors(storeOf(table).getMongoSearchIndex(name), columns) : {}),
       }
     })
   const geo = [...table.indexes.values()]
@@ -468,12 +468,17 @@ function layoutOf(
     ...(table.appendOnly ? { appendOnly: 1 as const } : {}),
     ...(documents && type.metadata.has('db.mongo.capped') ? { capped: 1 as const } : {}),
     ...toldOf(table),
+    ...(table.ownership ? { owner: ownerOf(table.ownership) } : {}),
     ...(search.length > 0 ? { search } : {}),
     ...(searchable.length > 0 ? { searchable } : {}),
     ...(geo.length > 0 ? { geo } : {}),
     ...(vectors.length > 0 ? { vectors } : {}),
     served: db.serializeMetaType(type),
   }
+}
+
+function ownerOf({ fields, problem }: any): TOwnerLayout {
+  return fields ? { fields: fields.map(({ name, path }: any) => ({ name, path })) } : { problem }
 }
 
 function toldOf(table: any): { told?: string } {
@@ -483,24 +488,27 @@ function toldOf(table: any): { told?: string } {
 
 function seriesOf(table: any, documents: boolean): TSeriesLayout {
   const { time, key } = table.timeSeries
-  const { comment: _, ...create } = documents ? table.dbAdapter.collectionCreateOptions() : {}
+  const { comment: _, ...create } = documents ? storeOf(table).collectionCreateOptions() : {}
   return { time, ...(key === undefined ? {} : { key }), ...(documents ? { create } : {}) }
 }
 
+/** The adapter itself: that of a table whose rows have an owner says no more than one may ask of it. */
+const storeOf = (table: any): any => table._store
+
 /** Databases the Java library knows, by the TypeScript adapter. */
 function dialectOf(table: any): TTableLayout['dialect'] {
-  for (let at = Object.getPrototypeOf(table.dbAdapter); at; at = Object.getPrototypeOf(at)) {
+  for (let at = Object.getPrototypeOf(storeOf(table)); at; at = Object.getPrototypeOf(at)) {
     if (at.constructor.name === 'PostgresAdapter') return undefined
     if (at.constructor.name === 'SqliteAdapter') return 'sqlite'
     if (at.constructor.name === 'MysqlAdapter') return 'mysql'
     if (at.constructor.name === 'MssqlAdapter') return 'mssql'
     if (at.constructor.name === 'MongoAdapter') return 'mongodb'
   }
-  throw new Error(`"${table.tableName}" is in a database Java cannot read: ${table.dbAdapter.constructor.name}`)
+  throw new Error(`"${table.tableName}" is in a database Java cannot read: ${storeOf(table).constructor.name}`)
 }
 
 function searchIndexes(table: any, columns: TColumnLayout[], db: any): TSearchIndexLayout[] {
-  const adapter = table.dbAdapter
+  const adapter = storeOf(table)
   const dialect = dialectOf(table)
   const sqlite = dialect === 'sqlite'
   const named = sqlite || dialect === 'mongodb'
@@ -687,7 +695,7 @@ function writesOf(table: any, db: any, space: any, nodeOf: (type: TAtscriptAnnot
   const defaults: TWriteLayout['defaults'] = []
   const fillable = (path: string) => !path.includes('.') || table._nestedDefaultFillable(path)
   for (const [path, def] of meta.defaults) {
-    const make = table._sdkDefaultMaker(path, def, table.dbAdapter.nativeDefaultFns(), 0)
+    const make = table._sdkDefaultMaker(path, def, storeOf(table).nativeDefaultFns(), 0)
     if (make && fillable(path)) {
       const text = def.fn === 'now' && typeof make() === 'string'
       defaults.push(def.kind === 'fn' ? { path, fn: def.fn, ...(text ? { text: 1 } : {}) } : { path, value: make() })
@@ -707,7 +715,7 @@ function writesOf(table: any, db: any, space: any, nodeOf: (type: TAtscriptAnnot
   const documents = dialectOf(table) === 'mongodb'
   const everything: any[] = [...space._allTables]
   const nameOf = (fk: any): string =>
-    [...table.dbAdapter._fkByName()].find(([, columns]: any) => String(columns) === String(fk.physicalFields ?? fk.fields))[0]
+    [...storeOf(table)._fkByName()].find(([, columns]: any) => String(columns) === String(fk.physicalFields ?? fk.fields))[0]
   const foreignKeys = [...meta.foreignKeys.values()].map((fk: any) => ({
     fields: [...fk.fields],
     columns: [...(fk.physicalFields ?? fk.fields)],

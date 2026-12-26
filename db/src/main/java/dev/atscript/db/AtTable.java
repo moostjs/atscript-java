@@ -73,6 +73,7 @@ public final class AtTable {
   private final VectorSearch vectors;
   private final boolean sealed;
   private final HostFields host;
+  private final RowOwner.Ownership ownership;
   private final Map<String, List<AtColumn>> below = new HashMap<>();
 
   /** This table and those its relations lead to, made when they are asked for. */
@@ -156,6 +157,7 @@ public final class AtTable {
     this.vectors = new VectorSearch(this, list("vectors"));
     this.host = new HostFields(this, object(layout.getOrDefault("host", Map.of())));
     this.sealed = columns.values().stream().anyMatch(AtColumn::encrypted);
+    this.ownership = RowOwner.Ownership.of(object(layout.get("owner")));
   }
 
   /**
@@ -311,6 +313,16 @@ public final class AtTable {
   /** What finds rows by their meaning. */
   VectorSearch vectors() {
     return vectors;
+  }
+
+  /** Whose its rows are, or null when they belong to nobody. */
+  RowOwner.Ownership ownership() {
+    return ownership;
+  }
+
+  /** Whether its rows belong to owners ({@code @db.table.ownedBy}), or those of a view it reads do. */
+  public boolean owned() {
+    return ownership != null;
   }
 
   /** Whether it has {@code @db.encrypted} fields. */

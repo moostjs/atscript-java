@@ -1,6 +1,7 @@
 package dev.atscript.db;
 
 import java.util.List;
+import java.util.Map;
 import java.util.function.Supplier;
 
 /** Runs the statements of a table. */
@@ -52,6 +53,32 @@ public interface Database {
   /** What seals the values of {@code @db.encrypted} fields, or null: then no table may have any. */
   default FieldCipher cipher() {
     return null;
+  }
+
+  /**
+   * This database for the rows of one owner: of each table with {@code @db.table.ownedBy} only those
+   * rows are there. New rows get the owner filled in, and nothing changes whose a row is. Tables
+   * without an owner are as always, but the related rows they lead to are those of the owner.
+   *
+   * <pre>{@code
+   * Rows<Invoice> invoices = Rows.of(Invoice.TYPE, database.of(Map.of("tenantId", "acme")));
+   * }</pre>
+   *
+   * @param owner a value for each field of the owner, by name: numbers, or texts without blanks around
+   *     them
+   * @throws RequestException {@code OWNER_INVALID} when it is empty or has another value, or when this
+   *     database is for one owner already
+   */
+  default Database of(Map<String, ?> owner) {
+    return OwnedDatabase.of(this, RowOwner.of(owner));
+  }
+
+  /**
+   * This database for the rows of all owners, on purpose. Without this or {@link #of} no row of a table
+   * with {@code @db.table.ownedBy} can be read or written.
+   */
+  default Database ofAll() {
+    return OwnedDatabase.of(this, RowOwner.ALL);
   }
 
   /** The database's name for the type a column really has, such as {@code jsonb}. */

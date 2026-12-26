@@ -33,6 +33,7 @@ The browser rarely writes such queries by hand: `@atscript/db-client` and the At
 - [Actions](/tables/actions): buttons for rows and tables that run your methods.
 - [Saved Table Presets](/tables/presets): what users save of their columns, filters and sorting.
 - [Tables in Your Own Code](/tables/rows): `Rows`, for services and jobs.
+- [Rows of Many Customers](/tables/owners): one table for all of them, where nobody sees the rows of another.
 - [Databases](/tables/databases): what each one needs and can do.
 
 Who may see and change what is decided under [Access Control](/access/). Without roles or rules, a table controller lets everyone who reaches its path read and write everything.

@@ -78,10 +78,10 @@ final class QueryRows {
         query.get("exclude") == null
             ? List.of()
             : on.ids.many(query.get("exclude"), ask.maxExcluded, ask.reads, ask.named);
-    on.source.gate.values(search.filter());
+    on.source.values(search.filter());
     Map<String, Object> others = on.ids.none(excluded);
     if (others != null) {
-      on.source.gate.values(others);
+      on.source.values(others);
     }
     Condition condition =
         on.source.found(

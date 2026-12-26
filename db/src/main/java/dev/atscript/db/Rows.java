@@ -111,8 +111,11 @@ public final class Rows<T extends AtModel> {
   /**
    * @throws IllegalArgumentException for a model that is no table or view, or sealed fields without a
    *     key
+   * @throws RequestException {@code OWNER_INVALID} for a database of an owner that is named by other
+   *     fields than those of the table
    */
   public static <T extends AtModel> Rows<T> of(AtType<T> type, Database database) {
+    RowOwner.check(AtTable.of(type.node()), database);
     return new Rows<>(type, database, Clock.systemUTC(), () -> UUID.randomUUID().toString());
   }
 
@@ -364,6 +367,8 @@ public final class Rows<T extends AtModel> {
       throw new UnsupportedOperationException(table.name() + " has no @db.column.version");
     }
     String version = writer.version().path();
+    // (a key they are a part of is whole without them)
+    Map<String, Object> held = RowOwner.held(table, OwnedDatabase.owner(database));
     List<Map<String, Object>> filters = new ArrayList<>();
     Set<String> known = new HashSet<>();
     for (int i = 0; i < keys.size(); i++) {
@@ -371,11 +376,12 @@ public final class Rows<T extends AtModel> {
       String at = "[" + i + "]";
       Map<String, Object> filter = new LinkedHashMap<>();
       for (String field : table.primaryKey()) {
-        if (key.get(field) == null) {
+        Object value = key.get(field) == null ? held.get(field) : key.get(field);
+        if (value == null) {
           throw RequestException.invalidQuery(
               at + "." + field, "touchMany: each key must carry its \"" + field + "\"");
         }
-        filter.put(field, key.get(field));
+        filter.put(field, value);
       }
       for (String field : key.keySet()) {
         if (!filter.containsKey(field) && !field.equals(version)) {

@@ -198,8 +198,8 @@ final class TotalsReader {
     if (search.blank()) {
       return count ? List.of(Map.of("count", 0L)) : List.of();
     }
-    gate.values(filter);
-    conditions(inner, gate::values);
+    source.values(filter);
+    conditions(inner, source::values);
     expressions(inner, resolved);
     checkConditions("$having", inner.get("$having"));
 

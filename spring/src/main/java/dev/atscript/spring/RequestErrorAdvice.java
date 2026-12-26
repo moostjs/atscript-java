@@ -8,6 +8,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -29,6 +30,9 @@ public class RequestErrorAdvice {
   ResponseEntity<byte[]> refused(RequestException e, HttpServletRequest request) {
     if (e.getCause() != null) {
       LOG.warn("A rule of the database refused a write: {}", e.getMessage());
+    } else if (e.status() == HttpStatus.INTERNAL_SERVER_ERROR.value()) {
+      // (the client learns less)
+      LOG.error("{} {}: {}", request.getMethod(), request.getRequestURI(), e.getMessage());
     }
     return ResponseEntity.status(e.status())
         .contentType(MediaType.APPLICATION_JSON)

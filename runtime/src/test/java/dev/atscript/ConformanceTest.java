@@ -3,6 +3,7 @@ package dev.atscript;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.atscript.ValidatorOptions.Partial;
@@ -17,6 +18,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DynamicTest;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestFactory;
 
 /**
@@ -41,6 +43,13 @@ class ConformanceTest {
   @SuppressWarnings("unchecked")
   private static Map<String, Object> read(Path file) throws IOException {
     return (Map<String, Object>) AtJson.parse(Files.readString(file));
+  }
+
+  @Test
+  void refusesModelsOfANewerGenerator() {
+    IllegalArgumentException refused =
+        assertThrows(IllegalArgumentException.class, () -> AtGraph.parse("{\"$graph\":3}"));
+    assertTrue(refused.getMessage().contains("Raise both"), refused::getMessage);
   }
 
   @TestFactory
