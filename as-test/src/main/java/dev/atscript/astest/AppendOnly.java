@@ -3,6 +3,7 @@ package dev.atscript.astest;
 import com.mongodb.client.MongoClient;
 import dev.atscript.astest.models.AoEntry;
 import dev.atscript.astest.models.CxRow;
+import dev.atscript.astest.models.RvCounted;
 import dev.atscript.astest.models.RvItem;
 import dev.atscript.db.Database;
 import dev.atscript.db.DatabaseException;
@@ -111,6 +112,30 @@ final class AppendOnly {
       }
       out.put("ids", new Tables(database).all(rows.table()).stream().map(row -> row.get("id")).toList());
       return out;
+    }
+  }
+
+  /** A trigger of the database that writes elsewhere. */
+  @Primary
+  @RestController
+  @RequestMapping("/db/rv-counted")
+  static class RvCountedController extends AtTableController<RvCounted> {
+    private final Tables tables;
+
+    RvCountedController(Database database) {
+      super(RvCounted.TYPE, database);
+      this.tables = new Tables(database);
+    }
+
+    @PostMapping("/fixture/audit")
+    Map<String, Object> audit() {
+      tables.audit(Fixtures.table(RvCounted.TYPE));
+      return Map.of("ok", true);
+    }
+
+    @PostMapping("/fixture/audited")
+    Map<String, Object> audited() {
+      return Map.of("rows", tables.audited());
     }
   }
 

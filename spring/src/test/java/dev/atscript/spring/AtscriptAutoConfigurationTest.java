@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 
 import com.mongodb.client.MongoClient;
+import dev.atscript.db.ConstraintViolation;
 import dev.atscript.db.Database;
 import dev.atscript.db.DatabaseException;
 import dev.atscript.db.JdbcDatabase;
@@ -89,6 +90,53 @@ class AtscriptAutoConfigurationTest {
                   status -> run(database, "INSERT INTO t VALUES (4)"));
               assertThat(database.count(count)).isEqualTo(1);
             });
+  }
+
+  /** A refused piece of work may be caught, unless a part of it is stored. */
+  @Test
+  void aTransactionGoesOnAfterWorkThatStoredNothing(@TempDir Path dir) {
+    app.withConfiguration(
+            AutoConfigurations.of(
+                DataSourceAutoConfiguration.class,
+                DataSourceTransactionManagerAutoConfiguration.class,
+                TransactionAutoConfiguration.class))
+        .withPropertyValues(
+            "spring.datasource.url=jdbc:sqlite:" + dir.resolve("app.db") + "?foreign_keys=true")
+        .run(
+            context -> {
+              Database database = context.getBean(Database.class);
+              TransactionTemplate transaction = context.getBean(TransactionTemplate.class);
+              Sql count = new Sql("SELECT count(*) FROM t", List.of());
+              run(database, "CREATE TABLE t (id INTEGER PRIMARY KEY)");
+              transaction.executeWithoutResult(
+                  status -> {
+                    run(database, "INSERT INTO t VALUES (1)");
+                    refused(database, "INSERT INTO t VALUES (1)");
+                  });
+              assertThat(database.count(count)).isEqualTo(1);
+              assertThatThrownBy(
+                      () ->
+                          transaction.executeWithoutResult(
+                              status ->
+                                  refused(
+                                      database,
+                                      "INSERT INTO t VALUES (2)", "INSERT INTO t VALUES (1)")))
+                  .isInstanceOf(ConstraintViolation.class);
+              assertThat(database.count(count)).isEqualTo(1);
+            });
+  }
+
+  private static void refused(Database database, String... statements) {
+    assertThatThrownBy(
+            () ->
+                database.transaction(
+                    () -> {
+                      for (String each : statements) {
+                        run(database, each);
+                      }
+                      return null;
+                    }))
+        .isInstanceOf(ConstraintViolation.class);
   }
 
   /** The server answers the COMMIT with ROLLBACK, and neither the driver nor Spring says so. */

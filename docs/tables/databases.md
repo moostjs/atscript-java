@@ -251,6 +251,8 @@ Catch the error of a write outside of the transaction, not in it. Inside, the da
 | MySQL, MariaDB, SQL Server, SQLite | the transaction goes on without that write |
 | MongoDB | the work runs again, for up to two minutes |
 
+A write with several statements, such as a row with its related rows, may be refused after a part of it is stored. That part cannot be undone alone: the transaction then ends with the error of the write, also when your code catches it.
+
 When MySQL, MariaDB or SQL Server has undone the whole transaction, as after a deadlock, further calls and the transaction itself fail with the same error, `DEADLOCK`. The same holds on SQLite after a trigger with `RAISE(ROLLBACK, …)`, and on SQL Server after a trigger with `THROW` or `ROLLBACK`.
 
 MongoDB does not check references itself: the library looks up the row a foreign key names before it writes. So `$inc`, `$dec` and `$mul` on a foreign key are refused there with 400 `NOT_SUPPORTED`; send the new value instead.

@@ -100,6 +100,37 @@ public final class Tables {
     return database.transaction(work);
   }
 
+  /** A trigger that writes two rows of its own, in a table with numbers of its own, for each write. */
+  public void audit(AtTable table) {
+    String two = "INSERT INTO rv_audit (what) VALUES ('w'), ('w')";
+    if (table.dialect() instanceof MssqlDialect) {
+      run("CREATE TABLE rv_audit (id INT IDENTITY PRIMARY KEY, what NVARCHAR(10))");
+      // (it fires for a statement that writes no row, and tells how many it wrote itself)
+      run("CREATE TRIGGER rv_audit_w ON " + table.name() + " AFTER INSERT, UPDATE, DELETE AS " + two);
+      return;
+    }
+    if (table.dialect() instanceof PostgresDialect) {
+      run("CREATE TABLE rv_audit (id SERIAL PRIMARY KEY, what TEXT)");
+      run("CREATE OR REPLACE FUNCTION rv_audit_row() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN "
+          + two + "; RETURN NULL; END $$");
+      run("CREATE TRIGGER rv_audit_w AFTER INSERT OR UPDATE OR DELETE ON " + table.name()
+          + " FOR EACH ROW EXECUTE FUNCTION rv_audit_row()");
+      return;
+    }
+    boolean sqlite = table.dialect() instanceof SqliteDialect;
+    run("CREATE TABLE rv_audit (id INTEGER PRIMARY KEY "
+        + (sqlite ? "AUTOINCREMENT" : "AUTO_INCREMENT") + ", what VARCHAR(10))");
+    for (String on : List.of("INSERT", "UPDATE", "DELETE")) {
+      run("CREATE TRIGGER rv_audit_" + on + " AFTER " + on + " ON " + table.name() + " FOR EACH ROW "
+          + (sqlite ? "BEGIN " + two + "; END" : two));
+    }
+  }
+
+  /** How many rows that trigger wrote. */
+  public long audited() {
+    return database.count(new Sql("SELECT COUNT(*) FROM rv_audit", List.of()));
+  }
+
   /** Puts a rule into the database itself: a trigger, or by {@code client} the validator of a collection. */
   public void refuseNegative(AtTable table, String column, String words, MongoClient client) {
     String name = table.name();
@@ -122,6 +153,12 @@ public final class Tables {
           + column + " < 0 THEN RAISE EXCEPTION '" + words + "'; END IF; RETURN NEW; END $$");
       run("CREATE TRIGGER own_rule BEFORE INSERT OR UPDATE ON " + name
           + " FOR EACH ROW EXECUTE FUNCTION own_rule()");
+      return;
+    }
+    if (table.dialect() instanceof MssqlDialect) {
+      run("CREATE TRIGGER own_rule ON " + name + " AFTER INSERT, UPDATE AS BEGIN SET NOCOUNT ON;"
+          + " IF EXISTS (SELECT 1 FROM inserted WHERE " + column + " < 0) THROW 50000, '" + words
+          + "', 1; END");
       return;
     }
     boolean sqlite = table.dialect() instanceof SqliteDialect;

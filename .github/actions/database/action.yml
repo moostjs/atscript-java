@@ -58,8 +58,8 @@ runs:
         EOF
             docker restart database
             until_ready sql 'SELECT 1'
-            [ "$(sql "SELECT SERVERPROPERTY('IsFullTextInstalled')" | tr -d '[:space:]')" = 1 ]
-            sql 'CREATE DATABASE library'
+            until_ready sql "IF SERVERPROPERTY('IsFullTextInstalled') = 1 SELECT 1 ELSE THROW 50000, 'not yet', 1"
+            until_ready sql "IF DB_ID('library') IS NULL CREATE DATABASE library"
             sql 'ALTER DATABASE library SET READ_COMMITTED_SNAPSHOT ON'
             say 'DATABASE=mssql://sa:Atscript_test1@127.0.0.1:1433/library?trustServerCertificate=true'
             ;;

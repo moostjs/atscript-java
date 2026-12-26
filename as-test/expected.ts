@@ -111,4 +111,14 @@ export const EXPECTED: Expected[] = [
       '109.15', '109.17', '109.18', '109.19',
     ],
   },
+  {
+    kind: 'inside',
+    why: 'how a method of a TypeScript class that overrides another one takes over its decorators',
+    tests: ['84.13', '84.14', '84.15'],
+  },
+  {
+    kind: 'inside',
+    why: 'the roles of `@aooth/arbac-moost` on two tables of the TypeScript server; those of Java are compared by `conformance/arbac-*.ts`',
+    tests: ['196.1', '196.2', '196.3', '196.4', '196.5'],
+  },
 ]

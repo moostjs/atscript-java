@@ -22,6 +22,9 @@ public final class JdbcDatabase implements Database {
   /** The transaction this thread is in, when they are this object's own. */
   private final ThreadLocal<Open> open = new ThreadLocal<>();
 
+  /** How many writes this thread has done, to tell whether there was any in a piece of work. */
+  private final ThreadLocal<long[]> writes = ThreadLocal.withInitial(() -> new long[1]);
+
   private static final class Open {
     final Connection connection;
 
@@ -142,11 +145,11 @@ public final class JdbcDatabase implements Database {
 
   @Override
   public <T> T transaction(Supplier<T> work) {
+    if (inTransaction()) {
+      return joined(work);
+    }
     if (transactions != null) {
       return transactions.run(work);
-    }
-    if (open.get() != null) {
-      return work.get();
     }
     try (Connection connection = source.getConnection()) {
       ready(connection);
@@ -171,6 +174,35 @@ public final class JdbcDatabase implements Database {
       }
     } catch (SQLException e) {
       throw refused(new Sql("COMMIT", List.of()), e);
+    }
+  }
+
+  /**
+   * Work in the transaction of the caller, who may catch its error and go on. A part of the work that
+   * is stored cannot be taken back alone: the transaction ends with the error then.
+   */
+  private <T> T joined(Supplier<T> work) {
+    long before = writes.get()[0];
+    try {
+      return work.get();
+    } catch (RuntimeException e) {
+      if (writes.get()[0] != before && over() == null) {
+        over(e);
+      }
+      throw e;
+    }
+  }
+
+  private RuntimeException over() {
+    Open own = open.get();
+    return own != null ? own.over : transactions != null ? transactions.over() : null;
+  }
+
+  private void over(RuntimeException error) {
+    if (transactions == null) {
+      open.get().over = error;
+    } else {
+      transactions.over(error);
     }
   }
 
@@ -227,8 +259,7 @@ public final class JdbcDatabase implements Database {
 
   private <R> R prepared(Sql sql, boolean keys, Run<R> run) {
     Open own = open.get();
-    RuntimeException over =
-        own != null ? own.over : transactions != null ? transactions.over() : null;
+    RuntimeException over = over();
     if (over != null) {
       throw over;
     }
@@ -256,15 +287,15 @@ public final class JdbcDatabase implements Database {
       for (Object param : sql.params()) {
         dialect.bind(statement, at++, param);
       }
-      return run.with(statement);
+      R out = run.with(statement);
+      if (!text.startsWith("SELECT")) {
+        writes.get()[0]++;
+      }
+      return out;
     } catch (SQLException e) {
       if (inTransaction() && dialect.over(connection, e)) {
         RuntimeException over = refused(sql, e);
-        if (transactions == null) {
-          open.get().over = over;
-        } else {
-          transactions.over(over);
-        }
+        over(over);
         throw over;
       }
       if (transactions != null && transactions.active()) {
