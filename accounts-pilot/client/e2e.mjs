@@ -72,6 +72,24 @@ try {
     await fill('New password', text)
     await page.getByLabel(/^Confirm (new )?password$/).fill(text)
   }
+  /** The page gets a device that knows the finger of its user. */
+  const device = async () => {
+    const devtools = await page.context().newCDPSession(page)
+    await devtools.send('WebAuthn.enable')
+    const { authenticatorId } = await devtools.send('WebAuthn.addVirtualAuthenticator', {
+      options: { protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: false },
+    })
+    return {
+      passkeys: async () => (await devtools.send('WebAuthn.getCredentials', { authenticatorId })).credentials,
+      /** The finger is on the device from before a button is pressed until the page has `then`. */
+      touch: async (button, then) => {
+        await devtools.send('WebAuthn.setAutomaticPresenceSimulation', { authenticatorId, enabled: true })
+        if (button) await press(button)
+        await then()
+        await devtools.send('WebAuthn.setAutomaticPresenceSimulation', { authenticatorId, enabled: false })
+      },
+    }
+  }
   const totp = (secret, later = 0) => generateTotpCode(secret, { clock: () => Date.now() + later })
 
   // The first sign-in: a wrong password, a second factor to set up, and the terms
@@ -104,12 +122,15 @@ try {
   await shot('terms')
   await page.getByRole('checkbox').first().check()
   await press('Submit')
+  await see('Sign in faster next time')
+  await shot('passkey-offer')
+  await press('Not now')
   await page.getByTestId('answer').waitFor()
   assert.equal((await answer()).finished, true)
   const ann = await user()
   assert.match(ann, /^[0-9a-f-]{36}$/)
   assert.deepEqual((await page.context().cookies()).filter(one => one.name.startsWith('aooth_')).map(one => [one.name, one.httpOnly, one.sameSite]).sort(),
-    [['aooth_refresh', true, 'Lax'], ['aooth_session', true, 'Lax'], ['aooth_trusted_device_seen', true, 'Lax']])
+    [['aooth_passkey_offer', true, 'Lax'], ['aooth_refresh', true, 'Lax'], ['aooth_session', true, 'Lax'], ['aooth_trusted_device_seen', true, 'Lax']])
 
   // Another password
   await go('/password')
@@ -153,9 +174,44 @@ try {
   await press('Continue')
   await fill('Verification code', totp(secret, 30_000))
   await page.getByLabel('Remember this device').check()
+  const phone = await device()
   await press('Verify')
-  await page.getByTestId('answer').waitFor()
+  await see('Sign in faster next time')
+  await phone.touch('Create a passkey', () => page.getByTestId('answer').waitFor())
   await user(ann)
+  assert.equal((await phone.passkeys()).length, 1)
+  const added = await mail(2)
+  assert.deepEqual([added.kind, added.recipient], ['PASSKEY_ADDED', 'ann@example.com'])
+  assert.match(added.device, /^Chrome on /)
+
+  // The passkey in place of name, password and factor
+  const signOut = () => page.context().clearCookies({ name: /^aooth_(session|refresh|trusted_device)$/ })
+  await signOut()
+  await user('nobody')
+  await go('/login')
+  await page.getByRole('button', { name: 'Sign in with a passkey' }).waitFor()
+  await shot('login-with-passkey')
+  await phone.touch('Sign in with a passkey', () => page.getByTestId('answer').waitFor())
+  assert.equal((await answer()).finished, true)
+  await user(ann)
+
+  // It is a second factor too, and the user can have another one, and remove it
+  await go('/factors')
+  await press('Use a different method')
+  await page.getByRole('radio', { name: 'Passkey' }).check()
+  await press('Submit')
+  await phone.touch('Use a passkey', () => see('What would you like to do?'))
+  await shot('factors-with-passkey')
+  await page.getByRole('radio', { name: /remove passkey chrome on/i }).check()
+  await press('Continue')
+  await see(/remove the passkey .chrome on|remove the passkey chrome on/i)
+  await press('Remove')
+  await see('Passkey removed')
+  await signOut()
+  await go('/login')
+  // (the field for the name offers it without the button)
+  await phone.touch(undefined, () => see('This passkey was not accepted'))
+  await shot('passkey-refused')
   await page.goto(login.link)
   await page.getByRole('button', { name: /start over|again|retry/i }).first().waitFor()
   await shot('link-used')
@@ -175,7 +231,7 @@ try {
   await fill('Verification code', '000000')
   await press('Verify')
   await see('Invalid code')
-  await fill('Verification code', (await mail(2)).code)
+  await fill('Verification code', (await mail(3)).code)
   await press('Verify')
   await passwords('password 3')
   await shot('reset')
@@ -189,7 +245,7 @@ try {
   await go('/signup')
   await fill('Email', 'bea@example.com')
   await press('Submit')
-  const signUp = await mail(3)
+  const signUp = await mail(4)
   assert.equal(signUp.kind, 'SIGN_UP_CODE')
   await fill('Verification code', signUp.code)
   await press('Verify')
@@ -206,7 +262,7 @@ try {
   await fill('Email', 'cem@example.com')
   await shot('invite')
   await press('Submit')
-  const invitation = await mail(4)
+  const invitation = await mail(5)
   assert.equal(invitation.kind, 'INVITATION')
   page = await open()
   await page.goto(invitation.link)
@@ -222,8 +278,9 @@ try {
   const cem = await user()
   assert(![ann, bea, 'nobody'].includes(cem))
 
-  assert.deepEqual(problems.filter(p => !/410/.test(p)), [])
-  console.log('users signed in, recovered, signed up and were invited with the forms of aooth and Java')
+  // (a browser without a device has nothing to offer in the field for the name)
+  assert.deepEqual(problems.filter(p => !/410|NotSupportedError: Resident credentials/.test(p)), [])
+  console.log('users signed in, with passkeys too, recovered, signed up and were invited with the forms of aooth and Java')
 } catch (error) {
   if (page && process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, 'a-failed.png') }).catch(() => {})
   if (page) console.log(await page.locator('body').ariaSnapshot().catch(() => ''))

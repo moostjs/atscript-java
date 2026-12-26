@@ -31,7 +31,12 @@ class SignIn extends AtSignIn<AppUser> {
 
   @Override
   protected Factors factors(SignInState state) {
-    return Factors.offered("totp", "email");
+    return Factors.offered("totp", "email", "passkey");
+  }
+
+  @Override
+  protected boolean offersPasskey(SignInState state) {
+    return true;
   }
 
   @Override
