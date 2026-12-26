@@ -6,8 +6,8 @@
  *   node conformance/query.ts --specs <uniqu checkout>   adds the inputs of the specs first
  *   node conformance/query.ts --random <n> --out <dir> [--seed <n>]   a larger random corpus
  *
- * It also writes the time zone names the query module reads: Java cannot tell an alias from a
- * canonical name.
+ * It also writes the time zone names the query module reads: Java cannot tell which names are the
+ * same zone.
  */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { registerHooks } from 'node:module'
@@ -555,14 +555,13 @@ function writeZones() {
     // (the first time)
   }
   for (const name of [...known]) {
-    const target = /use "([^"]+)"$/.exec((core.checkTimeZone(name) as { message?: string }).message ?? '')
-    if (target) known.add(target[1])
+    const check = core.checkTimeZone(name)
+    if (check.ok) known.add(check.tz)
   }
   const lines = [...known].sort().flatMap(name => {
     const check = core.checkTimeZone(name)
-    if (check.ok) return check.tz
-    const target = /is an alias — use "([^"]+)"$/.exec(check.message)
-    return target ? `${name}=${target[1]}` : []
+    if (!check.ok) return []
+    return check.tz === name ? name : `${name}=${check.tz}`
   })
   mkdirSync(path.dirname(file), { recursive: true })
   writeFileSync(file, `${lines.join('\n')}\n`)

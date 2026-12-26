@@ -279,10 +279,11 @@ public final class CalendarBuckets {
   }
 
   /**
-   * Checks the name of a time zone, in any case. Only canonical names are accepted, and only those
-   * of letters, digits and {@code _ + - /}: a name goes into SQL text.
+   * Checks the name of a time zone, in any case. An old name, such as the {@code Asia/Calcutta} some
+   * browsers report, gives the zone it stands for. Only letters, digits and {@code _ + - /} are
+   * accepted: a name goes into SQL text.
    *
-   * @return {@code {ok: true, tz}} with the canonical spelling, or {@code {ok: false, message}}
+   * @return {@code {ok: true, tz}} with the name of the zone, or {@code {ok: false, message}}
    */
   public static Map<String, Object> checkTimeZone(Object tz) {
     if (!(tz instanceof String name)) {
@@ -293,16 +294,12 @@ public final class CalendarBuckets {
           "Invalid time zone \"" + name + "\" — use an IANA name such as \"Europe/Berlin\"");
     }
     String canonical = TimeZones.canonical(name);
-    if (canonical != null) {
-      Map<String, Object> out = Values.entry("ok", true);
-      out.put("tz", canonical);
-      return out;
+    if (canonical == null) {
+      return refused("Unknown time zone \"" + name + "\"");
     }
-    String target = TimeZones.aliasOf(name);
-    return refused(
-        target == null
-            ? "Unknown time zone \"" + name + "\""
-            : "Time zone \"" + name + "\" is an alias — use \"" + target + "\"");
+    Map<String, Object> out = Values.entry("ok", true);
+    out.put("tz", canonical);
+    return out;
   }
 
   private static Map<String, Object> refused(String message) {

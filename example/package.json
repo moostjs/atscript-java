@@ -19,7 +19,7 @@
     "@atscript/vue-form": "^0.1.245",
     "@atscript/vue-table": "^0.1.245",
     "@tanstack/vue-virtual": "^3.13.0",
-    "@uniqu/core": "0.6.1",
+    "@uniqu/core": "0.6.2",
     "@unocss/preset-icons": "^66.7.0",
     "@unocss/reset": "^66.7.0",
     "@vitejs/plugin-vue": "^6.0.5",
