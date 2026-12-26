@@ -12,6 +12,7 @@ import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
@@ -102,8 +103,12 @@ public record GovernedTable(
         if (!seen.add(node)) {
           continue;
         }
+        // (a field of the type has the name of the type, and annotations of its own)
+        boolean use = node.refTarget() != null && Objects.equals(node.refTarget().id(), node.id());
         if (node.id() != null
-            && node.metadata().keySet().stream().anyMatch(key -> key.startsWith("db."))) {
+            && !use
+            && node.metadata().keySet().stream()
+                .anyMatch(key -> key.startsWith("db.") && !key.equals("db.http.path"))) {
           out.add(node.id());
         }
         AtDef def = node.type();

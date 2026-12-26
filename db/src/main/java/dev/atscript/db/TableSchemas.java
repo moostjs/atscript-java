@@ -1,5 +1,6 @@
 package dev.atscript.db;
 
+import dev.atscript.AtNode;
 import dev.atscript.JsonSchemas;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -146,6 +147,11 @@ public final class TableSchemas {
         }
       }
     }
+    if (kind != Kind.INPUT) {
+      // (a tool would write them over what is stored, or show them for what was not asked for)
+      of.columns().keySet().forEach(path -> withoutDefault(out, of, path));
+      of.objects().keySet().forEach(path -> withoutDefault(out, of, path));
+    }
     for (AtColumn column : of.columns().values()) {
       String path = column.path();
       boolean hidden =
@@ -196,6 +202,28 @@ public final class TableSchemas {
       out.put("required", fields.keySet().stream().filter(required::contains).toList());
     }
     return out;
+  }
+
+  private void withoutDefault(Map<String, Object> model, AtTable of, String path) {
+    AtNode field = of.type();
+    for (String name : path.split("\\.")) {
+      field = field == null ? null : field.prop(name);
+    }
+    if (field == null || field.meta("meta.default") == null) {
+      return;
+    }
+    int dot = path.lastIndexOf('.');
+    Map<String, Object> object = object(model, path.substring(0, Math.max(dot, 0)));
+    if (object != null) {
+      Values.object(object.get("properties"))
+          .computeIfPresent(
+              path.substring(dot + 1),
+              (name, schema) -> {
+                Map<String, Object> out = new LinkedHashMap<>(Values.object(schema));
+                out.remove("default");
+                return out;
+              });
+    }
   }
 
   /** (MongoDB) */
@@ -306,6 +334,15 @@ public final class TableSchemas {
           Values.object(Values.copy(models.definitions().get(ref.substring(REF.length()))));
       schema.forEach(out::put);
       out.remove("$ref");
+      return out;
+    }
+    // (beside the reference: what this use of the type adds to it)
+    if (schema.get("allOf") instanceof List<?> all
+        && all.size() == 1
+        && Values.object(all.get(0)).get("$ref") instanceof String) {
+      Map<String, Object> out = own(Values.object(all.get(0)));
+      schema.forEach(out::put);
+      out.remove("allOf");
       return out;
     }
     if (schema.get("anyOf") instanceof List<?> branches

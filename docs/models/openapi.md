@@ -46,6 +46,8 @@ For the model `Customer` of [Records and validation](/models/#from-a-model-to-a-
 }
 ```
 
+`@meta.default` is the `default` of a field in `Input`, from `@atscript/typescript` 0.2.63 on. It tells tools and people what is usual: the server does not fill it in. For that there is `@db.default`.
+
 `@db.writeOnly` fields are missing in `Row`. The document is one for all users: it does not regard the [rules](/access/rules) of a request, so it also names fields a rule hides from some.
 
 ## JSON Schema without Spring

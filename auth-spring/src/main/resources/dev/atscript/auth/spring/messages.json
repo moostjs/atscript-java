@@ -82,6 +82,7 @@
  "AOOTH_CREDENTIAL_INVALID": "Invalid credential",
  "AOOTH_NOT_AUTHENTICATED": "Not authenticated",
  "AOOTH_SESSION_REQUIRED": "Sign in to do this",
+ "AOOTH_SCOPE_REQUIRED": "This connection has no access to {scope}",
  "AOOTH_INVITE_NOT_ALLOWED": "You may not invite users",
  "AOOTH_SESSIONS_NOT_ALLOWED": "You may not see the sessions of other users",
  "NO_CURRENT_SESSION": "No current session to keep",

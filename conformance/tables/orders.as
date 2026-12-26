@@ -42,24 +42,15 @@ export interface Task {
     @db.column.version
     version: number.int
     @db.column.version.exempt
+    @meta.default '0'
     views?: number.int
     @db.writable.update
     closedBy?: string
     @db.ignore
     draft?: string
     @db.patch.strategy 'merge'
-    plan: {
-        start?: number
-        effort: number
-        @db.patch.strategy 'merge'
-        owner?: {
-            name: string
-            @normalize.lowercase
-            mail?: string
-        }
-        @db.column.version.exempt
-        note?: string
-    }
+    @meta.label 'Plan'
+    plan: Plan
     place?: {
         city: string
         floor?: number
@@ -110,4 +101,19 @@ export interface Mark {
     @db.default 'none'
     text?: string
     weight?: number
+}
+
+// (named, with a label where it is used: its JSON Schema is a reference beside others)
+export interface Plan {
+    start?: number
+    effort: number
+    @db.patch.strategy 'merge'
+    owner?: {
+        name: string
+        @normalize.lowercase
+        mail?: string
+    }
+    @db.column.version.exempt
+    @meta.default 'None yet'
+    note?: string
 }

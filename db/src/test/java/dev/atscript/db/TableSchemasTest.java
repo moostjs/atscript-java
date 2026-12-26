@@ -1,6 +1,7 @@
 package dev.atscript.db;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.networknt.schema.InputFormat;
@@ -154,6 +155,35 @@ class TableSchemasTest {
           });
     }
     return out;
+  }
+
+  /** A tool that fills defaults in would undo what is stored, or show what is not there. */
+  @Test
+  void onlyANewRowHasDefaults() {
+    TableSchemas orders = of("orders.as#Task");
+    assertEquals(0.0, ((Number) at(orders, orders.input(), "views").get("default")).doubleValue());
+    assertEquals("None yet", at(orders, orders.input(), "plan", "note").get("default"));
+    for (Map<String, Object> schema : List.of(orders.patch(), orders.row())) {
+      assertFalse(AtJson.write(at(orders, schema, "views")).contains("default"));
+      assertFalse(at(orders, schema, "plan", "note").containsKey("default"));
+    }
+  }
+
+  /** The schema of a field, without what is beside a reference. */
+  private static Map<String, Object> at(TableSchemas table, Map<String, Object> schema, String... path) {
+    Map<String, Object> out = target(table, schema);
+    for (int i = 0; i < path.length; i++) {
+      Map<String, Object> field = Values.object(Values.object(out.get("properties")).get(path[i]));
+      out = i == path.length - 1 ? field : target(table, field);
+    }
+    return out;
+  }
+
+  private static Map<String, Object> target(TableSchemas table, Map<String, Object> schema) {
+    Object ref = schema.get("allOf") instanceof List<?> all ? Values.object(all.get(0)).get("$ref") : schema.get("$ref");
+    return ref == null
+        ? schema
+        : Values.object(table.definitions().get(((String) ref).substring("#/$defs/".length())));
   }
 
   @Test

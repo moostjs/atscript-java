@@ -41,6 +41,7 @@ Add `org.springdoc:springdoc-openapi-starter-webmvc-ui:3.3.0`, and nothing else:
 | 1 | It needs OpenAPI 3.1, the default. `springdoc.api-docs.version=openapi_3_0` switches the descriptions off. |
 | 2 | The document is one for all: it names fields and tables that rules and roles hide. Close it with Spring Security where that matters. |
 | 3 | No `@Schema` on models: labels and limits come from the `.as` file. |
+| 4 | `@meta.default` is only shown, as `default` of a field in `.Input`: the server does not fill it in. `@db.default` does. |
 
 Without Spring: `Booking.TYPE.node().jsonSchema()` gives a complete JSON Schema with `$defs`; `TableSchemas.of(AtTable.of(Customer.TYPE.node()))` the ones of a table.
 

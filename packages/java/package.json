@@ -49,9 +49,9 @@
     "prepack": "pnpm build"
   },
   "devDependencies": {
-    "@atscript/core": "0.2.62",
+    "@atscript/core": "0.2.63",
     "@atscript/db": "0.1.257",
-    "@atscript/typescript": "0.2.62"
+    "@atscript/typescript": "0.2.63"
   },
   "peerDependencies": {
     "@atscript/core": "^0.2.54",
