@@ -205,7 +205,7 @@ class OwnersTest {
                         List.of(),
                         this::pathOf,
                         Meanings.UNCOMPARED);
-                yield bound ? TableMeta.ofOwner(table, meta) : meta;
+                yield TableMeta.readByPost(bound ? TableMeta.ofOwner(table, meta) : meta);
               }
               if (path.startsWith("/meta/actions/")) {
                 yield reader.actions().available(id, ReadRules.ALL, ActionRules.ALL);

@@ -65,6 +65,7 @@ class Probes {
           Map.entry("ic_items", IcItem.TYPE),
           Map.entry("ic_autos", IcAuto.TYPE),
           Map.entry("ic_pairs", IcPair.TYPE),
+          Map.entry("ic_prices", IcPrice.TYPE),
           Map.entry("ic_owners", IcOwner.TYPE),
           Map.entry("ic_children", IcChild.TYPE),
           Map.entry("sc_owners", ScOwner.TYPE),
@@ -171,6 +172,21 @@ class Probes {
               tables.insert(table(IcItem.TYPE), body.get("after"));
               return out;
             }));
+  }
+
+  /** (one after the other: a transaction is that of a thread) */
+  @PostMapping("/db/ic-probes/tx-ignore-in-parallel")
+  Map<String, Object> ignoreAndWrite(@RequestBody byte[] raw) {
+    Map<String, Object> body = object(parse(raw));
+    List<Map<String, Object>> prices =
+        ((List<?>) body.get("prices"))
+            .stream().map(price -> Map.of("price", price, "label", "batch")).toList();
+    tables.transaction(
+        () -> {
+          tables.insertNew(table(IcPrice.TYPE), prices);
+          return tables.insert(table(IcItem.TYPE), body.get("items"));
+        });
+    return Map.of("prices", tables.count(table(IcPrice.TYPE), Map.of()));
   }
 
   /** What a query of the server answers, or how it is refused. */
@@ -291,6 +307,14 @@ class Probes {
 
   private static Map<String, Object> issue(int id, String title, String ticket) {
     return row("id", id, "title", title, "ticketKey", ticket, "plainKey", ticket);
+  }
+
+  /** (for the tests about roles, of which this app has none: others of the suite wait for it) */
+  @PostMapping("/db/kr-fixture/reset")
+  Map<String, Object> documents() {
+    tables.delete(table(KrDoc.TYPE), Map.of());
+    tables.delete(table(KrUser.TYPE), Map.of());
+    return Map.of("ok", true);
   }
 
   @PostMapping("/db/rf-probes/reset")

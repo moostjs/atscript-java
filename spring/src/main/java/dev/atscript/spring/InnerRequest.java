@@ -22,7 +22,7 @@ import org.springframework.http.MediaType;
  * A POST of JSON to another endpoint of the app, made by the same client during its request. What
  * Spring MVC noted about the outer request is not seen here, nor what is noted here outside.
  */
-final class InnerRequest extends HttpServletRequestWrapper {
+class InnerRequest extends HttpServletRequestWrapper {
   /** What became of the action the request is for. */
   static final class Progress {
     /** Set when the request was accepted. */
@@ -48,16 +48,22 @@ final class InnerRequest extends HttpServletRequestWrapper {
   /** With null for those taken away. */
   private final Map<String, Object> attributes = new HashMap<>();
 
-  final Progress progress = new Progress();
+  final Progress progress;
 
   InnerRequest(HttpServletRequest outer, String uri, byte[] body) {
+    this(outer, uri, body, new Progress());
+  }
+
+  /** {@code progress} is null for a request that runs no action. */
+  InnerRequest(HttpServletRequest outer, String uri, byte[] body, Progress progress) {
     super(outer);
     this.uri = uri;
     this.body = body;
+    this.progress = progress;
     attributes.put(PROGRESS, progress);
   }
 
-  /** Null for a request a client made. */
+  /** Null for a request that is not for an action of several. */
   static Progress progress(HttpServletRequest request) {
     return (Progress) request.getAttribute(PROGRESS);
   }

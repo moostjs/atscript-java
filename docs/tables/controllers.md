@@ -71,6 +71,7 @@ A row then comes as `{"id": 2, "status": "open", …, "$late": true}`. `decorate
 | `GET /pages?$page=2&$size=20` | `{data, page, itemsPerPage, pages, count}` |
 | `GET /geo?$center=4.9,52.4` | the nearest rows, with `$distance`; needs `@db.index.geo` |
 | `GET /one/7`, `GET /one?id=7` | one row, or 404 |
+| `POST /query`, `/pages`, `/geo` with `{"q": "…"}` | as the `GET`, for a [query too long for a URL](/tables/requests#long) |
 | `POST` a row or a list | 201 with `insertedId`, or `insertedCount` and `insertedIds` |
 | `PUT` a row or a list | replaces by primary key |
 | `PATCH` a patch or a list | changes by primary key; `{"stays": {"$inc": 1}}` works |

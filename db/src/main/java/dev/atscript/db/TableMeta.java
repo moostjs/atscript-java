@@ -160,6 +160,22 @@ public final class TableMeta {
   }
 
   /**
+   * The same, of a table or a list, where a query may also come in the body of a POST: {@code {"q":
+   * "…"}}.
+   */
+  public static Map<String, Object> readByPost(Map<String, Object> meta) {
+    Map<String, Object> out = new LinkedHashMap<>();
+    meta.forEach(
+        (key, value) -> {
+          out.put(key, value);
+          if (key.equals("crud")) {
+            out.put("readsByPost", true);
+          }
+        });
+    return out;
+  }
+
+  /**
    * The same for a client that works on the rows of one owner ({@code @db.table.ownedBy}): the server
    * fills the owner in, so a form need not ask for it.
    */

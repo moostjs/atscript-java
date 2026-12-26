@@ -420,11 +420,14 @@ public final class TableReader {
       Map<String, Set<String>> insights) {}
 
   private static Map<String, Object> parse(String query) {
+    Map<String, Object> out;
     try {
-      return QueryUrl.parseUrl(query);
+      out = QueryUrl.parseUrl(query);
     } catch (QuerySyntaxException e) {
       throw RequestException.invalidQuery("", "Malformed query string: " + e.getMessage());
     }
+    QuerySize.check(out);
+    return out;
   }
 
   /** The controls of a request for one row. Groups are nothing it knows, whatever is asked of them. */

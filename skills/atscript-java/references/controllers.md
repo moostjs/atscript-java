@@ -17,6 +17,7 @@ It is an ordinary Spring bean: `@RestController`, `@RequestMapping`, constructor
 | `GET /pages?$page=2&$size=20` | `{data, page, itemsPerPage, pages, count}` |
 | `GET /one/7`, `GET /one?id=7` | a row or 404 |
 | `GET /geo?$center=4.9,52.4` | the nearest rows; needs `@db.index.geo` |
+| `POST /query`, `/pages`, `/geo` with `{"q": "<text after ?>"}` | as the `GET`, for a query too long for a URL. JSON only, up to 1 MB; `#` as `%23` |
 | `POST` a row or a list | 201 `{insertedId}`, or `{insertedCount, insertedIds}` |
 | `PATCH` / `PUT` a row or a list, with the key in the body | `{matchedCount, modifiedCount}`; PUT replaces |
 | `DELETE /7`, `DELETE ?id=7` | `{deletedCount}` |
@@ -51,6 +52,9 @@ Filters, `$with`, `$select`, operators of a PATCH: skill `moostjs/atscript-db`. 
 | 10 | On MongoDB `$inc`, `$dec`, `$mul` on a foreign key are refused: send the value. |
 | 11 | `@db.mongo.timeseries` tables are only inserted into and read (400 `INSERT_ONLY`), and `WriteRules.check()` refuses every write there: use `guard()`. |
 | 12 | `@db.table.appendOnly` tables take inserts and reads only (400 `INSERT_ONLY` for the rest), from clients, through related rows and from `Rows`. Their foreign keys need `@db.rel.onDelete 'restrict'`. SQL of the app is not stopped. |
+| 13 | A long query comes as `POST` and runs the `GET` inside the server: Spring Security has to let `POST` pass for `/query`, `/pages`, `/geo` to all who may read. The rule for the `GET` is asked too; interceptors run twice. |
+| 14 | More than 5,000 conditions or 30,000 values in one query are a 400. |
+| 15 | A `POST` endpoint of the app at `…/query`, `/pages` or `/geo` stays, and the table is then read by `GET` only. |
 
 ## Errors
 

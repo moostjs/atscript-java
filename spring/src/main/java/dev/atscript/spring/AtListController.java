@@ -10,10 +10,12 @@ import dev.atscript.AtModel;
 import dev.atscript.AtType;
 import dev.atscript.db.ListReader;
 import dev.atscript.db.ReadRules;
+import dev.atscript.db.TableMeta;
 import dev.atscript.db.Translation;
 import dev.atscript.spring.AtReadOnlyTableController.Meta;
 import dev.atscript.spring.AtReadOnlyTableController.Served;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import java.lang.reflect.Method;
 import java.util.List;
 import java.util.Map;
@@ -51,6 +53,7 @@ public abstract class AtListController<T extends AtModel> {
 
   private TablePaths paths;
   private TableGuard guard;
+  private boolean readsByPost;
   private Translating translating = new Translating(null);
 
   protected AtListController(AtType<T> type, List<T> rows) {
@@ -100,6 +103,10 @@ public abstract class AtListController<T extends AtModel> {
     this.translating = translating;
   }
 
+  void readsByPost(boolean all) {
+    this.readsByPost = all;
+  }
+
   /** The rows of a list, or null for a bean that serves none. */
   static ListReader of(Object bean) {
     Object target = AopProxyUtils.getSingletonTarget(bean);
@@ -135,6 +142,9 @@ public abstract class AtListController<T extends AtModel> {
     if (guard != null) {
       meta = guard.meta(guarded(), meta);
     }
+    if (readsByPost) {
+      meta = TableMeta.readByPost(meta);
+    }
     return Served.of(json(translation == null ? meta : translation.meta(meta)));
   }
 
@@ -148,6 +158,19 @@ public abstract class AtListController<T extends AtModel> {
   @GetMapping("/pages")
   public ResponseEntity<byte[]> pages(HttpServletRequest request) {
     return answer(reader.pages(request.getQueryString(), rules("pages")));
+  }
+
+  /** {@code GET /query} for a query that is too long for an address: {@code {"q": "…"}}. */
+  @Endpoint(TableGuard.QUERY)
+  public void queryByPost(HttpServletRequest request, HttpServletResponse response)
+      throws Exception {
+    ReadsByPost.answer(request, response);
+  }
+
+  @Endpoint("pages")
+  public void pagesByPost(HttpServletRequest request, HttpServletResponse response)
+      throws Exception {
+    ReadsByPost.answer(request, response);
   }
 
   @Endpoint(TableGuard.ONE)

@@ -182,7 +182,9 @@ final class LateBodies implements WebMvcConfigurer, HandlerInterceptor {
       this.checks = checks = beans.orderedStream().toList();
     }
     Held held = checks.isEmpty() ? null : WebUtils.getNativeRequest(request, Held.class);
-    if (held != null && isIn(request, held, method)) {
+    // (what is read by POST has its body in: it was read for this request)
+    boolean read = WebUtils.getNativeRequest(request, InnerRead.class) != null;
+    if (held != null && (read || isIn(request, held, method))) {
       if (held.slow()) {
         checks.forEach(check -> check.checkAgain(request, method));
       }

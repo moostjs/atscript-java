@@ -12,7 +12,7 @@ import java.nio.charset.StandardCharsets;
 import org.springframework.http.HttpHeaders;
 
 /** Keeps the answer to an {@link InnerRequest}: nothing of it reaches the client. */
-final class InnerResponse extends HttpServletResponseWrapper {
+class InnerResponse extends HttpServletResponseWrapper {
   private final ByteArrayOutputStream body = new ByteArrayOutputStream();
   private PrintWriter writer;
   private int status = SC_OK;

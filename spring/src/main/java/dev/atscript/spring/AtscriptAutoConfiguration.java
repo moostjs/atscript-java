@@ -87,6 +87,11 @@ public class AtscriptAutoConfiguration {
     return new TablePaths(mappings, beans, servlet, guards);
   }
 
+  @Bean
+  ReadsByPost atscriptReadsByPost(ObjectProvider<RequestMappingHandlerMapping> mappings) {
+    return new ReadsByPost(mappings);
+  }
+
   /** The database of the app, where it has one Spring makes transactions for. */
   @Configuration(proxyBeanMethods = false)
   @ConditionalOnClass({TransactionTemplate.class, TransactionAwareDataSourceProxy.class})

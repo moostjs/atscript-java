@@ -46,7 +46,7 @@ class HeldBodyTest {
   private static final List<String> WRITTEN = new CopyOnWriteArrayList<>();
   private static volatile boolean admin;
 
-  @Import({App.class, Notes.class})
+  @Import({App.class, Notes.class, OwnSecurityTest.People.class})
   static class OwnApp {
     @Bean
     SecurityFilterChain security(HttpSecurity http) {
@@ -194,6 +194,18 @@ class HeldBodyTest {
     assertThat(held("/admin", "application/json", true, "{\"a\":1}", () -> {})).isEqualTo(200);
     assertThat(held("/admin", "application/json", true, "{\"a\":2}", () -> admin = false)).isEqualTo(403);
     assertThat(WRITTEN).containsExactly("admin{a=1}");
+  }
+
+  @Test
+  void whoReadsByPostIsAskedAgain() throws Exception {
+    String query = "{\"q\":\"$count\"}";
+    for (boolean chunked : new boolean[] {true, false}) {
+      signIn();
+      assertThat(held("/people/query", "application/json", chunked, query, () -> {})).isEqualTo(200);
+      assertThat(
+              held("/people/query", "application/json", chunked, query, () -> sessions.endSessionOf(token)))
+          .isEqualTo(401);
+    }
   }
 
   @Test

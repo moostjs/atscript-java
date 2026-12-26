@@ -83,6 +83,7 @@ public abstract class AtReadOnlyTableController<T extends AtModel> {
   private Translating translating = new Translating(null);
   private Embedding embedding;
   private TableGuard guard;
+  private boolean readsByPost;
 
   /** Marks the method that describes a table. */
   @Target(ElementType.METHOD)
@@ -301,6 +302,10 @@ public abstract class AtReadOnlyTableController<T extends AtModel> {
   @Autowired(required = false)
   void translate(Translating translating) {
     this.translating = translating;
+  }
+
+  void readsByPost(boolean all) {
+    this.readsByPost = all;
   }
 
   /** A text for the client, in its language. */
@@ -525,6 +530,9 @@ public abstract class AtReadOnlyTableController<T extends AtModel> {
     if (guard != null) {
       meta = guard.meta(guarded(), meta);
     }
+    if (readsByPost) {
+      meta = TableMeta.readByPost(meta);
+    }
     return Served.of(json(translation == null ? meta : translation.meta(meta)));
   }
 
@@ -548,6 +556,24 @@ public abstract class AtReadOnlyTableController<T extends AtModel> {
   @GetMapping("/geo")
   public ResponseEntity<byte[]> geo(HttpServletRequest request) {
     return answer(reader.geo(request.getQueryString(), rules("geo"), lastRules()));
+  }
+
+  /** {@code GET /query} for a query that is too long for an address: {@code {"q": "…"}}. */
+  @Endpoint(TableGuard.QUERY)
+  public void queryByPost(HttpServletRequest request, HttpServletResponse response)
+      throws Exception {
+    ReadsByPost.answer(request, response);
+  }
+
+  @Endpoint("pages")
+  public void pagesByPost(HttpServletRequest request, HttpServletResponse response)
+      throws Exception {
+    ReadsByPost.answer(request, response);
+  }
+
+  @Endpoint("geo")
+  public void geoByPost(HttpServletRequest request, HttpServletResponse response) throws Exception {
+    ReadsByPost.answer(request, response);
   }
 
   @Endpoint(TableGuard.ONE)

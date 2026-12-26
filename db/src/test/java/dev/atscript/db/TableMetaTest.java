@@ -44,19 +44,20 @@ class TableMetaTest {
       Map<String, Object> expected = object(AtJson.parse((String) answer.get("body")));
       AtTable table = AtTable.of(graph.type(name[0], name[1]));
       Map<String, Object> got =
-          TableMeta.of(
-              table,
-              (String) answer.get("path"),
-              ReadRules.ALL,
-              Set.of(),
-              List.of(),
-              paths::get,
-              table.dialect().vectors(live) ? Meanings.COMPARED : Meanings.UNCOMPARED);
+          TableMeta.readByPost(
+              TableMeta.of(
+                  table,
+                  (String) answer.get("path"),
+                  ReadRules.ALL,
+                  Set.of(),
+                  List.of(),
+                  paths::get,
+                  table.dialect().vectors(live) ? Meanings.COMPARED : Meanings.UNCOMPARED));
       reduce(expected);
       for (String key : List.of("primaryKeys", "preferredId", "relations", "fields", "type", "crud",
           "versionColumn", "nullsPlacement", "actions", "searchable", "vectorSearchable", "geoSearchable", "searchIndexes", "bucketUnits",
           "aggregateFns", "aggregateExpressions", "conditionalAggregates", "distinctFieldLists",
-          "nestedAggregates")) {
+          "nestedAggregates", "readsByPost")) {
         String want = Values.canonical(expected.get(key));
         String have = Values.canonical(got.get(key));
         // (MySQL before 9, SQL Server 2022: the other side says so until it has asked the database)

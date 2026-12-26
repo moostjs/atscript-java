@@ -123,6 +123,25 @@ GET /api/orders/query?$groupBy=status&$select=status,count(*):orders,sum(total):
 
 Orders in several currencies cannot be added up. When the model names the field with the currency, by `@db.amount.currency.ref 'currency'` or for amounts in cents `@db.amount.minor.ref 'currency'`, a total has to have `currency` in its `$groupBy`, else the answer is 400. See [Amounts and units](https://db.atscript.dev/api/quantities).
 
+## A query too long for a URL {#long}
+
+Servers refuse a long URL, Tomcat from 8 KB for the whole head of a request. A filter with hundreds of ids gets there. Send the same text in the body of a `POST` to the same path:
+
+```
+POST /api/orders/query
+Content-Type: application/json
+
+{ "q": "id{17,23,42}&$sort=-id&$limit=10" }
+```
+
+`/pages` and `/geo` take it too, and so do [fixed lists](/tables/controllers#atlistcontroller-for-fixed-lists). The answer is the one of the `GET`, because the server runs the `GET` for it: rules, roles and methods you override count without a change. The Atscript client in the browser switches to `POST` by itself.
+
+- **The body may have up to 1 MB.** A longer one is a 413. More than 5,000 conditions or 30,000 values are a 400, in a URL as well.
+- **The whole query stands in the body.** Write `#` as `%23`, as in a URL. A plain `#`, a line break or a query in the address of the `POST` is a 400.
+- **Spring Security has to let the `POST` pass.** If your rules open these paths for `GET` only, add `POST` for `/query`, `/pages` and `/geo`: they change nothing. Your rule for the `GET` is asked too.
+- **Interceptors run twice**, for the `POST` and for the `GET`. One that counts requests counts two. A servlet filter sees the `POST` only.
+- **A `POST` endpoint of your own at the same path stays.** The table is then read by `GET` only, and the client keeps to that.
+
 ## Write rows
 
 An order with its lines is stored as a whole or not at all:

@@ -48,7 +48,7 @@ class ListReaderTest {
     try {
       Object body =
           switch (path) {
-            case "meta" -> reader.meta("/" + name, rules, type -> null);
+            case "meta" -> TableMeta.readByPost(reader.meta("/" + name, rules, type -> null));
             case "query" -> reader.query(query, rules);
             case "pages" -> reader.pages(query, rules);
             case "one" -> reader.one(parameters(query)::get, rules);

@@ -279,8 +279,23 @@ class NoWayAroundTest {
     return new Answer(response.statusCode(), response.body());
   }
 
+  /** (what is read by POST is no way around either: it answers the same) */
   private Answer get(String roles, String path) throws Exception {
-    return send("GET", roles, path, null);
+    Answer out = send("GET", roles, path, null);
+    String[] parts = path.split("\\?", 2);
+    if (parts[0].endsWith("/query") || parts[0].endsWith("/pages")) {
+      String body = AtJson.write(Map.of("q", parts.length > 1 ? parts[1] : ""));
+      Answer post = send("POST", roles, parts[0], body);
+      assertThat(new Answer(post.status, timeless(post.text)))
+          .as(path)
+          .isEqualTo(new Answer(out.status, timeless(out.text)));
+    }
+    return out;
+  }
+
+  /** (Spring tells when an error was) */
+  private static String timeless(String text) {
+    return text.replaceFirst("\"timestamp\":\"[^\"]*\",", "");
   }
 
   private static String q(String text) {

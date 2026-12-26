@@ -8,7 +8,9 @@ import dev.atscript.auth.Session;
 import dev.atscript.auth.Sessions;
 import dev.atscript.auth.UserException;
 import dev.atscript.auth.Users;
+import dev.atscript.db.Database;
 import dev.atscript.db.RequestException;
+import dev.atscript.spring.AtReadOnlyTableController;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.net.CookieManager;
@@ -25,6 +27,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -33,6 +36,7 @@ import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /** An app that has its own security, and its own endpoint to sign in, over HTTP. */
@@ -45,7 +49,7 @@ import org.springframework.web.bind.annotation.RestController;
     })
 @DirtiesContext
 class OwnSecurityTest {
-  @Import(App.class)
+  @Import({App.class, OwnSecurityTest.People.class})
   static class OwnApp {
     @Bean
     SecurityFilterChain security(HttpSecurity http) {
@@ -54,6 +58,8 @@ class OwnSecurityTest {
               all ->
                   all.requestMatchers("/login", "/who", "/api/auth/**")
                       .permitAll()
+                      .requestMatchers(HttpMethod.GET, "/people/**")
+                      .hasRole("ADMIN")
                       .requestMatchers("/admin")
                       .hasRole("ADMIN")
                       .anyRequest()
@@ -77,6 +83,15 @@ class OwnSecurityTest {
     @Bean
     Login login(Users<App.AppUser> users, Sessions sessions, SessionCookies cookies) {
       return new Login(users, sessions, cookies);
+    }
+  }
+
+  /** A table that only some may read, by a rule for the GET of its paths. */
+  @RestController
+  @RequestMapping("/people")
+  static class People extends AtReadOnlyTableController<App.AppUser> {
+    People(Database database) {
+      super(App.AppUser.TYPE, database);
     }
   }
 
@@ -156,6 +171,10 @@ class OwnSecurityTest {
     HttpResponse<String> refused = ask("GET", "/admin", null);
     assertThat(refused.statusCode()).isEqualTo(403);
     assertThat(refused.body()).contains("Verboten");
+    // (what is read by POST is asked for by a GET inside of the app: a rule for that counts)
+    HttpResponse<String> byPost = ask("POST", "/people/query", Map.of("q", "$select=username"));
+    assertThat(byPost.statusCode()).isEqualTo(403);
+    assertThat(byPost.body()).contains("Verboten").doesNotContain("ann");
     HttpResponse<String> wrong = ask("POST", "/password", Map.of("current", "wrong", "next", "x"));
     assertThat(wrong.statusCode()).isEqualTo(400);
     assertThat(wrong.body()).contains("INVALID_CREDENTIALS", "currentPassword");
@@ -168,6 +187,8 @@ class OwnSecurityTest {
         .extracting(HttpCookie::getName)
         .containsExactlyInAnyOrder("mine", "aooth_refresh");
     assertThat(ask("GET", "/admin", null).body()).isEqualTo(id);
+    assertThat(ask("POST", "/people/query", Map.of("q", "$select=username")).body())
+        .contains("\"username\":\"ann\"");
     assertThat(ask("GET", "/nothing", null).statusCode()).isEqualTo(404);
     ask("POST", "/api/auth/logout", null);
     assertThat(ask("GET", "/admin", null).statusCode()).isEqualTo(401);

@@ -128,3 +128,17 @@ As atscript-db 0.1.258 and aooth 0.2.92 have it. For 0.1.5.
   the operator. Without the method the app does not start. `/meta` marks the fields `readOnly`.
 - **Checked by recordings** of two owners with the same random data in the TypeScript controllers, for
   reads, writes, roles and actions; then as-test and all databases.
+
+## Reading by POST
+
+As atscript-db 0.1.260 has it. For 0.1.5.
+
+- **A query too long for an address** comes as `POST` with `{"q": "…"}` to `/query`, `/pages` and
+  `/geo`. The app is asked for the `GET` of the same path during the request, as it is for the actions
+  of other tables. So rules for URLs, interceptors, roles and overridden methods count, and there is no
+  second way to the rows that could miss a check.
+- **The endpoints are not annotated** but added once all others are known: Spring MVC refuses to start
+  an app with two at one path, and one of the app stays. `/meta` says `readsByPost` only where all of
+  them are ours.
+- **The OpenAPI document leaves them out**: they do what the `GET` does.
+- **Limits** on conditions and values of a query count for each way.

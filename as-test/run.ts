@@ -113,9 +113,9 @@ const outcomes = new Map<string, { failed: boolean; title: string }>()
 for (const { testResults } of reports) {
   for (const suite of testResults) {
     const name = path.basename(suite.name, '.test.ts')
-    // (what is prepared for the tests failed: none of them counts as failed)
+    // (what is prepared for the tests failed: none of them counts as failed, and all have to be expected)
     const unprepared = suite.status === 'failed' && !suite.assertionResults.some(test => test.status === 'failed')
-    if (unprepared && !suite.assertionResults.some(test => test.status === 'skipped' && reasonOf(idOf(test.title)))) {
+    if (unprepared && !suite.assertionResults.every(test => test.status !== 'skipped' || reasonOf(idOf(test.title)))) {
       problems.push(`${name} did not run: ${suite.message.slice(0, 500)}`)
     }
     for (const { title, status, failureMessages } of suite.assertionResults) {

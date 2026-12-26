@@ -236,12 +236,13 @@ class PermissionsTest {
       Object out =
           switch (action) {
             case "meta" ->
-                permissions.meta(
-                    table,
-                    TableMeta.whole(
-                        table.table(), "/" + table.resource(), reads,
-                        served.writer() == null ? Set.of() : EnumSet.allOf(WriteAction.class),
-                        List.of(), paths::get, Meanings.NONE));
+                TableMeta.readByPost(
+                    permissions.meta(
+                        table,
+                        TableMeta.whole(
+                            table.table(), "/" + table.resource(), reads,
+                            served.writer() == null ? Set.of() : EnumSet.allOf(WriteAction.class),
+                            List.of(), paths::get, Meanings.NONE)));
             case "query" -> reader.query(query, reads);
             case "pages" -> reader.pages(query, reads);
             case "geo" -> reader.geo(query, reads, ActionRules.ALL);
