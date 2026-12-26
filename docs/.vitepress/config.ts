@@ -54,6 +54,7 @@ const sidebar = [
     items: [
       { text: 'Overview', link: '/users/' },
       { text: 'Signing In', link: '/users/sign-in' },
+      { text: 'Passkeys', link: '/users/passkeys' },
       { text: 'Recovery, Sign-Up, Invitations', link: '/users/accounts' },
       { text: 'Manage Users in Your Code', link: '/users/manage' },
       { text: 'Before Going Live', link: '/users/production' },

@@ -1,6 +1,6 @@
 # users (sign-in: setup, managing users, going live)
 
-`atscript-auth-spring-boot-starter`: passwords, second factors, recovery, sign-up, invitations. The forms are those of the components in `@atscript/vue-aooth` / `react-aooth`. What the flows ask for: [sign-in.md](sign-in.md). If a TypeScript app has the users already, sign in there by OpenID Connect (https://java.atscript.dev/access/sign-in).
+`atscript-auth-spring-boot-starter`: passwords, second factors, passkeys, recovery, sign-up, invitations. The forms are those of the components in `@atscript/vue-aooth` / `react-aooth`. What the flows ask for: [sign-in.md](sign-in.md). If a TypeScript app has the users already, sign in there by OpenID Connect (https://java.atscript.dev/access/sign-in).
 
 ## Models
 
@@ -137,7 +137,7 @@ sessions.start(me.userId(), new Sessions.Grant()
 | 9 | `deactivate`, `lock` and `setPassword` leave access tokens good: `revokeAll` too. A lock set with `lock` is told to the right password only; a wrong one is `INVALID_CREDENTIALS`. |
 | 10 | `UserException` is not made into an answer in endpoints of your own: catch it (`code()`), or the client gets a 500. |
 | 11 | `login`, `check`, `changePassword`, `reauthenticate`, `verifyTotp` refuse to run in a transaction. |
-| 12 | Never write `password`, `account` or `mfa` with `Rows`: use `Users`. A table controller for this model shows them to whoever may read it: hide `password`, `account`, `mfa`, `trustedDevices`, `seenDevices`, and make their fields not writable. |
+| 12 | Never write `password`, `account`, `mfa` or `passkeys` with `Rows`: use `Users`. A table controller for this model shows them to whoever may read it: hide `password`, `account`, `mfa`, `passkeys`, `trustedDevices`, `seenDevices`, and make their fields not writable. |
 | 13 | A token for a script may do all its user may. Where only people should get in: `me.kind().equals(Sessions.SESSION)`. |
 | 14 | `atscript.auth.tokens-in-body: true` is for programs. In a browser leave the tokens in the cookies. |
 | 15 | An endpoint of your own that takes an HTML form is open to pages on other subdomains: take JSON, or check `Origin`. |
@@ -147,7 +147,7 @@ sessions.start(me.userId(), new Sessions.Grant()
 1. HTTPS: the cookies go over nothing else, except to `localhost`. For Safari set `atscript.auth.cookie.secure: false` while you develop, never later.
 2. Behind a proxy: `server.forward-headers-strategy: native`, and the proxy replaces `X-Forwarded-For`. Else all users share one address and its limits.
 3. A limit of requests per client at the gateway for `/auth/trigger`, and one for the size of bodies.
-4. More than one server: a bean of type `Counters` that counts for all. Else each server gives whoever guesses its own tries. One with Redis: https://java.atscript.dev/users/production#count-for-several-servers
+4. More than one server: a bean of type `Counters` that counts for all. Else each server gives whoever guesses its own tries, and a used passkey answer is good at the next server. One with Redis: https://java.atscript.dev/users/production#count-for-several-servers
 5. A nightly job: `tableSessions.removeOver()` and `tableStates.removeOver(Duration.ofDays(1))`.
 6. An endpoint that reads a long body itself, from an `InputStream`: with roles call `access.refresh()` and `access.require(…)` again before keeping the result.
 

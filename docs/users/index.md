@@ -4,7 +4,7 @@ outline: deep
 
 # Users and Sign-In
 
-Let users sign in to a Spring Boot app with a password and a second factor, reset a forgotten password, sign up, and be invited. Add the starter `dev.atscript:atscript-auth-spring-boot-starter`. It has the workflows and forms of `@aooth/auth-moost`, so the Vue components of [`@atscript/vue-aooth`](https://ui.atscript.dev/forms/aooth-components) work with a Java server as they are.
+Let users sign in to a Spring Boot app with a password and a second factor or with a [passkey](/users/passkeys), reset a forgotten password, sign up, and be invited. Add the starter `dev.atscript:atscript-auth-spring-boot-starter`. It has the workflows and forms of `@aooth/auth-moost`, so the Vue components of [`@atscript/vue-aooth`](https://ui.atscript.dev/forms/aooth-components) work with a Java server as they are.
 
 If a TypeScript app of yours has the users already, let them [sign in there](/access/sign-in) instead.
 
@@ -119,7 +119,7 @@ Each secret is what `openssl rand -hex 32` gives. The app does not start without
 
 An app has one `HeldStates` bean. If you have one for your [workflows](/workflows/states#store-states-in-a-table) already, leave this one out: with two the app does not start. The bean can have any name.
 
-What the sign-in asks for is decided by methods of `AtSignIn`. [Signing in](/users/sign-in) has those for passwords and second factors; [recovery, sign-up and invitations](/users/accounts) has the rest. Names of cookies, limits and times are [settings](/reference/settings#signing-in).
+What the sign-in asks for is decided by methods of `AtSignIn`. [Signing in](/users/sign-in) has those for passwords and second factors, [passkeys](/users/passkeys) those for signing in with a fingerprint or face; [recovery, sign-up and invitations](/users/accounts) has the rest. Names of cookies, limits and times are [settings](/reference/settings#signing-in).
 
 ## The page
 
@@ -138,12 +138,12 @@ installDynamicResolver()
 
 ```vue
 <script setup lang="ts">
-import { AsConsentArray, AsPasswordRules, AsQrCode, AsSsoProviders } from '@atscript/vue-aooth'
+import { AsConsentArray, AsPasskey, AsPasswordRules, AsQrCode, AsSsoProviders } from '@atscript/vue-aooth'
 import { createDefaultTypes } from '@atscript/vue-form'
 import { AsWfForm } from '@atscript/vue-wf'
 
 const types = createDefaultTypes()
-const components = { AsConsentArray, AsPasswordRules, AsQrCode, AsSsoProviders }
+const components = { AsConsentArray, AsPasskey, AsPasswordRules, AsQrCode, AsSsoProviders }
 </script>
 
 <template>

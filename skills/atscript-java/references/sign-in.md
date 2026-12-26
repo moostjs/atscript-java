@@ -13,6 +13,7 @@ class SignIn extends AtSignIn<AppUser> {
       case RECOVERY_LINK -> "Choose a new password here: " + message.link();
       case INVITATION -> "You are invited: " + message.link();
       case NEW_DEVICE -> "New sign-in from " + message.device();
+      case PASSKEY_ADDED -> "The passkey \"" + message.device() + "\" was added";   // its name: free text of a user
     };
     mail.send(message.recipient(), text);        // message.method() is "email" or "sms"
   }
@@ -28,13 +29,14 @@ class SignIn extends AtSignIn<AppUser> {
 
 | For | Methods (default) |
 | --- | --- |
-| second factors | `factors` (all three offered), `trust` (`TrustDevices.NO`), `stepUp`, `fixedFactors`, `addressOf`, `needsEmail`, `needsPhone` |
+| second factors | `factors` (all offered), `trust` (`TrustDevices.NO`), `stepUp`, `fixedFactors`, `addressOf`, `needsEmail`, `needsPhone` |
 | passwords | `mustChangePassword`, `endsOtherSessions` (yes); rules, `history`, `maxAge` and `lockout` are on the builder of `Users` |
+| passkeys | `offersPasskey` (no): ask for one after a sign-in with a password |
 | terms | `consents` with `save` |
 | the session | `goesTo`, `sessionLimit` (none), `session`, `tellsNewDevice` (no) |
 | own fields and forms | `forms`, `received`, `firstLogin` |
 | a forgotten password | `recovery` (`RecoveryWay.CODE`), `recoversByFactor`, `recoveryUnlocks`, `signsInAfterRecovery` (all no) |
-| links in the sign-in form | `alternatives`: `new Alternatives("/recover", "/signup", true)`; the third offers a link instead of a password |
+| links in the sign-in form | `alternatives`: `new Alternatives("/recover", "/signup", true)`; the third offers a link instead of a password; `false` as a fourth takes the passkey button away |
 | sign-up | `takesSignUps` (no), `signsUpWithUsername` (no), `newUser` |
 | invitations | `mayInvite` (no), `rolesToGive` (none), `invitesAgain` (yes), `returnsInvitations` (no), `choosesUsername` (no), `signsInAfterInvitation` (yes), `newUser` |
 | afterwards | `afterLogin`, `afterPasswordChanged`, `afterFactorsChanged`, `afterRecovery`, `afterSignUp`, `afterInvitation` |
@@ -51,6 +53,16 @@ atscript.auth.links:
 ```
 
 Also `time` (15m), `invitation-time` (7d), `sent` (10 an hour), `same-browser` (false). Others under `atscript.auth`: `lockouts` (`alike`, `hidden`, `told`), `codes.*`, `devices.trusted-for` (1d), `issuer`, `login-url`. All: https://java.atscript.dev/reference/settings
+
+## Passkeys
+
+```yaml
+atscript.auth.passkeys:
+  rp-id: shop.example                 # no passkeys without it. Never change it: all would stop working
+  origins: https://shop.example       # exact, with the port; in development localhost and http://localhost:5173
+```
+
+Then the form to sign in has a button for them, the second factors include `passkey`, and `auth/add-mfa/flow` adds and removes them. Every page with these forms needs `AsPasskey` from `@atscript/vue-aooth` / `react-aooth` among its components. For your own pages inject `Passkeys<AppUser>`: `of(id)`, `rename`, `remove`. A refused one has its `reason` in the log only. Details: https://java.atscript.dev/users/passkeys
 
 ## Rules
 
@@ -69,6 +81,7 @@ Also `time` (15m), `invitation-time` (7d), `sent` (10 an hour), `same-browser` (
 | 11 | Do not tell whether an account exists: `atscript.auth.lockouts: told` does, the default `alike` does not. |
 | 12 | A link to sign in replaces the password only: a second factor is still asked for. |
 | 13 | An exception from `afterLogin` keeps the user out. |
-| 14 | In an app with tenants override `invitesAgain`, or one tenant can take over an invitation of another. |
+| 14 | With an own `factors`, name `passkey` there as long as users have passkeys: a passkey counts as a second factor, and is asked for. |
+| 15 | In an app with tenants override `invitesAgain`, or one tenant can take over an invitation of another. |
 
 See also: https://java.atscript.dev/users/sign-in, https://java.atscript.dev/users/accounts

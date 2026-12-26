@@ -12,7 +12,7 @@ What an app has to look after itself when its users sign in with the [auth start
 2. **Limit requests.** Passwords, codes and messages are counted per account and address; all IPv6 addresses of one /64 count as one. A limit for each client belongs in the gateway or proxy: a limit of 30 requests a minute for `/auth/trigger` is a good start.
 3. **The address of the client.** Behind a proxy set `server.forward-headers-strategy: native`, and have the proxy replace the header `X-Forwarded-For`. Otherwise all users share one address and its limits.
    What counts for one address of a user can still be used up by someone with many addresses of their own: then the user gets no code or link for up to an hour.
-4. **Several servers.** Codes, links and tries are counted in the memory of each server. With more than one, declare a bean of type `Counters` that counts for all, as in Redis.
+4. **Several servers.** Codes, links, tries and used [passkey](/users/passkeys) answers are counted in the memory of each server. With more than one, declare a bean of type `Counters` that counts for all, as in Redis.
 5. **Remove what is over**, now and then:
 
 ```java
@@ -68,7 +68,9 @@ class RedisCounters implements Counters {
 }
 ```
 
-Without such a bean, someone who guesses codes has the tries of each server.
+Without such a bean, someone who guesses codes has the tries of each server, and a passkey answer that was used at one server is good at the next.
+
+A counter that is lost too early is worse than one that stays: give Redis enough memory, and set its `maxmemory-policy` to `noeviction` or `volatile-ttl`.
 
 ## Forged requests
 
@@ -95,7 +97,7 @@ A client can send the headers of a request and keep the body back for minutes. I
 
 A Java server and one with `@aooth/auth-moost` can share the tables of users and sessions, and users stay signed in at both. The one with TypeScript needs `tokens: { hashAtRest: true }`; until all its sessions are over, use `Sessions…keys(Keys.MIGRATING)`.
 
-Passkeys work on the TypeScript server only. An account that has a passkey and no other second factor cannot sign in at a Java server that asks for second factors: it answers 403 `AOOTH_ACCOUNT_CANNOT_SIGN_IN`. With an authenticator app or a code added as well, the user can sign in at both. In code of your own, look at `user.hasPasskey()`.
+[Passkeys](/users/passkeys) work at both, when both name the same `rp-id`. A Java server without `atscript.auth.passkeys.rp-id` cannot check one: an account whose only second factor is a passkey gets 403 `AOOTH_ACCOUNT_CANNOT_SIGN_IN` there.
 
 One thing is stricter in Java: `login` and the other methods named above refuse to run in a transaction.
 

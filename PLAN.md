@@ -96,7 +96,7 @@ Built on Spring Security, not beside it.
 |---|---|
 | The flows, their forms and hooks, and the Vue components | Filters, sessions, CSRF protection, the security context |
 | The formats: password hashes, tokens, the user model, so both languages can share one user table | Signing in with Google, GitHub and others |
-| Codes of authenticator apps, codes by mail or SMS, trusted devices, lockout, password rules | Passkeys; being the OAuth server of other applications |
+| Codes of authenticator apps, codes by mail or SMS, passkeys, trusted devices, lockout, password rules | Being the OAuth server of other applications |
 
 Signing in through others, and being the login server of other applications, is left to Spring
 Security and Spring Authorization Server. A Java application can also use a TypeScript aooth server as

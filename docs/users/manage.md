@@ -75,6 +75,8 @@ void remove(String id) {
 Who may call these methods is up to you: protect the endpoints with [roles](/access/endpoints) or Spring Security.
 :::
 
+To list the passkeys of a user, or take one away that is on a lost device, see [passkeys in your own code](/users/passkeys#in-your-own-code).
+
 ## Tokens for scripts
 
 A user can make a token for a script, see their tokens and end one:

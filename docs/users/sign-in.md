@@ -21,7 +21,7 @@ protected Factors factors(SignInState state) {
 | `Factors.offered(…)` | shows it | is asked to set one up, and may skip that |
 | `Factors.required(…)` | shows it | has to set one up |
 
-`totp` is an authenticator app. `email` and `sms` are codes that go to `deliver`.
+`totp` is an authenticator app. `email` and `sms` are codes that go to `deliver`. `passkey` is a fingerprint, a face or a security key: it needs a [setting](/users/passkeys).
 
 | Method | |
 | --- | --- |
@@ -60,7 +60,7 @@ A user who is signed in adds, replaces and removes factors with `auth/add-mfa/fl
 
 A user with a second factor shows it before they choose a new password. Changing a password ends the other sessions of the user, unless `endsOtherSessions` says no.
 
-A sign-in that is left open ends a day after the password, code or link was accepted, whatever `atscript.workflow.expires-after` says. It ends at once with 410 `SIGN_IN_AGAIN` when the second factor it has shown is taken off the account.
+A sign-in that is left open ends a day after the password, code or link was accepted, whatever `atscript.workflow.expires-after` says. It ends at once with 410 `SIGN_IN_AGAIN` when the second factor or the passkey it has shown is taken off the account.
 
 ## What users agree to
 
@@ -175,6 +175,7 @@ protected void deliver(SignInMessage message) {
     case RECOVERY_LINK -> "Choose a new password here: " + message.link();
     case INVITATION -> "You are invited: " + message.link();
     case NEW_DEVICE -> "Somebody has signed in to your account from a new device.";
+    case PASSKEY_ADDED -> "The passkey \"" + message.device() + "\" was added to your account.";
   };
   if (message.method().equals("sms")) {
     texts.send(message.recipient(), text);
@@ -186,10 +187,11 @@ protected void deliver(SignInMessage message) {
 
 `mail` and `texts` are beans of the app. The `switch` has no `default` on purpose: if a version adds a kind, the compiler tells you.
 
-`deliver` gets a `SignInMessage`: its `kind`, the `method` (`email` or `sms`), the `recipient`, a `code` or a `link`, how long that is good, and the `language` of the request. One about a sign-in from a new device has the `device`, such as `Firefox on Windows`. The app writes the text. If it throws, the error goes to the log, and the user reads that nothing was sent and can ask again. Texts of forms and errors are translated by a [`Translator`](/models/#messages-in-other-languages), with the codes of aooth.
+`deliver` gets a `SignInMessage`: its `kind`, the `method` (`email` or `sms`), the `recipient`, a `code` or a `link`, how long that is good, and the `language` of the request. One about a sign-in from a new device has the `device`, such as `Firefox on Windows`; one about a new passkey has its name there. The app writes the text. If it throws, the error goes to the log, and the user reads that nothing was sent and can ask again. Texts of forms and errors are translated by a [`Translator`](/models/#messages-in-other-languages), with the codes of aooth.
 
 ## See also
 
+- [Passkeys](/users/passkeys)
 - [Recovery, sign-up and invitations](/users/accounts)
 - [Before going live](/users/production)
 - [All settings](/reference/settings#signing-in)

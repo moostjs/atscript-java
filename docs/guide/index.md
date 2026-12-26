@@ -68,7 +68,7 @@ The libraries are in Maven Central:
 | `dev.atscript:atscript-spring-boot-starter` | controllers, validation, actions, JSON Schema and OpenAPI |
 | `dev.atscript:atscript-arbac-spring-boot-starter` | [roles](/access/) that decide what each user may see and do |
 | `dev.atscript:atscript-workflow-spring-boot-starter` | [workflows](/workflows/), as forms in several steps |
-| `dev.atscript:atscript-auth-spring-boot-starter` | [users who sign in](/users/), with passwords, second factors and invitations |
+| `dev.atscript:atscript-auth-spring-boot-starter` | [users who sign in](/users/), with passwords, second factors, passkeys and invitations |
 | `dev.atscript:atscript-db` | tables without Spring |
 | `dev.atscript:atscript-runtime` | types, validation and JSON alone |
 | `dev.atscript` for Gradle, `atscript-maven-plugin` | [generating the classes](/guide/setup) |
@@ -86,7 +86,7 @@ The tools for the build are in npm, the package registry of Node: `@atscript/jav
 - [Models](/models/): generated records, validation, metadata, translations; [JSON Schema and OpenAPI](/models/openapi).
 - [Tables](/tables/): controllers, actions, presets, your own code, databases.
 - [Workflows](/workflows/): forms in several steps, and links that go on with them.
-- [Users and Sign-In](/users/): passwords, second factors, sign-up, invitations.
+- [Users and Sign-In](/users/): passwords, second factors, passkeys, sign-up, invitations.
 - [Access Control](/access/): roles, scopes, rules by hand, signing in.
 - [Settings](/reference/settings): what can stand in `application.properties`.
 
