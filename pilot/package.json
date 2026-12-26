@@ -9,9 +9,9 @@
   },
   "devDependencies": {
     "@atscript/core": "0.2.63",
-    "@atscript/db": "0.1.257",
-    "@atscript/db-client": "0.1.257",
-    "@atscript/db-postgres": "0.1.257",
+    "@atscript/db": "0.1.258",
+    "@atscript/db-client": "0.1.258",
+    "@atscript/db-postgres": "0.1.258",
     "@atscript/java": "workspace:*",
     "@atscript/moost-wf": "0.1.250",
     "@atscript/typescript": "0.2.63",

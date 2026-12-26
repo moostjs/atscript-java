@@ -312,6 +312,10 @@ export function tableLayouts(
   for (const [file, types] of models) {
     for (const [name, type] of types) {
       if (db.isDbEntityType(type)) {
+        // (without it everybody would get the rows of all owners)
+        if (type.metadata.has('db.table.ownedBy' as never)) {
+          throw new Error(`${file}#${name}: @db.table.ownedBy is not supported in Java yet`)
+        }
         out[`${file}#${name}`] = layoutOf(runtime.space.get(type), type, runtime, nodeOf)
       }
     }
