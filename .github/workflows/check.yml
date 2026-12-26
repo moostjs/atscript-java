@@ -31,6 +31,15 @@ jobs:
           path: "**/build/reports/tests"
           retention-days: 5
 
+  # The oldest Java an application may have
+  java-17:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - run: ./gradlew test --continue -Ptests.java=17 -Porg.gradle.java.installations.fromEnv=JAVA_HOME_17_X64
+
   # The answers of the TypeScript server and of the Java one, on a real database
   live:
     name: live, ${{ matrix.database }}

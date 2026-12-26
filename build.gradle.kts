@@ -18,7 +18,15 @@ subprojects {
       "testImplementation"("org.junit.jupiter:junit-jupiter")
       "testRuntimeOnly"("org.junit.platform:junit-platform-launcher")
     }
-    tasks.withType<Test>().configureEach { useJUnitPlatform() }
+    tasks.withType<Test>().configureEach {
+      useJUnitPlatform()
+      // On another Java than the one of the build: -Ptests.java=17
+      providers.gradleProperty("tests.java").orNull?.let {
+        val tools = project.extensions.getByType<JavaToolchainService>()
+        javaLauncher = tools.launcherFor { languageVersion = JavaLanguageVersion.of(it) }
+        doFirst { println("Java ${javaLauncher.get().metadata.javaRuntimeVersion}") }
+      }
+    }
   }
 
   // The modules others use: `./gradlew publish` puts them into build/central, as Maven Central takes them.
