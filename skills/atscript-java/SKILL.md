@@ -108,7 +108,7 @@ After each change of a model with a table: build (makes the records), then `asc 
 | `dev.atscript.spring` | the table, list and presets controllers, `@AtAction`, `@AtRefusal`, `@AtClientAction`, `@AtActionsFrom`, `@ActionId`, `@ActionInput`, `TableGuard`, `LateBodyCheck` |
 | `dev.atscript.arbac` | `Arbac`, `Role`, `Scope`, `Access`, `Grant`, `Subject`, `UserTable` |
 | `dev.atscript.arbac.spring` | `CurrentAccess`, `CurrentSubject`, `@ArbacResource`, `@ArbacAction`, `@ArbacPublic` |
-| `dev.atscript.auth` | `Users`, `User`, `Sessions`, `Session`, `SessionInfo`, `TableSessions`, `Refresh`, `PasswordRule`, `Lockout`, `Passkeys`, `Passkey`, `UserException` |
+| `dev.atscript.auth` | `Users`, `User`, `Sessions`, `Session`, `SessionInfo`, `TableSessions`, `Refresh`, `PasswordRule`, `Lockout`, `Passkeys`, `Passkey`, `RecoveryCodes`, `UserException` |
 | `dev.atscript.auth.spring` | `AtSignIn`, `AtAuthController`, `AtscriptSignIn`, `Factors`, `SignInMessage`, `SignInState`, `Counters`, … |
 | `dev.atscript.workflow` | `Flow`, `StepRun`, `Pause`, `Finish`, `Go`, `FormInput`, `Outlet`, `HeldStates`, `TableStates`, `StateStrategy`, `WorkflowTrigger` |
 | `dev.atscript.workflow.spring` | `AtWorkflowController`, `@AtWorkflows`, `@AtFlow`, `@AtStep`, `@StepInput` |

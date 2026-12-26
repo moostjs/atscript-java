@@ -119,7 +119,7 @@ Each secret is what `openssl rand -hex 32` gives. The app does not start without
 
 An app has one `HeldStates` bean. If you have one for your [workflows](/workflows/states#store-states-in-a-table) already, leave this one out: with two the app does not start. The bean can have any name.
 
-What the sign-in asks for is decided by methods of `AtSignIn`. [Signing in](/users/sign-in) has those for passwords and second factors, [passkeys](/users/passkeys) those for signing in with a fingerprint or face; [recovery, sign-up and invitations](/users/accounts) has the rest. Names of cookies, limits and times are [settings](/reference/settings#signing-in).
+What the sign-in asks for is decided by methods of `AtSignIn`. [Signing in](/users/sign-in) has those for passwords and second factors, [passkeys](/users/passkeys) those for signing in with a fingerprint or face, [recovery codes](/users/recovery-codes) help who has lost their phone; [recovery, sign-up and invitations](/users/accounts) has the rest. Names of cookies, limits and times are [settings](/reference/settings#signing-in).
 
 ## The page
 

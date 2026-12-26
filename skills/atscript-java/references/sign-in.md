@@ -14,6 +14,8 @@ class SignIn extends AtSignIn<AppUser> {
       case INVITATION -> "You are invited: " + message.link();
       case NEW_DEVICE -> "New sign-in from " + message.device();
       case PASSKEY_ADDED -> "The passkey \"" + message.device() + "\" was added";   // its name: free text of a user
+      case RECOVERY_CODE_USED -> "Someone signed in with a recovery code, " + message.left() + " are left";
+      case RECOVERY_CODES_MADE -> "New recovery codes were made";
     };
     mail.send(message.recipient(), text);        // message.method() is "email" or "sms"
   }
@@ -63,6 +65,10 @@ atscript.auth.passkeys:
 ```
 
 Then the form to sign in has a button for them, the second factors include `passkey`, and `auth/add-mfa/flow` adds and removes them. Every page with these forms needs `AsPasskey` from `@atscript/vue-aooth` / `react-aooth` among its components. For your own pages inject `Passkeys<AppUser>`: `of(id)`, `rename`, `remove`. A refused one has its `reason` in the log only. Details: https://java.atscript.dev/users/passkeys
+
+## Recovery codes
+
+`atscript.auth.recovery-codes: true` gives users ten one-time codes when they set up a second factor, for the day when it is lost. Off by default. Needs the column `recoveryCodes` (`@aooth/user` ^0.2.87, then `asc db sync`; without it the app does not start), and `AsCopy` among the components of every page with these forms. Bean `RecoveryCodes<AppUser>`: `left(id)`, `create(id)`, `check(id, code)`. `state.recoveryCodesLeft()` is not null after a sign-in with one. `Kind.RECOVERY_CODE` is not about these: it is a code for a forgotten password. Details: https://java.atscript.dev/users/recovery-codes
 
 ## Rules
 

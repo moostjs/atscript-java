@@ -156,7 +156,7 @@ protected void received(SignInState state, SignInForm form, Map<String, Object> 
 }
 ```
 
-The forms with nothing but a button (`LINK_OPENED`, `SESSION_LIMIT`, `SEND_CODE`, `REMOVE_FACTOR`) have a hidden field `confirmed` that says the user has clicked. A form of the app in their place keeps it by extending them; without it the app does not start. A client that is written by hand sends `{"formData": {"confirmed": "yes"}}`.
+The forms with nothing but a button (`LINK_OPENED`, `SESSION_LIMIT`, `SEND_CODE`, `REMOVE_FACTOR`, `NEW_RECOVERY_CODES`, `FEW_RECOVERY_CODES`) have a hidden field `confirmed` that says the user has clicked. A form of the app in their place keeps it by extending them; without it the app does not start. A client that is written by hand sends `{"formData": {"confirmed": "yes"}}`.
 
 `firstLogin` is for more forms before a user signs in for the first time. It is a step as in any [workflow](/workflows/forms): return `step.ask(Welcome.class)` until the user has sent it, and then null.
 
@@ -176,6 +176,8 @@ protected void deliver(SignInMessage message) {
     case INVITATION -> "You are invited: " + message.link();
     case NEW_DEVICE -> "Somebody has signed in to your account from a new device.";
     case PASSKEY_ADDED -> "The passkey \"" + message.device() + "\" was added to your account.";
+    case RECOVERY_CODE_USED -> "Somebody has signed in with a recovery code. " + message.left() + " are left.";
+    case RECOVERY_CODES_MADE -> "New recovery codes were made for your account.";
   };
   if (message.method().equals("sms")) {
     texts.send(message.recipient(), text);
@@ -192,6 +194,7 @@ protected void deliver(SignInMessage message) {
 ## See also
 
 - [Passkeys](/users/passkeys)
+- [Recovery codes](/users/recovery-codes), for a lost second factor
 - [Recovery, sign-up and invitations](/users/accounts)
 - [Before going live](/users/production)
 - [All settings](/reference/settings#signing-in)

@@ -91,13 +91,13 @@ A client can send the headers of a request and keep the body back for minutes. I
 
 ## Transactions
 
-`login`, `check`, `changePassword`, `reauthenticate` and `verifyTotp` of `Users` refuse to run in a transaction. If one is rolled back, the count of wrong tries would go with it.
+`login`, `check`, `changePassword`, `reauthenticate` and `verifyTotp` of `Users` and `check` of `RecoveryCodes` refuse to run in a transaction. If one is rolled back, the count of wrong tries would go with it.
 
 ## One table for Java and TypeScript
 
 A Java server and one with `@aooth/auth-moost` can share the tables of users and sessions, and users stay signed in at both. The one with TypeScript needs `tokens: { hashAtRest: true }`; until all its sessions are over, use `Sessions…keys(Keys.MIGRATING)`.
 
-[Passkeys](/users/passkeys) work at both, when both name the same `rp-id`. A Java server without `atscript.auth.passkeys.rp-id` cannot check one: an account whose only second factor is a passkey gets 403 `AOOTH_ACCOUNT_CANNOT_SIGN_IN` there.
+[Passkeys](/users/passkeys) work at both, when both name the same `rp-id`. A Java server without `atscript.auth.passkeys.rp-id` cannot check one: an account whose only second factor is a passkey gets 403 `AOOTH_ACCOUNT_CANNOT_SIGN_IN` there. [Recovery codes](/users/recovery-codes) work at both too: switch them on at both.
 
 One thing is stricter in Java: `login` and the other methods named above refuse to run in a transaction.
 

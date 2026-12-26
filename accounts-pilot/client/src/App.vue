@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { AsConsentArray, AsPasskey, AsPasswordRules, AsQrCode, AsSsoProviders } from '@atscript/vue-aooth'
+import { AsConsentArray, AsCopy, AsPasskey, AsPasswordRules, AsQrCode, AsSsoProviders } from '@atscript/vue-aooth'
 import { createDefaultTypes } from '@atscript/vue-form'
 import { AsWfForm } from '@atscript/vue-wf'
 import { ref } from 'vue'
 
 // The components as they are: they ask the Java server as they would ask the one of TypeScript.
 const types = createDefaultTypes()
-const components = { AsConsentArray, AsPasskey, AsPasswordRules, AsQrCode, AsSsoProviders }
+const components = { AsConsentArray, AsCopy, AsPasskey, AsPasswordRules, AsQrCode, AsSsoProviders }
 const PAGES: Record<string, [string, string]> = {
   '/login': ['trigger', 'auth/login/flow'],
   '/recover': ['trigger', 'auth/recovery/flow'],

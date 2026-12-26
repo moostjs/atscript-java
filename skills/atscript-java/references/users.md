@@ -137,7 +137,7 @@ sessions.start(me.userId(), new Sessions.Grant()
 | 9 | `deactivate`, `lock` and `setPassword` leave access tokens good: `revokeAll` too. A lock set with `lock` is told to the right password only; a wrong one is `INVALID_CREDENTIALS`. |
 | 10 | `UserException` is not made into an answer in endpoints of your own: catch it (`code()`), or the client gets a 500. |
 | 11 | `login`, `check`, `changePassword`, `reauthenticate`, `verifyTotp` refuse to run in a transaction. |
-| 12 | Never write `password`, `account`, `mfa` or `passkeys` with `Rows`: use `Users`. A table controller for this model shows them to whoever may read it: hide `password`, `account`, `mfa`, `passkeys`, `trustedDevices`, `seenDevices`, and make their fields not writable. |
+| 12 | Never write `password`, `account`, `mfa` or `passkeys` with `Rows`: use `Users`. A table controller for this model shows them to whoever may read it: hide `password`, `account`, `mfa`, `passkeys`, `recoveryCodes`, `trustedDevices`, `seenDevices`, and make their fields not writable. |
 | 13 | A token for a script may do all its user may. Where only people should get in: `me.kind().equals(Sessions.SESSION)`. |
 | 14 | `atscript.auth.tokens-in-body: true` is for programs. In a browser leave the tokens in the cookies. |
 | 15 | An endpoint of your own that takes an HTML form is open to pages on other subdomains: take JSON, or check `Origin`. |

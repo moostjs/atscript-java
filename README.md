@@ -36,7 +36,7 @@ That controller reads, filters, sorts, searches, inserts, changes and removes pr
 | --- | --- |
 | `dev.atscript:atscript-spring-boot-starter` | controllers for tables, lists, actions and saved table presets; JSON Schema and OpenAPI |
 | `dev.atscript:atscript-arbac-spring-boot-starter` | roles that decide which rows, fields, relations and actions a user has |
-| `dev.atscript:atscript-auth-spring-boot-starter` | users who sign in: passwords, second factors, passkeys, recovery, sign-up and invitations, for the forms of `@atscript/vue-aooth` |
+| `dev.atscript:atscript-auth-spring-boot-starter` | users who sign in: passwords, second factors, passkeys, recovery codes, recovery, sign-up and invitations, for the forms of `@atscript/vue-aooth` |
 | `dev.atscript:atscript-workflow-spring-boot-starter` | workflows: forms in several steps, for `<AsWfForm>` of `@atscript/vue-wf` |
 | `dev.atscript` (Gradle), `dev.atscript:atscript-maven-plugin` | generating the Java classes from the models |
 | `@atscript/java` (npm) | the generator the two plugins run |

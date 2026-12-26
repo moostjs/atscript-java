@@ -144,5 +144,6 @@ The line in the log starts with "A passkey was refused". `PASSKEY_EXPIRED` there
 ## See also
 
 - [Signing in](/users/sign-in)
+- [Recovery codes](/users/recovery-codes), for a lost device
 - [Before going live](/users/production)
 - [All settings](/reference/settings#passkeys)

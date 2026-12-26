@@ -1,6 +1,6 @@
 ---
 outline: deep
-description: "All properties of the Atscript starters for Spring Boot: workflows, signing in, cookies, codes, devices, passkeys and links, with their defaults."
+description: "All properties of the Atscript starters for Spring Boot: workflows, signing in, cookies, codes, devices, passkeys, recovery codes and links, with their defaults."
 ---
 
 # Settings
@@ -90,6 +90,12 @@ The browsers users sign in from. They are known only when the `Users` have a [`d
 | `atscript.auth.passkeys.rp-id` | none | the domain passkeys are made for, such as `shop.example`. With another one, all there are stop working |
 | `atscript.auth.passkeys.origins` | `https://` and the `rp-id` | the addresses of the pages with the forms, such as `https://shop.example`, separated by commas |
 | `atscript.auth.passkeys.rp-name` | `atscript.auth.issuer` | the name of the app, which some browsers show |
+
+## Recovery codes
+
+| Property | Default | Meaning |
+| --- | --- | --- |
+| `atscript.auth.recovery-codes` | `false` | whether users get ten [one-time codes](/users/recovery-codes) for the day when their second factor is lost |
 
 ## Links
 
