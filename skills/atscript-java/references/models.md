@@ -18,6 +18,7 @@ Object label = Customer.TYPE.node().prop("email").meta("meta.label");   // null 
 | `number.int`, `number.timestamp`, `long` | `long` (a timestamp is in milliseconds) |
 | `number.int.int32` and smaller | `int` |
 | `decimal` | `BigDecimal` |
+| `string.email`, `string.uuid`, `string.day`, … | `String`, checked when parsed. A day: `LocalDate.parse(value)`, and `toString()` back |
 | `'a' \| 'b'` | enum; `value()` has the text |
 | object in place, union of interfaces, array | nested record, sealed interface, `List` |
 | optional | the boxed type, null when missing |

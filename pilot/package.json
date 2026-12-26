@@ -8,13 +8,13 @@
     "e2e": "node client/e2e.mjs"
   },
   "devDependencies": {
-    "@atscript/core": "0.2.61",
+    "@atscript/core": "0.2.62",
     "@atscript/db": "0.1.257",
     "@atscript/db-client": "0.1.257",
     "@atscript/db-postgres": "0.1.257",
     "@atscript/java": "workspace:*",
     "@atscript/moost-wf": "0.1.250",
-    "@atscript/typescript": "0.2.61",
+    "@atscript/typescript": "0.2.62",
     "@atscript/ui": "0.1.250",
     "@atscript/ui-fns": "0.1.250",
     "@atscript/ui-styles": "0.1.250",

@@ -50,6 +50,7 @@ public final class Messages {
     format("EMAIL", "Invalid email format.");
     format("PHONE", "Invalid phone number format.");
     format("DATE", "Invalid date format.");
+    format("DAY", "Expected a real day such as 2026-12-31.");
     format("ISO_DATE", "Invalid ISO date format.");
     format("UUID", "Invalid UUID format.");
     format("URL", "Invalid URL format.");

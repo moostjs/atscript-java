@@ -56,6 +56,8 @@ email: Invalid email format.
 
 In JSON, `decimal` and `long` values are text, as everywhere in Atscript.
 
+Text with a format, such as `string.email`, `string.uuid` or `string.day`, is a `String` too, and checked when it is parsed. `string.day` is a calendar day that exists, as `2026-12-31`: `LocalDate.parse(booking.day())` reads it, and `toString()` of a `LocalDate` writes it.
+
 ## Parsing and validating
 
 ```java

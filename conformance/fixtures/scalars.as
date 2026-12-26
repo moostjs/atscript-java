@@ -2,6 +2,7 @@ export interface Scalars {
     email?: string.email
     phone?: string.phone
     date?: string.date
+    day?: string.day
     isoDate?: string.isoDate
     uuid?: string.uuid
     url?: string.url
