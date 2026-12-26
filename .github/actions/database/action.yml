@@ -2,7 +2,7 @@ name: database
 description: Starts one database server, and says where it is in DATABASE, for conformance/live.ts.
 inputs:
   name:
-    description: postgres, mysql, mariadb-11.4, mariadb-11.8 or mongodb
+    description: postgres, mysql, mariadb-11.4, mariadb-11.8, mssql-2022, mssql-2025 or mongodb
     required: true
 runs:
   using: composite
@@ -34,6 +34,34 @@ runs:
               --plugin-load-add=ha_archive --innodb-flush-log-at-trx-commit=0
             until_ready docker exec database mariadb -h127.0.0.1 -uroot -ppilot -e 'CREATE DATABASE IF NOT EXISTS library'
             say 'DATABASE=mariadb://root:pilot@127.0.0.1:3306/library'
+            ;;
+          mssql-*)
+            docker run -d --name database -p 1433:1433 -e ACCEPT_EULA=Y -e MSSQL_PID=Developer \
+              -e MSSQL_SA_PASSWORD=Atscript_test1 "mcr.microsoft.com/mssql/server:${NAME#mssql-}-latest"
+            sql() { docker exec database /opt/mssql-tools18/bin/sqlcmd -C -b -S localhost -U sa -P Atscript_test1 -h -1 -W -Q "SET NOCOUNT ON; $1"; }
+            until_ready sql 'SELECT 1'
+            # (the image has no Full-Text Search; its package asks for a second server, so it goes in
+            # without what it depends on, in the version of the server there is)
+            curl -fsSL https://packages.microsoft.com/keys/microsoft.asc |
+              docker exec -i -u root database tee /usr/share/keyrings/microsoft.asc > /dev/null
+            docker exec -i -u root -e YEAR="${NAME#mssql-}" \
+              -e SERVER="$(sql "SELECT SERVERPROPERTY('ProductVersion')" | tr -d '[:space:]')" \
+              database bash -euo pipefail <<'EOF'
+        . /etc/os-release
+        echo "deb [arch=amd64 signed-by=/usr/share/keyrings/microsoft.asc] https://packages.microsoft.com/ubuntu/$VERSION_ID/mssql-server-$YEAR $VERSION_CODENAME main" \
+          > /etc/apt/sources.list.d/mssql-server.list
+        apt-get update -qq
+        found=$(apt-cache madison mssql-server-fts | awk -v v="$SERVER-" 'index($3, v) == 1 && !f { f = $3 } END { print f }')
+        cd /tmp
+        apt-get download -qq "mssql-server-fts=$found"
+        dpkg -i --ignore-depends=mssql-server mssql-server-fts_*.deb
+        EOF
+            docker restart database
+            until_ready sql 'SELECT 1'
+            [ "$(sql "SELECT SERVERPROPERTY('IsFullTextInstalled')" | tr -d '[:space:]')" = 1 ]
+            sql 'CREATE DATABASE library'
+            sql 'ALTER DATABASE library SET READ_COMMITTED_SNAPSHOT ON'
+            say 'DATABASE=mssql://sa:Atscript_test1@127.0.0.1:1433/library?trustServerCertificate=true'
             ;;
           mongodb)
             docker run -d --name database --network host mongo:8.0 --replSet rs0 --bind_ip 127.0.0.1

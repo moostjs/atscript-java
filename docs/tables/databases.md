@@ -4,7 +4,7 @@ outline: deep
 
 # Databases
 
-Atscript tables in Java run on PostgreSQL, SQLite, MySQL, MariaDB and MongoDB with the same models and the same HTTP answers. The adapter named in `atscript.config` when the Java classes are generated must be the one of the database the app uses.
+Atscript tables in Java run on PostgreSQL, SQLite, MySQL, MariaDB, SQL Server and MongoDB with the same models and the same HTTP answers. The adapter named in `atscript.config` when the Java classes are generated must be the one of the database the app uses.
 
 ## What each database needs
 
@@ -14,6 +14,7 @@ Atscript tables in Java run on PostgreSQL, SQLite, MySQL, MariaDB and MongoDB wi
 | SQLite | the one inside the driver | `spring-boot-starter-jdbc`, `org.xerial:sqlite-jdbc` | `jdbc:sqlite:app.db?foreign_keys=true&transaction_mode=IMMEDIATE` |
 | MySQL | 8.4 | `spring-boot-starter-jdbc`, `com.mysql:mysql-connector-j` | `spring.datasource.url` |
 | MariaDB, 11.4 or newer | 11.4, 11.8 | `spring-boot-starter-jdbc`, `org.mariadb.jdbc:mariadb-java-client` | `spring.datasource.url` |
+| SQL Server, 2022 or newer | 2022, 2025 | `spring-boot-starter-jdbc`, `com.microsoft.sqlserver:mssql-jdbc` | `spring.datasource.url` |
 | MongoDB | 8.0 | `spring-boot-starter-mongodb` | `spring.mongodb.uri`, with a database name |
 
 The PostgreSQL driver comes with `atscript-db`. The two parameters of the SQLite address are required: without foreign keys the library refuses the connection. On MySQL before 8.0.28, totals by day, month or another part of a time work in UTC only: with another time zone the answer is 501 `BUCKET_TZ_UNAVAILABLE`.
@@ -41,6 +42,17 @@ export default {
   rootDir: 'src/main/atscript',
   plugins: [dbPlugin(), MysqlPlugin()],
   db: { adapter: '@atscript/db-mysql', connection: 'mysql://shop:secret@localhost:3306/shop' },
+}
+```
+
+```js [SQL Server]
+import dbPlugin from '@atscript/db/plugin'
+import { MssqlPlugin } from '@atscript/db-mssql/plugin'
+
+export default {
+  rootDir: 'src/main/atscript',
+  plugins: [dbPlugin(), MssqlPlugin()],
+  db: { adapter: '@atscript/db-mssql', connection: 'mssql://shop:secret@localhost:1433/shop?trustServerCertificate=true' },
 }
 ```
 
@@ -89,6 +101,12 @@ spring.datasource.username=shop
 spring.datasource.password=${DB_PASSWORD}
 ```
 
+```properties [SQL Server]
+spring.datasource.url=jdbc:sqlserver://localhost:1433;databaseName=shop;trustServerCertificate=true
+spring.datasource.username=shop
+spring.datasource.password=${DB_PASSWORD}
+```
+
 ```properties [SQLite]
 spring.datasource.url=jdbc:sqlite:shop.db?foreign_keys=true&transaction_mode=IMMEDIATE
 ```
@@ -99,14 +117,16 @@ spring.mongodb.uri=mongodb://localhost:27017/shop?replicaSet=rs0
 
 :::
 
+`trustServerCertificate=true` is for a SQL Server on your own computer, which signs its certificate itself. Leave it out for a hosted server.
+
 ## Search by database
 
-| | PostgreSQL | SQLite | MySQL, MariaDB | MongoDB |
-| --- | --- | --- | --- | --- |
-| Text search (`@db.index.fulltext`) | yes | yes | yes | yes |
-| Search near a point (`@db.index.geo`) | with PostGIS | yes | yes | yes |
-| Atlas Search (`@db.mongo.search.*`) | – | – | – | with Atlas |
-| Vector search (`@db.search.vector`) | with pgvector | no | no | with Atlas |
+| | PostgreSQL | SQLite | MySQL, MariaDB | SQL Server | MongoDB |
+| --- | --- | --- | --- | --- | --- |
+| Text search (`@db.index.fulltext`) | yes | yes | yes | with Full-Text Search | yes |
+| Search near a point (`@db.index.geo`) | with PostGIS | yes | yes | yes | yes |
+| Atlas Search (`@db.mongo.search.*`) | – | – | – | – | with Atlas |
+| Vector search (`@db.search.vector`) | with pgvector | no | no | 2025 | with Atlas |
 
 `/meta` tells clients which of them a table has. Vector search needs an `Embedding` bean, which turns the search text into a vector. It has to use the model that also made the vectors in the table:
 
@@ -137,6 +157,24 @@ MariaDB uses the adapter of MySQL: the generated classes are the same, and so is
 - Calendar groups in another time zone than UTC need the time zone tables of the server. Load them once with `mariadb-tzinfo-to-sql /usr/share/zoneinfo | mariadb -u root -p mysql`; until then the answer is 501 `BUCKET_TZ_UNAVAILABLE`.
 - From MariaDB 11.6.2 on, a transaction that changes a row another one has changed in the meantime is refused with 503 `SERIALIZATION_FAILURE`. The client may send the request again.
 - Leave the SQL mode `ONLY_FULL_GROUP_BY` off, as it is by default: with it MariaDB refuses some sorted totals.
+
+## SQL Server
+
+SQL Server 2022 and newer. Read about these before you create your tables:
+
+- **Text ignores upper and lower case**, as the database is set up by default: `email=ann@example.com` finds `Ann@example.com`, and a unique field takes only one of the two. For exact text put [`@db.column.collate 'binary'`](https://db.atscript.dev/api/collation) on the field.
+- **Atscript runs the delete rules.** `cascade` and `setNull` work for requests and for `Rows`. A `DELETE` in SQL of your own is refused while other rows refer to the row.
+- **A search finds a new row a few seconds later**, because SQL Server updates its full-text index in the background. The index needs the feature Full-Text Search on the server and a primary key of one field; on other tables `$search` looks in the [`@db.column.searchable`](https://db.atscript.dev/search/fallback) fields.
+- **Turn on `READ_COMMITTED_SNAPSHOT`**, once per database: `ALTER DATABASE shop SET READ_COMMITTED_SNAPSHOT ON`. Without it reads and writes wait for each other.
+
+And some limits:
+
+- On SQL Server 2022, `$regex` takes only what a `LIKE` can say, such as `^Ann`. Other patterns are answered with 400 `INVALID_QUERY`. SQL Server 2025 takes them, in a database with the compatibility level 170.
+- `$snippet` is refused with 400 `NOT_SUPPORTED`, as on MySQL.
+- Calendar groups need no setup. SQL Server has the time zones of Windows: for [a few zones](https://db.atscript.dev/adapters/mssql-time#zone-differences), such as `America/Havana`, some groups differ from other databases. A zone it does not have is answered with 501 `BUCKET_TZ_UNAVAILABLE`.
+- Leave `XACT_ABORT` off, as it is by default: with it every refused write ends its whole transaction.
+
+[SQL Server](https://db.atscript.dev/adapters/mssql) in the documentation of Atscript DB lists the column types and the annotations of `MssqlPlugin`.
 
 ## Append-only tables
 
@@ -180,6 +218,8 @@ try {
 
 On PostgreSQL, a `RAISE EXCEPTION` with an `ERRCODE` of its own is no such rule: it stays the error of the driver.
 
+On SQL Server, refuse with `THROW`. A `RAISERROR` without a `ROLLBACK` answers 409 as well, but SQL Server keeps the row.
+
 ## Time series
 
 A model with `@db.mongo.timeseries` is a [time series collection](https://db.atscript.dev/adapters/mongodb-time-series) on MongoDB, and an ordinary table with the same rules elsewhere: its rows are inserted and read, and never changed.
@@ -208,10 +248,10 @@ Catch the error of a write outside of the transaction, not in it. Inside, the da
 | | After an error your code catches inside the transaction |
 | --- | --- |
 | PostgreSQL | every further call fails, and so does the transaction |
-| MySQL, MariaDB, SQLite | the transaction goes on without that write |
+| MySQL, MariaDB, SQL Server, SQLite | the transaction goes on without that write |
 | MongoDB | the work runs again, for up to two minutes |
 
-When MySQL or MariaDB has undone the whole transaction, as after a deadlock, further calls and the transaction itself fail with the same error, `DEADLOCK`. The same holds on SQLite after a trigger with `RAISE(ROLLBACK, …)`.
+When MySQL, MariaDB or SQL Server has undone the whole transaction, as after a deadlock, further calls and the transaction itself fail with the same error, `DEADLOCK`. The same holds on SQLite after a trigger with `RAISE(ROLLBACK, …)`, and on SQL Server after a trigger with `THROW` or `ROLLBACK`.
 
 MongoDB does not check references itself: the library looks up the row a foreign key names before it writes. So `$inc`, `$dec` and `$mul` on a foreign key are refused there with 400 `NOT_SUPPORTED`; send the new value instead.
 

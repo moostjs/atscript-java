@@ -8,7 +8,7 @@ written down next to the test that allows it.
 
 ## Done
 
-Types and validation, the code generator, tables in PostgreSQL, MySQL, SQLite and MongoDB (reading,
+Types and validation, the code generator, tables in PostgreSQL, MySQL, MariaDB, SQL Server, SQLite and MongoDB (reading,
 writing, relations, totals, search, places, vectors, encryption, time series), actions, `/meta`, fixed lists,
 translation, JSON Schema and OpenAPI, typed table access for application code, the Spring Boot
 starter.
@@ -101,3 +101,6 @@ Built on Spring Security, not beside it.
 Signing in through others, and being the login server of other applications, is left to Spring
 Security and Spring Authorization Server. A Java application can also use a TypeScript aooth server as
 its OpenID Connect provider; this is tried and documented.
+
+Not there yet: `deviceRecognition.passLockout` of aooth, by which a browser the user has signed in with
+before does not wait for a lock that somebody else caused. It is off by default there.

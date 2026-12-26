@@ -124,6 +124,11 @@ final class MongoDialect extends Dialect {
   }
 
   @Override
+  boolean checksKeys() {
+    return false;
+  }
+
+  @Override
   boolean namesKeys() {
     throw none();
   }

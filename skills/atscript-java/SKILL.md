@@ -19,7 +19,7 @@ description: >-
 
 # atscript-java
 
-One `.as` model gives a Spring Boot app its Java records, validation, REST endpoints and what the Atscript tables and forms in the browser need. Java 17+, Spring Boot 4 with Spring MVC (no WebFlux, no Boot 3). PostgreSQL, MySQL, MariaDB, SQLite, MongoDB.
+One `.as` model gives a Spring Boot app its Java records, validation, REST endpoints and what the Atscript tables and forms in the browser need. Java 17+, Spring Boot 4 with Spring MVC (no WebFlux, no Boot 3). PostgreSQL, MySQL, MariaDB, SQL Server, SQLite, MongoDB.
 
 Models and queries are the same as on a TypeScript server. This skill has only the Java side; add the others when the task needs them:
 

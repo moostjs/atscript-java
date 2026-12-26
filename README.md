@@ -41,7 +41,7 @@ That controller reads, filters, sorts, searches, inserts, changes and removes pr
 | `dev.atscript` (Gradle), `dev.atscript:atscript-maven-plugin` | generating the Java classes from the models |
 | `@atscript/java` (npm) | the generator the two plugins run |
 
-It needs Java 17, Spring Boot 4 and, for the build, Node 22, which the build can fetch by itself. Tables can be in PostgreSQL, MySQL, MariaDB, SQLite or MongoDB; `asc db sync` creates and changes them.
+It needs Java 17, Spring Boot 4 and, for the build, Node 22, which the build can fetch by itself. Tables can be in PostgreSQL, MySQL, MariaDB, SQL Server, SQLite or MongoDB; `asc db sync` creates and changes them.
 
 ## Demo
 

@@ -62,6 +62,7 @@ public final class JdbcDatabase implements Database {
   public List<Object[]> select(Sql sql, List<AtColumn> columns) {
     return run(
         sql,
+        columns,
         result -> {
           Dialect.Reader[] readers = new Dialect.Reader[columns.size()];
           for (int i = 0; i < readers.length; i++) {
@@ -83,6 +84,7 @@ public final class JdbcDatabase implements Database {
   public long count(Sql sql) {
     return run(
         sql,
+        List.of(),
         result -> {
           result.next();
           return result.getLong(1);
@@ -91,7 +93,7 @@ public final class JdbcDatabase implements Database {
 
   @Override
   public long update(Sql sql) {
-    return prepared(sql, PreparedStatement::executeLargeUpdate);
+    return prepared(sql, statement -> dialect.write(statement));
   }
 
   @Override
@@ -135,7 +137,7 @@ public final class JdbcDatabase implements Database {
             "SELECT " + Sql.quote(column.name()) + " FROM " + from + Sql.quote(table.name())
                 + " WHERE 1=0",
             List.of());
-    return run(none, result -> result.getMetaData().getColumnTypeName(1));
+    return run(none, List.of(), result -> result.getMetaData().getColumnTypeName(1));
   }
 
   @Override
@@ -207,7 +209,7 @@ public final class JdbcDatabase implements Database {
     dialect.ready(connection, transactions == null);
   }
 
-  private interface Work<R> {
+  interface Work<R> {
     R from(ResultSet result) throws SQLException;
   }
 
@@ -215,14 +217,8 @@ public final class JdbcDatabase implements Database {
     R with(PreparedStatement statement) throws SQLException;
   }
 
-  private <R> R run(Sql sql, Work<R> work) {
-    return prepared(
-        sql,
-        statement -> {
-          try (ResultSet result = statement.executeQuery()) {
-            return work.from(result);
-          }
-        });
+  private <R> R run(Sql sql, List<AtColumn> columns, Work<R> work) {
+    return prepared(sql, statement -> dialect.read(sql, statement, columns, work));
   }
 
   private <R> R prepared(Sql sql, Run<R> run) {

@@ -73,6 +73,11 @@ final class RowSql {
     return keys;
   }
 
+  /** Whether the database makes the key of the row, or a part of it. */
+  private boolean lacksKey(Object[] cells) {
+    return keys.stream().anyMatch(key -> given(cells, key) == null);
+  }
+
   /** Whether the database makes the number that is, or is in, the key of the row. */
   private boolean numbered(Object[] cells) {
     return numbered >= 0 && (given(cells, keys.get(numbered)) == null || zero(cells));
@@ -269,7 +274,9 @@ final class RowSql {
 
   /** Runs an insert of the rows and gives what the database made of their keys. */
   List<Object[]> insert(Insert insert, List<Object[]> rows) {
-    if (returning()) {
+    // (SQL Server needs three statements to tell keys: it is only asked for those the rows lack)
+    if (returning()
+        && (!table.dialect().guardsNumbers() || rows.stream().anyMatch(this::lacksKey))) {
       List<Object[]> made = database.select(statement(insert, true), keys);
       if (made.size() > 1 && inOrder(rows.get(0))) {
         int number = keys.indexOf(guarded);
@@ -279,7 +286,7 @@ final class RowSql {
     }
     List<Object[]> out = new ArrayList<>(rows.size());
     if (numbered < 0 || !numbered(rows.get(0))) {
-      database.update(insert.sql());
+      database.update(statement(insert, false));
       rows.forEach(row -> out.add(new Object[keys.size()]));
       return out;
     }
@@ -482,7 +489,8 @@ final class RowSql {
       Sql where = one(filter);
       List<Object> all = new ArrayList<>(params);
       all.addAll(where.params());
-      String text = table.dialect().one("UPDATE") + " " + name + " SET " + set;
+      String verb = exactKey(filter) ? "UPDATE" : table.dialect().one("UPDATE");
+      String text = verb + " " + name + " SET " + set;
       int at = text.length();
       text += " WHERE " + where.text();
       if (expected != null) {
@@ -557,7 +565,7 @@ final class RowSql {
     Sql where = changed(filter);
     if (exactKey(filter) || table.dialect().limitsWrites()) {
       return new Sql(
-          table.dialect().one("DELETE") + " FROM " + name + " WHERE " + where.text()
+          (exactKey(filter) ? "DELETE" : table.dialect().one("DELETE")) + " FROM " + name + " WHERE " + where.text()
               + table.dialect().lastOne(),
           where.params());
     }

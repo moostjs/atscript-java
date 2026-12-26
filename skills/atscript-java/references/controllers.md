@@ -84,6 +84,6 @@ An exception of the app: throw `ValidationException` for the 400 of a form, or S
   },
   ```
 
-- `$vector` needs an `Embedding` bean, `(text, table, index) -> double[]`, with the model that made the vectors in the table. PostgreSQL with pgvector, or MongoDB with Atlas; not on SQLite, MySQL or MariaDB.
+- `$vector` needs an `Embedding` bean, `(text, table, index) -> double[]`, with the model that made the vectors in the table. PostgreSQL with pgvector, SQL Server 2025, or MongoDB with Atlas; not on SQLite, MySQL, MariaDB or SQL Server 2022.
 
 See also: [actions.md](actions.md), https://java.atscript.dev/tables/controllers, https://java.atscript.dev/tables/requests

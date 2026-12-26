@@ -8,6 +8,8 @@
  *   node conformance/live.ts 'mssql://sa:<password>@127.0.0.1:1433/library?trustServerCertificate=true' [--every 20]
  *   node conformance/live.ts mongodb://127.0.0.1:27017/library?replicaSet=rs0 [--every 20]
  *
+ * With `--report <path>` all differences are written to files that begin so.
+ *
  * For a server of its own: the databases `library` and (MySQL) `warehouse` there are dropped and made
  * anew. The address must name `library`; that of MySQL may need `?allowPublicKeyRetrieval=true`, and
  * MongoDB has to be a replica set. PostgreSQL needs PostGIS, pgvector and an empty database: tables of
@@ -22,7 +24,7 @@ import { parseArgs } from 'node:util'
 
 import { mssqlAddress } from './space.ts'
 
-const { values, positionals } = parseArgs({ allowPositionals: true, options: { every: { type: 'string', default: '20' } } })
+const { values, positionals } = parseArgs({ allowPositionals: true, options: { every: { type: 'string', default: '20' }, report: { type: 'string' } } })
 // (one adapter is for both; the driver of Java is another)
 const maria = positionals[0]!.startsWith('mariadb:')
 const url = new URL(positionals[0]!.replace(/^mariadb:/, 'mysql:'))
@@ -45,9 +47,9 @@ const checks = {
   'db.ts': ['TableReaderTest.answersAsTheT*', 'TotalsReaderTest.answersAsTheT*', 'TableMetaTest.answersAsTheT*'],
   'writes.ts': ['TableWriterTest.answersAsTheT*'],
 }
-const own = mongo ? 'MongoTest' : url.protocol === 'postgresql:' ? 'PostgresTest' : 'MysqlTest'
+const own = { 'mongodb:': 'MongoTest', 'postgresql:': 'PostgresTest', 'mssql:': 'MssqlTest' }[url.protocol] ?? 'MysqlTest'
 const compare = (out: string, tests: string[], module = 'atscript-db') =>
-  run(path.join(here, '..'), './gradlew', `:${module}:test`, `-Ptables.dir=${out}`, `-Pdatabase.url=${address}`, ...tests.flatMap(test => ['--tests', `*${test}`]))
+  run(path.join(here, '..'), './gradlew', `:${module}:test`, `-Ptables.dir=${out}`, `-Pdatabase.url=${address}`, ...(values.report ? [`-Ptables.report=${values.report}-${module}-${tests[0]!.split('.')[0]}`] : []), ...tests.flatMap(test => ['--tests', `*${test}`]))
 let right = true
 for (const [script, tests] of Object.entries(checks)) {
   const out = mkdtempSync(path.join(tmpdir(), 'atscript-live-'))

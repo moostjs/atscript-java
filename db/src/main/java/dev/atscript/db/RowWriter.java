@@ -139,7 +139,7 @@ final class RowWriter {
   private final RowKeys keys;
   private final RowStore store;
   private final References references;
-  private final WriteErrors errors;
+  final WriteErrors errors;
   private final AtColumn version;
   private final boolean normalizes;
 

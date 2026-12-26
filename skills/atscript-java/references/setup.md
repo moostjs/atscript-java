@@ -113,9 +113,10 @@ To fetch Node, put `com.github.eirslett:frontend-maven-plugin` **before** it, wi
 | SQLite | the same and `org.xerial:sqlite-jdbc` | `jdbc:sqlite:app.db?foreign_keys=true&transaction_mode=IMMEDIATE` |
 | MySQL | the same and `com.mysql:mysql-connector-j` | `spring.datasource.url=jdbc:mysql://…` |
 | MariaDB 11.4+ | the same and `org.mariadb.jdbc:mariadb-java-client` | `spring.datasource.url=jdbc:mariadb://…`; npm side as for MySQL, with a `mysql://` connection |
+| SQL Server 2022+ | the same and `com.microsoft.sqlserver:mssql-jdbc` | `spring.datasource.url=jdbc:sqlserver://host:1433;databaseName=shop`; npm side `@atscript/db-mssql` with `MssqlPlugin()` from its `/plugin`, connection `mssql://user:password@host:1433/shop`. A server with a certificate of its own: `trustServerCertificate=true` in both |
 | MongoDB | `spring-boot-starter-mongodb` | `spring.mongodb.uri=mongodb://host:27017/shop?replicaSet=rs0` |
 
-The starter makes the `dev.atscript.db.Database` bean from them. The npm side needs the adapter and its driver (`pg`, `better-sqlite3`, `mysql2`, `mongodb`), and `connection` in the config the same database as Spring's address.
+The starter makes the `dev.atscript.db.Database` bean from them. The npm side needs the adapter and its driver (`pg`, `better-sqlite3`, `mysql2`, `mssql`, `mongodb`), and `connection` in the config the same database as Spring's address.
 
 ## Rules
 
@@ -131,6 +132,7 @@ The starter makes the `dev.atscript.db.Database` bean from them. The npm side ne
 | 8 | Commit `package.json`, `package-lock.json`, `atscript.config.mjs`. Ignore `node_modules`, `.node`, `build`, `target`. |
 | 9 | Node is needed for the build only (22 or later), never where the app runs. Where the build may not have it: `npx atscript-java --package com.acme.models --out src/main/java --resources src/main/resources` elsewhere, and commit the result. |
 | 10 | Queries have `{`, `}`, `^`, `\|` in the URL, keys may have an encoded slash. The starter allows both on the embedded Tomcat; a proxy in front must let them pass. |
+| 11 | SQL Server: text ignores case unless the field has `@db.column.collate 'binary'`; a search finds a new row some seconds later; set `READ_COMMITTED_SNAPSHOT ON`; `$regex` beyond a `LIKE` and `$vector` need 2025. |
 
 ## When it fails
 

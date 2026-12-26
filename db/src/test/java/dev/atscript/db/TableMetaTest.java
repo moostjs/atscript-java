@@ -59,8 +59,8 @@ class TableMetaTest {
           "nestedAggregates")) {
         String want = Values.canonical(expected.get(key));
         String have = Values.canonical(got.get(key));
-        // (MySQL before 9: the other side says so until it has asked the database)
-        if (table.dialect() == MysqlDialect.INSTANCE
+        // (MySQL before 9, SQL Server 2022: the other side says so until it has asked the database)
+        if (Set.of(MysqlDialect.INSTANCE, MssqlDialect.INSTANCE).contains(table.dialect())
             && Set.of("vectorSearchable", "searchIndexes").contains(key)
             && got.get("vectorSearchable").equals(false)) {
           continue;

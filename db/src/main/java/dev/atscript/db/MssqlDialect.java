@@ -68,6 +68,14 @@ final class MssqlDialect extends Dialect {
   /** The types of whole numbers, whose sums and averages would be of the same type. */
   private static final Set<String> WHOLE = Set.of("TINYINT", "SMALLINT", "INT", "BIGINT");
 
+  private static final Pattern NULL_INTO = Pattern.compile("into column '([^']+)'");
+
+  /** How a write begins that tells the keys of its rows. */
+  private static final String TELLING = "DECLARE @keys TABLE (";
+
+  /** The first number of an error of somebody's own code. */
+  private static final int USER_ERROR = 50_000;
+
   private static final Pattern DECIMAL =
       Pattern.compile(
           "(?:DECIMAL|NUMERIC)\\s*\\(\\s*(\\d+)\\s*(?:,\\s*(\\d+)\\s*)?\\)",
@@ -130,6 +138,59 @@ final class MssqlDialect extends Dialect {
                 + LEAST_LEVEL + " or more, which SQL Server 2022 and Azure SQL have");
       }
     }
+  }
+
+  /**
+   * A write that tells its keys gives them last. What a trigger selects comes before, and an error of
+   * the trigger after that only shows once it is read past.
+   */
+  @Override
+  <R> R read(
+      Sql sql, PreparedStatement statement, List<AtColumn> columns, JdbcDatabase.Work<R> work)
+      throws SQLException {
+    if (!sql.text().startsWith(TELLING)) {
+      return super.read(sql, statement, columns, work);
+    }
+    R out = null;
+    boolean rows = statement.execute();
+    while (rows || statement.getUpdateCount() != -1) {
+      if (rows) {
+        try (ResultSet result = statement.getResultSet()) {
+          if (named(result.getMetaData(), columns)) {
+            out = work.from(result);
+          }
+        }
+      }
+      rows = statement.getMoreResults();
+    }
+    return out;
+  }
+
+  private static boolean named(ResultSetMetaData result, List<AtColumn> columns)
+      throws SQLException {
+    if (result.getColumnCount() != columns.size()) {
+      return false;
+    }
+    for (int i = 0; i < columns.size(); i++) {
+      if (!columns.get(i).name().equals(result.getColumnLabel(i + 1))) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /** (the statements of a trigger may count as well: they come first) */
+  @Override
+  long write(PreparedStatement statement) throws SQLException {
+    long out = 0;
+    boolean rows = statement.execute();
+    long count = rows ? 0 : statement.getLargeUpdateCount();
+    while (rows || count != -1) {
+      out = rows ? out : count;
+      rows = statement.getMoreResults();
+      count = rows ? 0 : statement.getLargeUpdateCount();
+    }
+    return out;
   }
 
   // ── Conditions ────────────────────────────────────────────────────────────
@@ -571,13 +632,21 @@ final class MssqlDialect extends Dialect {
         + " OFF";
   }
 
+  /** (into a variable: a table with a trigger takes no OUTPUT without INTO) */
   @Override
   Sql returning(Sql write, int at, List<AtColumn> columns) {
+    StringBuilder types = new StringBuilder();
     StringBuilder out = new StringBuilder();
     for (AtColumn column : columns) {
-      out.append(out.isEmpty() ? " OUTPUT " : ", ").append("INSERTED.").append(Sql.quote(column.name()));
+      String name = Sql.quote(column.name());
+      types.append(types.isEmpty() ? "" : ", ").append(name).append(" ").append(valueType(column));
+      out.append(out.isEmpty() ? " OUTPUT " : ", ").append("INSERTED.").append(name);
     }
-    return new Sql(write.text().substring(0, at) + out + write.text().substring(at), write.params());
+    return new Sql(
+        TELLING + types + "); " + write.text().substring(0, at) + out
+            + " INTO @keys" + write.text().substring(at) + "; SELECT " + RowSql.names(columns)
+            + " FROM @keys",
+        write.params());
   }
 
   @Override
@@ -759,6 +828,36 @@ final class MssqlDialect extends Dialect {
 
   // ── Errors ────────────────────────────────────────────────────────────────
 
+  /**
+   * A deadlock, a value that does not convert, a trigger with THROW or ROLLBACK, any error under
+   * XACT_ABORT: only the server knows whether the transaction is still there.
+   */
+  @Override
+  boolean over(Connection connection, SQLException e) {
+    try (Statement statement = connection.createStatement();
+        ResultSet result = statement.executeQuery("SELECT XACT_STATE()")) {
+      return !result.next() || result.getInt(1) != 1;
+    } catch (SQLException gone) {
+      return true;
+    }
+  }
+
+  /**
+   * What a trigger said with THROW or RAISERROR, that it took back the transaction without a word, or
+   * a CHECK. (The driver gives the first error of a statement: the one of the trigger comes before
+   * the server's own about the end of the transaction.)
+   */
+  @Override
+  String rule(SQLException e) {
+    int code = e.getErrorCode();
+    return code >= USER_ERROR
+            || code == 3609
+            || code == 3616
+            || code == 547 && String.valueOf(e.getMessage()).contains("CHECK constraint \"")
+        ? e.getMessage()
+        : null;
+  }
+
   @Override
   RuntimeException refused(Sql sql, SQLException e) {
     String message = String.valueOf(e.getMessage());
@@ -786,12 +885,19 @@ final class MssqlDialect extends Dialect {
       case 547 -> foreign(sql, message, e);
       case 1205 -> RequestException.busy("DEADLOCK", message);
       case 1222 -> RequestException.busy("LOCK_TIMEOUT", message);
-      case 3960 -> RequestException.busy("DEADLOCK", message);
+      case 3960 -> RequestException.busy("SERIALIZATION_FAILURE", message);
       case 220, 232, 8115 -> RequestException.invalidQuery("", RequestException.OUT_OF_RANGE);
-      case 1946, 2628, 8152 -> RequestException.invalidQuery("", "Value too long: " + message);
+      case 515 -> {
+        Matcher column = NULL_INTO.matcher(message);
+        yield RequestException.invalidQuery(column.find() ? column.group(1) : "", message);
+      }
+      case 1946 -> RequestException.invalidQuery("", "Value too long for a key");
+      case 2628, 8152 -> RequestException.invalidQuery("", "Value too long: " + message);
       case 241, 242 -> RequestException.invalidQuery("", "Invalid date or time: " + message);
-      case 8003 ->
-          RequestException.invalidQuery("", "Too many values for one query of SQL Server");
+      case 8003, 10738 ->
+          RequestException.invalidQuery(
+              "",
+              "Too many values in one statement: SQL Server takes at most 2,100 parameters");
       case 7601 ->
           RequestException.unsupported(
               "$search",
@@ -799,11 +905,13 @@ final class MssqlDialect extends Dialect {
       case 7609 ->
           RequestException.unsupported(
               "$search", "Full-Text Search is not installed on this SQL Server");
-      case 42204 ->
-          RequestException.invalidQuery("", "This vector has another length than its field");
-      case 13609 -> RequestException.invalidQuery("", "Invalid value: " + message);
+      case 42241 ->
+          RequestException.invalidQuery(
+              "", "Invalid vector: a value is beyond the 32-bit float range");
+      case 13670 ->
+          RequestException.invalidQuery("", "Invalid vector: every value must be a finite number");
       case 8102 -> RequestException.invalidQuery("", message);
-      case 245, 8114 -> RequestException.invalidQuery("", "Invalid value: " + message);
+      case 245, 8114, 13609, 42204 -> RequestException.invalidQuery("", "Invalid value: " + message);
       default -> new DatabaseException(sql, e);
     };
   }

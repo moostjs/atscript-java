@@ -90,6 +90,20 @@ abstract class Dialect {
     return false;
   }
 
+  /** Runs a statement that gives rows with these columns. */
+  <R> R read(
+      Sql sql, PreparedStatement statement, List<AtColumn> columns, JdbcDatabase.Work<R> work)
+      throws SQLException {
+    try (ResultSet result = statement.executeQuery()) {
+      return work.from(result);
+    }
+  }
+
+  /** Runs a write, and tells how many rows it wrote. */
+  long write(PreparedStatement statement) throws SQLException {
+    return statement.executeLargeUpdate();
+  }
+
   /** Refuses the COMMIT to come, where the database would store nothing and not say so. */
   void committing(Connection connection) throws SQLException {}
 
@@ -391,6 +405,14 @@ abstract class Dialect {
    */
   Object place(String columnType, double lng, double lat) {
     return null;
+  }
+
+  /**
+   * Whether the database looks after foreign keys itself, once a statement is through: rows that are
+   * gone by then do not refer to anything.
+   */
+  boolean checksKeys() {
+    return true;
   }
 
   /** Whether the database tells which foreign key leads nowhere. */

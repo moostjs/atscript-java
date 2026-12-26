@@ -15,7 +15,7 @@ With Atscript you change one line of the [model](/guide/quick-start#_2-the-model
 - **Endpoints without a query for each screen.** A [controller](/tables/controllers) of a few lines filters, sorts, searches, pages and sums up. Clients ask for what they need.
 - **The web page asks the server.** `/meta` tells it the columns, labels and buttons, and only those this user may see. [Roles](/access/) are written once, on the server.
 - **No migration files.** `asc db sync` compares the models with the database and shows [what it would change](/guide/node#the-commands) before it does.
-- **Five databases.** The same models and requests work on [PostgreSQL, MySQL, MariaDB, SQLite and MongoDB](/tables/databases).
+- **Six databases.** The same models and requests work on [PostgreSQL, MySQL, MariaDB, SQL Server, SQLite and MongoDB](/tables/databases).
 - **Java or TypeScript.** A server in TypeScript answers in the same way. Both can share models, a database and the web page.
 
 It is an ordinary library. Your other controllers, Spring Security and Spring Data stay as they are, and can work beside it in the same application.

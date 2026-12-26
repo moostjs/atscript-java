@@ -702,8 +702,6 @@ function writesOf(table: any, db: any, space: any, nodeOf: (type: TAtscriptAnnot
     })
   const documents = dialectOf(table) === 'mongodb'
   const everything: any[] = [...space._allTables]
-  // (what goes with a row: MongoDB knows no foreign keys, SQL Server does nothing about them)
-  const tables = documents || dialectOf(table) === 'mssql' ? everything : []
   const nameOf = (fk: any): string =>
     [...table.dbAdapter._fkByName()].find(([, columns]: any) => String(columns) === String(fk.physicalFields ?? fk.fields))[0]
   const foreignKeys = [...meta.foreignKeys.values()].map((fk: any) => ({
@@ -716,17 +714,28 @@ function writesOf(table: any, db: any, space: any, nodeOf: (type: TAtscriptAnnot
     refers: [...fk.targetFields],
     ...targetOf(fk, everything, nodeOf),
   }))
-  const references = tables.flatMap(other =>
-    [...other.foreignKeys.values()]
-      .filter((fk: any) => fk.targetTable === table.tableName && fk.onDelete && fk.onDelete !== 'noAction')
-      .map((fk: any) => ({
-        table: nodeOf(other.type),
-        fields: [...fk.fields],
-        to: [...fk.targetFields],
-        onDelete: fk.onDelete,
-        ...(fk.onDelete === 'setDefault' ? { defaults: other._literalDefaults(fk.fields) } : {}),
-      }))
+  const runs = (fk: any): boolean => ['cascade', 'setNull', 'setDefault'].includes(fk.onDelete)
+  let referring = everything.flatMap(other =>
+    [...other.foreignKeys.values()].filter((fk: any) => fk.targetTable === table.tableName).map((fk: any) => ({ other, fk }))
   )
+  if (documents) {
+    referring = referring.filter(({ fk }) => fk.onDelete && fk.onDelete !== 'noAction')
+  } else if (dialectOf(table) === 'mssql' && referring.some(({ fk }) => runs(fk))) {
+    // (SQL Server refuses to leave a row that refers to a deleted one, and does no more about it: what
+    // it will refuse is to be known before the others go. The table itself comes last: the other rows
+    // that refer to its rows are to be gone by then.)
+    const own = ({ other }: any): boolean => other.tableName === table.tableName
+    referring = [...referring.filter(one => !own(one)), ...referring.filter(own)]
+  } else {
+    referring = []
+  }
+  const references = referring.map(({ other, fk }) => ({
+    table: nodeOf(other.type),
+    fields: [...fk.fields],
+    to: [...fk.targetFields],
+    onDelete: documents || runs(fk) ? fk.onDelete : 'restrict',
+    ...(fk.onDelete === 'setDefault' ? { defaults: other._literalDefaults(fk.fields) } : {}),
+  }))
   const all: Record<string, unknown[]> = {
     defaults,
     now: [...meta.onUpdateNow].filter(fillable),

@@ -9,6 +9,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * Looks after foreign keys where the database does not: rows refer to rows there are, and when a row
@@ -145,21 +146,16 @@ final class References {
     }
     added.forEach(going::remove);
     // (what a condition on related rows says may have changed with them)
-    List<Map<String, Object>> keys = new ArrayList<>();
     if (!table.primaryKey().isEmpty() && !references.isEmpty()) {
-      for (Map<String, Object> row : rows) {
-        Map<String, Object> key = new LinkedHashMap<>();
-        table.primaryKey().forEach(name -> key.put(name, row.get(name)));
-        keys.add(key);
-      }
-      return keys.isEmpty()
-          ? 0
-          : store.removeAll(
-              any(
-                  table.primaryKey(),
-                  keys.stream().map(key -> List.copyOf(key.values())).toList()));
+      return rows.isEmpty() ? 0 : store.removeAll(any(table.primaryKey(), keys(rows)));
     }
     return store.removeAll(filter);
+  }
+
+  private List<List<Object>> keys(List<Map<String, Object>> rows) {
+    return rows.stream()
+        .map(row -> table.primaryKey().stream().map(row::get).toList())
+        .toList();
   }
 
   private static Map<String, Object> children(
@@ -183,14 +179,18 @@ final class References {
     Map<String, Object> children = children(reference, rows);
     RowWriter writer = writers.of(table.linked(reference.table()));
     long count = children == null ? 0 : writer.store().count(children);
-    if (count > 0 && reference.onDelete().equals("setDefault")) {
+    boolean checked = table.dialect().checksKeys();
+    if (count > 0 && (checked || reference.onDelete().equals("setDefault"))) {
       // (one that goes for another reason does not hold on)
       List<Map<String, Object>> gone =
           table.writes().references.stream()
               .filter(r -> r.table() == reference.table() && r.onDelete().equals("cascade"))
               .map(r -> children(r, rows))
               .filter(java.util.Objects::nonNull)
-              .toList();
+              .collect(Collectors.toCollection(ArrayList::new));
+      if (checked && reference.table() == table.type() && !table.primaryKey().isEmpty()) {
+        gone.add(any(table.primaryKey(), keys(rows)));
+      }
       if (!gone.isEmpty()) {
         count -= writer.store().count(Map.of("$and", List.of(children, Map.of("$or", gone))));
       }
@@ -234,13 +234,22 @@ final class References {
     }
     RowWriter writer = writers.of(table.linked(reference.table()));
     switch (reference.onDelete()) {
-      case "cascade" -> writer.references().remove(children, going, depth + 1);
+      case "cascade" ->
+          writer.errors.removing(() -> writer.references().remove(children, going, depth + 1));
       case "setNull" -> {
         Map<String, Object> none = new LinkedHashMap<>();
         reference.fields().forEach(field -> none.put(field, null));
-        writer.changeAll(none, children, writers.clock.millis());
+        change(writer, none, children);
       }
-      default -> writer.changeAll(reference.defaults(), children, writers.clock.millis());
+      default -> change(writer, reference.defaults(), children);
     }
+  }
+
+  private void change(RowWriter writer, Map<String, Object> values, Map<String, Object> children) {
+    writer.errors.writing(
+        () -> {
+          writer.changeAll(values, children, writers.clock.millis());
+          return null;
+        });
   }
 }

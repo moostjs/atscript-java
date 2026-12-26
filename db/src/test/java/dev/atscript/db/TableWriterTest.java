@@ -241,6 +241,12 @@ class TableWriterTest {
           }
           did = changes(theirs[1] == null ? null : AtJson.parse(theirs[1]), sent);
           done = changes(both[1] == null ? null : AtJson.parse(both[1]), sent);
+          if (table.dialect() == MssqlDialect.INSTANCE) {
+            // (Node stores half a character, Java a mark in its place; and the driver of Java takes the
+            // character behind a stored half for the other one, here the quote)
+            did = Dialect.wellFormed(did).replace("\uFFFD\"", "\uFFFD");
+            done = done.replace("\uFFFD\"", "\uFFFD");
+          }
         }
         requests++;
         // (what a refused request did is taken back; and each side has its own way to find the row

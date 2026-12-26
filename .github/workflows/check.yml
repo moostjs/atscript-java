@@ -39,14 +39,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        database: [postgres, mysql, mariadb-11.4, mariadb-11.8, mongodb]
+        database: [postgres, mysql, mariadb-11.4, mariadb-11.8, mssql-2022, mssql-2025, mongodb]
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
       - uses: ./.github/actions/database
         with:
           name: ${{ matrix.database }}
-      - run: node conformance/live.ts "$DATABASE" --every 10
+      - run: node conformance/live.ts "$DATABASE" --every ${{ startsWith(matrix.database, 'mssql') && 20 || 10 }}
 
   # The documentation, and the example as someone builds it who has only what is published
   docs:
