@@ -88,6 +88,7 @@ public final class Users<T extends AtModel> {
   private final Clock clock;
   private final List<String> handles = new ArrayList<>();
   private final String emailField;
+  private final boolean keepsRecoveryCodes;
 
   /** The hash of no password, for those who are not there. */
   private volatile String noHash;
@@ -179,8 +180,13 @@ public final class Users<T extends AtModel> {
             set.type.javaType().getSimpleName() + " does not extend AoothUserCredentials: it has no " + name);
       }
     }
+    this.keepsRecoveryCodes = model.propNames().contains("recoveryCodes");
     this.emailField = handle(model, "aooth.user.email");
     handle(model, "aooth.user.phone");
+  }
+
+  boolean keepsRecoveryCodes() {
+    return keepsRecoveryCodes;
   }
 
   /** The field users can sign in with instead of their name, or null. */
@@ -1041,8 +1047,8 @@ public final class Users<T extends AtModel> {
   }
 
   /**
-   * Invites someone again. Passkeys added with an earlier link are removed. If a link has set a password already, everything starts over: without
-   * password, second factors and devices.
+   * Invites someone again. Passkeys and recovery codes of an earlier link are removed. If a link has set a
+   * password already, everything starts over: without password, second factors and devices.
    *
    * @param patch the new mark {@code account.inviteNonce}, and what else changes
    * @return false when the invitation was accepted: then nothing is changed
@@ -1059,6 +1065,9 @@ public final class Users<T extends AtModel> {
           if (user.hasPasskey()) {
             // (of whoever had an earlier link: each one is enough to sign in)
             out.put("passkeys", List.of());
+          }
+          if (user.recoveryCodes() > 0) {
+            out.put("recoveryCodes", List.of());
           }
           if (user.initialPassword()) {
             return out;
@@ -1105,10 +1114,11 @@ public final class Users<T extends AtModel> {
           }
           Map<String, Object> patch = Values.of("mfa", mfa);
           // (those there are did not show a second factor: none was asked for)
-          return user.factors().stream().noneMatch(SecondFactor::confirmed)
-                  && next.stream().anyMatch(one -> Values.is(one.get("confirmed")))
-              ? untrusted(user, patch)
-              : patch;
+          if (user.factors().stream().noneMatch(SecondFactor::confirmed)
+              && next.stream().anyMatch(one -> Values.is(one.get("confirmed")))) {
+            untrusted(user, patch);
+          }
+          return RecoveryCodes.dropped(user, patch, next, user.passkeyMaps());
         });
   }
 
@@ -1220,16 +1230,49 @@ public final class Users<T extends AtModel> {
                           user.factorMaps().stream()
                               .map(one -> one == now ? Values.with(one, "lastUsedWindow", window) : one)
                               .toList()));
-              if (user.lockedByAttempts()) {
-                patch.put("account", unlocked());
-              } else if (user.failedAttempts() > 0) {
-                patch.put("account", Map.of("failedLoginAttempts", 0));
-              }
-              return patch;
+              return startsOver(user, patch);
             });
     if (!good) {
       throw failed(attempt, Type.MFA_INVALID);
     }
+  }
+
+  /** (both factors were right: the count they share starts again, and a lock that only it has set ends) */
+  private static Map<String, Object> startsOver(User<?> user, Map<String, Object> patch) {
+    if (user.lockedByAttempts()) {
+      patch.put("account", unlocked());
+    } else if (user.failedAttempts() > 0) {
+      patch.put("account", Map.of("failedLoginAttempts", 0));
+    }
+    return patch;
+  }
+
+  /** For {@link RecoveryCodes#check}: uses a code up, and gives how many are left. */
+  int useRecoveryCode(String id, String hash) {
+    noTransaction();
+    User<T> before = checkCanSignIn(id);
+    if (!before.hasFactor() || before.recoveryCodes() == 0) {
+      throw new UserException(Type.MFA_NOT_CONFIGURED);
+    }
+    Attempt<T> attempt = attempt(id, lockout);
+    int[] left = new int[1];
+    boolean good =
+        change(
+            id,
+            attempt.retries(),
+            user -> {
+              List<String> rest =
+                  user.recoveryCodeHashes().stream().filter(one -> !one.equals(hash)).toList();
+              if (rest.size() == user.recoveryCodes() || !user.hasFactor()) {
+                return null;
+              }
+              left[0] = rest.size();
+              return startsOver(user, Values.of("recoveryCodes", rest));
+            });
+    if (!good) {
+      throw failed(attempt, Type.MFA_INVALID);
+    }
+    return left[0];
   }
 
   private static boolean used(Map<String, Object> factor, long window) {

@@ -1,6 +1,7 @@
 package dev.atscript.auth.spring;
 
 import dev.atscript.auth.Passkeys;
+import dev.atscript.auth.RecoveryCodes;
 import dev.atscript.auth.Sessions;
 import dev.atscript.auth.Users;
 import dev.atscript.spring.AtscriptAutoConfiguration;
@@ -98,6 +99,14 @@ public class AuthAutoConfiguration {
     Counters uses = counters.getIfAvailable(() -> new MemoryCounters(users.clock(), 50_000));
     String issuer = properties.issuer() == null ? name : properties.issuer();
     return Passkeys.of(users, properties.passkeys().site(issuer), uses::hit);
+  }
+
+  @Bean
+  @ConditionalOnBean(Users.class)
+  @ConditionalOnMissingBean
+  @ConditionalOnProperty("atscript.auth.recovery-codes")
+  RecoveryCodes<?> atscriptRecoveryCodes(Users<?> users) {
+    return RecoveryCodes.of(users);
   }
 
   @Bean

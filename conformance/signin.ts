@@ -13,7 +13,7 @@ import arbacPlugin from '@aooth/arbac-moost/plugin'
 import { AuthCredential, RateLimitStoreMemory } from '@aooth/auth'
 import { CredentialStoreAtscriptDb } from '@aooth/auth/atscript-db'
 import { AOOTH_HTTP_MESSAGES, AOOTH_MESSAGES, AuthController, authGuardInterceptor, AuthWorkflow, ConsentStore, createAuthEmailOutlet, WfTriggerProvider } from '@aooth/auth-moost'
-import { generateTotpCode, PASSWORD_POLICY_MESSAGES, ppHasMinLength, ppHasNumber, UserService } from '@aooth/user'
+import { generateTotpCode, hashRecoveryCode, PASSWORD_POLICY_MESSAGES, ppHasMinLength, ppHasNumber, UserService } from '@aooth/user'
 import { UsersStoreAtscriptDb } from '@aooth/user/atscript-db'
 import { syncSchema } from '@atscript/db/sync'
 import wfPlugin from '@atscript/moost-wf/plugin'
@@ -108,8 +108,8 @@ interface TPolicy {
   mayInvite: boolean
 }
 const settings = [
-  { lockouts: 'ALIKE', attempts: 3, time: 60_000, minLength: 4, maxAge: 86_400_000, minAge: null as number | null, issuer: 'The App', sameBrowser: false, passkeys: true },
-  { lockouts: 'HIDDEN', attempts: 2, time: 0, minLength: 0, maxAge: 0, minAge: 600_000, issuer: 'Shop & co', sameBrowser: true },
+  { lockouts: 'ALIKE', attempts: 3, time: 60_000, minLength: 4, maxAge: 86_400_000, minAge: null as number | null, issuer: 'The App', sameBrowser: false, passkeys: true, recoveryCodes: true },
+  { lockouts: 'HIDDEN', attempts: 2, time: 0, minLength: 0, maxAge: 0, minAge: 600_000, issuer: 'Shop & co', sameBrowser: true, recoveryCodes: true },
   { lockouts: 'TOLD', attempts: 0, time: 0, minLength: 6, maxAge: 0, minAge: null, issuer: 'App', sameBrowser: false, ownForm: true, passkeys: true },
 ]
 const CODES = { length: 6, time: 300_000, resendAfter: 60_000, attempts: 3, wrong: 5, wrongOverall: 8, sent: 4, window: 3_600_000 }
@@ -122,7 +122,8 @@ let policy!: TPolicy
 let events: unknown[] = []
 
 const KINDS: Record<string, string> = { 'mfa-pincode': 'CODE', 'enroll-pincode': 'ADDRESS_CODE', 'new-device-notice': 'NEW_DEVICE',
-  'recovery-pincode': 'RECOVERY_CODE', 'signup-pincode': 'SIGN_UP_CODE', 'invite-link': 'INVITATION', 'recovery.magicLink': 'RECOVERY_LINK', 'login.magicLink': 'LOGIN_LINK', 'security-alert': 'PASSKEY_ADDED' }
+  'recovery-pincode': 'RECOVERY_CODE', 'signup-pincode': 'SIGN_UP_CODE', 'invite-link': 'INVITATION', 'recovery.magicLink': 'RECOVERY_LINK', 'login.magicLink': 'LOGIN_LINK' }
+const ALERTS: Record<string, string> = { 'passkey-added': 'PASSKEY_ADDED', 'recovery-code-used': 'RECOVERY_CODE_USED', 'recovery-codes-made': 'RECOVERY_CODES_MADE' }
 
 class Consents extends ConsentStore {
   override async getPendingConsents() {
@@ -146,6 +147,7 @@ const services = settings.map(set => new UserService<any>(new UsersStoreAtscript
   deviceTrust: { secret: SECRET },
   emailField: 'email',
   ...('passkeys' in set && { passkeys: { ...SITE, rpName: set.issuer } }),
+  ...('recoveryCodes' in set && { recoveryCodes: true }),
 } as never))
 // (one app that has the settings of each by turns: moost keeps its objects for the whole process)
 const users = new Proxy(services[0]!, {
@@ -174,7 +176,7 @@ class SignIn extends AuthWorkflow {
     }, users, auth, consents)
   }
   override async deliver(message: any) {
-    events.push(['message', KINDS[message.kind] ?? message.kind, message.channel, message.recipient, message.code ?? null, message.expiresInMs ?? null, message.url ?? null, message.deviceLabel ?? message.context?.name ?? null])
+    events.push(['message', KINDS[message.kind] ?? ALERTS[message.reason] ?? message.kind, message.channel, message.recipient, message.code ?? null, message.expiresInMs ?? null, message.url ?? null, message.deviceLabel ?? message.context?.name ?? null, message.context?.left ?? null])
   }
   override resolveMfaPolicy() {
     return { mode: ({ NONE: 'disabled', OFFERED: 'optional', REQUIRED: 'required' } as const)[policy.need], availableTransports: policy.methods, issuer: settings[current]!.issuer }
@@ -298,7 +300,7 @@ class Trigger extends WfTriggerProvider {
     this.outlets.push(createAuthEmailOutlet({
       buildMagicLinkUrl: (kind: string, token: string) => `https://app.example/${KINDS[kind]}?wfs=${token}`,
       magicLinkTtlMs: () => 0,
-      emailSender: { send: async (mail: any) => void events.push(['message', KINDS[mail.kind], 'email', mail.recipient, null, mail.expiresAt - now, mail.url, mail.deviceLabel ?? null]) },
+      emailSender: { send: async (mail: any) => void events.push(['message', KINDS[mail.kind], 'email', mail.recipient, null, mail.expiresAt - now, mail.url, mail.deviceLabel ?? null, null]) },
     } as never))
   }
   override wfStateSecret() {
@@ -335,10 +337,20 @@ const met = (value: string, kind: string) => {
   }
   return names.get(value)!
 }
+let people: string[] = []
 const SECRETS = ['GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ', 'JBSWY3DPEHPK3PXP']
 const REST = /^(\$scrypt\$.*|[0-9a-f]{64}\.[0-9a-f]{64})$/
 const ID = /^(?!00000000)[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
+// (the codes of the first list, and those of a list an administrator gives)
+const RECOVERY = Array.from({ length: 8 }, (_, i) => `0000-000${i}-ABCD-EFGH`)
+/** The code a stored hash is of. */
+const recoveryName = (hash: string) => {
+  for (const [name, value] of values) if (name.startsWith('@recovery')) for (const id of people) if (id && hashRecoveryCode(id, value) === hash) return name
+  return '#'
+}
 function named(value: unknown, key = ''): unknown {
+  if (Array.isArray(value) && key === 'list') return value.map(one => met(one as string, 'recovery'))
+  if (Array.isArray(value) && key === 'recoveryCodes') return value.map(one => recoveryName(one as string))
   if (typeof value === 'string') {
     if (value === '') return value
     if (key === 'wfs') return met(value, 'state')
@@ -410,12 +422,13 @@ const played = (kind: 'add' | 'get', device: number, how: string, challenge: str
   const one = DEVICES[device]!
   return JSON.stringify(kind === 'add' ? one.create(challenge, userId, tweaks) : one.get(challenge, { ...tweaks, userHandle: how === 'silent' ? null : b64(userId) }))
 }
-let people: string[] = []
 /** What stands for a value in a request, as this server has it. */
 const real = (value: unknown): unknown => {
   if (typeof value === 'string') {
     const passkey = /^@passkey:(add|get):(\d):(\w+):(@challenge\d+|none):(\d)$/.exec(value)
     if (passkey) return played(passkey[1] as 'add', Number(passkey[2]), passkey[3]!, values.get(passkey[4]!) ?? 'none', people[Number(passkey[5])]!)
+    // (capitals, dashes and letters that look like digits do not matter)
+    if (value.startsWith('@loose')) return values.get(`@recovery${value.slice(6)}`)!.toLowerCase().replaceAll('-', ' ').replaceAll('0', 'o')
     const [, kind, name, at] = /^@(code|wrong|totp)([^:]*)(?::(.*))?$/.exec(value) ?? []
     if (kind === 'code') return codes[Number(name)]
     if (kind === 'wrong') return String((Number(codes[Number(name)]) + 1) % 10 ** CODES.length).padStart(CODES.length, '0')
@@ -440,6 +453,15 @@ async function passkey(kind: 'add' | 'get', told: any, person: TPerson, silent: 
   return { ...(chance(0.95) && { action: 'passkey' }), formData: { passkey: `@passkey:${kind}:${device}:${how}:${challenge}:${person.id === people[0] ? 0 : 1}`, ...(silent && chance(0.95) && { rememberDevice: chance(0.6) }), ...(kind === 'add' && chance(0.6) && { name: pick(['My phone', '  key ', '', 'x'.repeat(65)]) }) } }
 }
 
+/** A recovery code: mostly one that is good. */
+async function recovery(person: TPerson): Promise<string> {
+  const row = ((await userTable.findOne({ filter: { id: person.id } } as never)) as any)?.recoveryCodes ?? []
+  const all = [...values].filter(([name]) => name.startsWith('@recovery'))
+  const good = all.filter(([, value]) => row.includes(hashRecoveryCode(person.id, value))).map(([name]) => name)
+  const name = good.length > 0 && chance(0.8) ? pick(good) : pick([...all.map(([name]) => name), '0000-0000', ' '])
+  return name.startsWith('@') && chance(0.2) ? name.replace('@recovery', '@loose') : name
+}
+
 async function input(form: string, context: any, person: TPerson, other: TPerson): Promise<Record<string, unknown>> {
   const told = context.public ?? {}
   const act = (action: string, formData?: unknown) => ({ action, ...(formData !== undefined && { formData }) })
@@ -456,6 +478,7 @@ async function input(form: string, context: any, person: TPerson, other: TPerson
   // (what was sent for another form is no click)
   const clicked = () => ({ formData: chance(0.9) ? { confirmed: 'yes' } : pick([{}, { confirmed: 'no' }, { code: '000000' }]) })
   const leave = ['cancel', 'skip', 'useDifferentMethod']
+  if (['PincodeForm', 'MfaCodeForm', 'PasskeyCheckForm', 'Select2faForm', 'StepUpConfirmForm'].includes(form) && chance(told.recoveryCodes?.available ? 0.3 : 0.01)) return act('useRecoveryCode')
   switch (form) {
     case 'MagicLinkRequestForm':
       return send({ identifier: pick([person.name, person.email, ` ${person.email.toUpperCase()} `, other.email, 'nobody']) })
@@ -511,6 +534,12 @@ async function input(form: string, context: any, person: TPerson, other: TPerson
     case 'PasskeyCheckForm':
       if (chance(0.1)) return act(pick(['useDifferentMethod', 'cancel']))
       return passkey('get', told, person, true)
+    case 'RecoveryCodeForm':
+      if (chance(0.08)) return act(pick(['useDifferentMethod', 'cancel']))
+      return send({ code: await recovery(person) })
+    case 'SaveRecoveryCodesForm':
+      if (chance(0.1)) return act('cancel')
+      return clicked()
     case 'EnrollPasskeyForm':
       if (chance(0.15)) return act(pick(leave))
       return passkey('add', told, person, false)
@@ -523,7 +552,8 @@ async function input(form: string, context: any, person: TPerson, other: TPerson
       if (chance(0.15)) return act(pick(leave))
       return send({ method: chance(0.95) ? pick(told.mfaEnroll?.availableTransports ?? ['totp']) : 'other' })
     case 'EnrollAddressForm':
-      if (chance(0.12)) return act(pick(leave))
+      // (skipped here, aooth 0.2.88 shows recovery codes for a factor there is not, and fails to save them)
+      if (chance(0.12)) return act(pick('recoveryCodes' in settings[current]! ? ['cancel', 'useDifferentMethod'] : leave))
       return send({ address: address(told.mfaEnroll?.method ?? 'email') })
     case 'EnrollTotpQrForm':
       if (chance(0.12)) return act(pick(leave))
@@ -537,8 +567,8 @@ async function input(form: string, context: any, person: TPerson, other: TPerson
     case 'ManageMfaForm': {
       if (chance(0.06)) return act('cancel')
       const has = (told.mfa?.enrolledMethods ?? []).map((one: any) => one.kind)
-      const all = [...(told.manage?.candidates ?? []).map((one: string) => `add:${one}`), ...has.flatMap((one: string) => [`replace:${one}`, `remove:${one}`]), ...(told.manage?.passkeys ?? []).flatMap((one: any) => [`remove:passkey:${one.id}`, `remove:passkey:${one.id}`])]
-      return send({ operation: chance(0.92) && all.length > 0 ? pick(all) : pick(['add:totp', 'remove:sms', 'x', 'replace:', 'add', 'remove:passkey:none']) })
+      const all = [...(told.manage?.candidates ?? []).map((one: string) => `add:${one}`), ...has.flatMap((one: string) => [`replace:${one}`, `remove:${one}`]), ...(told.manage?.passkeys ?? []).flatMap((one: any) => [`remove:passkey:${one.id}`, `remove:passkey:${one.id}`]), ...(told.manage?.recoveryCodes !== undefined ? ['recovery-codes'] : [])]
+      return send({ operation: chance(0.92) && all.length > 0 ? pick(all) : pick(['add:totp', 'remove:sms', 'x', 'replace:', 'add', 'remove:passkey:none', 'recovery-codes']) })
     }
     case 'PasswordReauthForm':
       if (chance(0.08)) return act('cancel')
@@ -587,6 +617,7 @@ for (let i = 0; i < Number(args.count); i++) {
   codes.length = 0
   for (const kind of Object.keys(counts)) delete counts[kind]
   for (const secret of SECRETS) met(secret, 'secret')
+  for (const one of RECOVERY) met(one, 'recovery')
   now += 200_000_000
   const id = `00000000-0000-4000-8000-${String(i + 1).padStart(12, '0')}`
   const person: TPerson = { id, name: `user${i}`, password: 'pass1', email: `user${i}@example.com`, phone: '+31612345678' }
@@ -611,6 +642,7 @@ for (let i = 0; i < Number(args.count); i++) {
     mfa: { methods: factors, defaultMethod: confirmed.length > 0 && chance(0.6) ? pick(confirmed).name : '', autoSend: false },
     ...(chance(0.5) && { account: { lastLogin: now - 1000 } }),
     ...(passkeys.length > 0 && { passkeys }),
+    ...('recoveryCodes' in settings[at]! && (factors.some(one => one.confirmed) || passkeys.length > 0) && chance(0.7) && { recoveryCodes: RECOVERY.slice(0, pick([1, 3, 4, 4])).map(one => hashRecoveryCode(id, one)) }),
     password: { lastChanged: now - (chance(0.85) ? 50_000_000 : 90_000_000), ...(chance(0.2) && { isInitial: true }) },
   } as never)
   cases.push({ set: at, policy, user: await userTable.findOne({ filter: { id } } as never) })
@@ -640,7 +672,7 @@ for (let i = 0; i < Number(args.count); i++) {
     if (chance(0.03)) {
       const who = other.id && chance(0.5) ? 1 : 0
       const target = who === 1 ? other : person
-      const op = pick(['lock', 'unlock', 'deactivate', 'activate', 'setPassword', 'removeFactor', 'addFactor', 'endSessions', 'revokeInvitation', ...('passkeys' in settings[at]! ? ['removePasskey'] : [])])
+      const op = pick(['lock', 'unlock', 'deactivate', 'activate', 'setPassword', 'removeFactor', 'addFactor', 'endSessions', 'revokeInvitation', ...('passkeys' in settings[at]! ? ['removePasskey'] : []), ...('recoveryCodes' in settings[at]! ? ['saveCodes'] : [])])
       const given: unknown[] = op === 'setPassword' ? ['pass77'] : op === 'removeFactor' ? [pick(['totp', 'email', 'sms'])] : op === 'addFactor' ? ['totp', SECRETS[1]] : op === 'removePasskey' ? [DEVICES[0]!.id] : []
       if (op === 'lock') await users.lockAccount(target.id, 'because', 0)
       if (op === 'unlock') await users.unlockAccount(target.id)
@@ -649,6 +681,8 @@ for (let i = 0; i < Number(args.count); i++) {
       if (op === 'removeFactor') await users.removeMfaMethod(target.id, given[0] as string)
       if (op === 'addFactor') await users.addMfaMethod(target.id, { name: 'totp', confirmed: true, value: SECRETS[1]! })
       if (op === 'removePasskey') await users.removePasskey(target.id, given[0] as string, { hasOtherSignIn: true })
+      // (refused without a second factor)
+      if (op === 'saveCodes') await users.createRecoveryCodes(target.id, { codes: RECOVERY.slice(4) }).catch(() => undefined)
       if (op === 'endSessions') await auth.revokeAllForUser(target.id)
       if (op === 'revokeInvitation') revoked = (await users.revokeInvitation(target.id), true)
       if (op === 'setPassword') {
@@ -789,7 +823,7 @@ for (let i = 0; i < Number(args.count); i++) {
     steps.push([now, i, 'remove', who])
   }
 }
-json('cases.json', { settings, codes: CODES, secret: SECRET, secrets: SECRETS, dictionary: DICTIONARY, devices: DEVICES.map(one => ({ ...one.stored(0, ''), privateKey: one.privateKey })), cases })
+json('cases.json', { settings, codes: CODES, secret: SECRET, secrets: SECRETS, recovery: RECOVERY, dictionary: DICTIONARY, devices: DEVICES.map(one => ({ ...one.stored(0, ''), privateKey: one.privateKey })), cases })
 writeFileSync(path.join(args.out, 'steps.json'), `[\n${steps.map(one => JSON.stringify(one)).join(',\n')}\n]\n`)
 writeFileSync(path.join(args.out, 'payloads.json'), `[\n${[...payloads.keys()].join(',\n')}\n]\n`)
 for (const end of ['', '-wal', '-shm']) rmSync(`${file}${end}`, { force: true })

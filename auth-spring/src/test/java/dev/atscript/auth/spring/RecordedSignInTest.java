@@ -11,6 +11,7 @@ import dev.atscript.auth.Lockout;
 import dev.atscript.auth.Passkeys;
 import dev.atscript.auth.PasswordHashes;
 import dev.atscript.auth.PasswordRule;
+import dev.atscript.auth.RecoveryCodes;
 import dev.atscript.auth.Refresh;
 import dev.atscript.auth.SecondFactor;
 import dev.atscript.auth.Session;
@@ -34,6 +35,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -207,7 +210,7 @@ class RecordedSignInTest {
           Arrays.asList(
               "message", message.kind().name(), message.method(), message.recipient(), message.code(),
               message.expiresIn() == null ? null : message.expiresIn().toMillis(), message.link(),
-              message.device()));
+              message.device(), message.left() == null ? null : (long) message.left()));
     }
 
     @Override
@@ -492,7 +495,15 @@ class RecordedSignInTest {
       };
     }
     if (value instanceof List<?> list) {
-      return list.stream().map(one -> named(one, "")).toList();
+      return list.stream()
+          .map(
+              one ->
+                  switch (key) {
+                    case "list" -> met((String) one, "recovery");
+                    case "recoveryCodes" -> recovery((String) one);
+                    default -> named(one, "");
+                  })
+          .toList();
     }
     if (value instanceof Map<?, ?> map) {
       Map<String, Object> out = new LinkedHashMap<>();
@@ -506,6 +517,28 @@ class RecordedSignInTest {
       return out;
     }
     return value;
+  }
+
+  /** The code a stored hash is of. */
+  private String recovery(String hash) {
+    return values.entrySet().stream()
+        .filter(one -> one.getKey().startsWith("@recovery"))
+        .filter(one -> people.stream().anyMatch(id -> id != null && hash(id, one.getValue()).equals(hash)))
+        .map(Map.Entry::getKey)
+        .findFirst()
+        .orElse("#");
+  }
+
+  private static String hash(String id, String code) {
+    try {
+      return Base64.getUrlEncoder()
+          .withoutPadding()
+          .encodeToString(
+              MessageDigest.getInstance("SHA-256")
+                  .digest((id + ":" + code.replace("-", "")).getBytes(StandardCharsets.UTF_8)));
+    } catch (NoSuchAlgorithmException e) {
+      throw new IllegalStateException(e);
+    }
   }
 
   private static final Pattern STATE = Pattern.compile("(.*)(@state[0-9]+)");
@@ -557,6 +590,9 @@ class RecordedSignInTest {
       Matcher passkey = PASSKEY.matcher(text);
       if (passkey.matches()) {
         return played(passkey);
+      }
+      if (text.startsWith("@loose")) {
+        return values.get("@recovery" + text.substring(6)).toLowerCase(Locale.ROOT).replace('-', ' ').replace('0', 'o');
       }
       Matcher made = MADE_UP.matcher(text);
       if (!made.matches()) {
@@ -651,6 +687,9 @@ class RecordedSignInTest {
     if (settings.containsKey("passkeys")) {
       properties.add("atscript.auth.passkeys.rp-id=app.example");
     }
+    if (settings.containsKey("recoveryCodes")) {
+      properties.add("atscript.auth.recovery-codes=true");
+    }
     if (settings.get("minAge") != null) {
       properties.add("atscript.auth.password-min-age=" + settings.get("minAge") + "ms");
     }
@@ -706,6 +745,7 @@ class RecordedSignInTest {
           counts.clear();
           codes.clear();
           ((List<?>) CASES.get("secrets")).forEach(secret -> met((String) secret, "secret"));
+          ((List<?>) CASES.get("recovery")).forEach(code -> met((String) code, "recovery"));
           row = null;
         }
         if (differences.size() > before && !step.get(2).equals("remove")) {
@@ -837,6 +877,15 @@ class RecordedSignInTest {
       case "addFactor" ->
           users.addFactor(
               id, new SecondFactor((String) step.get(4), true, (String) step.get(5)));
+      case "saveCodes" -> {
+        try {
+          List<String> codes =
+              ((List<?>) CASES.get("recovery")).stream().skip(4).map(String.class::cast).toList();
+          RecoveryCodes.of(users).save(id, codes, user -> {});
+        } catch (UserException e) {
+          // (without a second factor)
+        }
+      }
       case "removePasskey" ->
           ((Passkeys<?>) app.context.getBean(Passkeys.class)).remove(id, (String) step.get(4), true, user -> true);
       case "revokeInvitation" -> users.revokeInvitation(id);

@@ -2,6 +2,7 @@ package dev.atscript.auth.spring;
 
 import dev.atscript.AtModel;
 import dev.atscript.auth.Passkeys;
+import dev.atscript.auth.RecoveryCodes;
 import dev.atscript.auth.Session;
 import dev.atscript.auth.Sessions;
 import dev.atscript.auth.User;
@@ -77,6 +78,7 @@ public abstract class AtSignIn<T extends AtModel> implements WorkflowSource {
       AuthProperties properties,
       ObjectProvider<Counters> counters,
       ObjectProvider<Passkeys<T>> passkeys,
+      ObjectProvider<RecoveryCodes<T>> recoveryCodes,
       Translating translating,
       ObjectProvider<WorkflowSupport> workflows,
       @Value("${atscript.workflow.secret:}") String secret,
@@ -95,6 +97,7 @@ public abstract class AtSignIn<T extends AtModel> implements WorkflowSource {
             properties,
             counters.getIfAvailable(() -> new MemoryCounters(users.clock(), 50_000)),
             passkeys.getIfAvailable(),
+            recoveryCodes.getIfAvailable(),
             translating,
             workflows::getObject,
             secret,

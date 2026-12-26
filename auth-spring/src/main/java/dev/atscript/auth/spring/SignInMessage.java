@@ -13,6 +13,7 @@ import java.time.Duration;
  * @param language the one of the request where the app has a {@link dev.atscript.Translator}, or null
  * @param device for {@link Kind#NEW_DEVICE}: what the user knows it by, as {@code Firefox on Windows}; or null.
  *     For {@link Kind#PASSKEY_ADDED} the name of the passkey: free text of whoever has added it
+ * @param left for {@link Kind#RECOVERY_CODE_USED}: how many recovery codes the user has left; or null
  */
 public record SignInMessage(
     Kind kind,
@@ -22,7 +23,8 @@ public record SignInMessage(
     String link,
     Duration expiresIn,
     String language,
-    String device) {
+    String device,
+    Integer left) {
   public enum Kind {
     /** A code to sign in with. */
     CODE,
@@ -49,7 +51,13 @@ public record SignInMessage(
     NEW_DEVICE,
 
     /** Someone has added a passkey: the user should hear of it, if it was not them. */
-    PASSKEY_ADDED
+    PASSKEY_ADDED,
+
+    /** Someone has signed in with a recovery code in place of the second factor. */
+    RECOVERY_CODE_USED,
+
+    /** Someone has made new recovery codes; those from before no longer work. */
+    RECOVERY_CODES_MADE
   }
 
   /** (without the code or link: who reads a log could use it) */

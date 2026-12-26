@@ -15,6 +15,15 @@ public enum SignInForm {
   /** A passkey as the second factor. */
   PASSKEY("PasskeyCheckForm"),
   CHOOSE_FACTOR("Select2faForm"),
+
+  /** A recovery code in place of the second factor. */
+  RECOVERY_CODE("RecoveryCodeForm"),
+
+  /** The new recovery codes, to be written down. */
+  NEW_RECOVERY_CODES("SaveRecoveryCodesForm"),
+
+  /** Shown after a sign-in with a recovery code when few are left. */
+  FEW_RECOVERY_CODES("RecoveryCodesLeftForm"),
   NEW_FACTOR("EnrollPickMethodForm"),
   NEW_FACTOR_ADDRESS("EnrollAddressForm"),
   NEW_FACTOR_APP("EnrollTotpQrForm"),

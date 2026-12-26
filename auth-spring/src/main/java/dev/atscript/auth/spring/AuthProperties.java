@@ -21,6 +21,7 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * @param devices the browsers users sign in from
  * @param links the links sent by email
  * @param passkeys who the site is for passkeys; without it there are none
+ * @param recoveryCodes whether users get one-time codes for the day when their second factor is lost
  */
 @ConfigurationProperties("atscript.auth")
 public record AuthProperties(
@@ -34,7 +35,8 @@ public record AuthProperties(
     @DefaultValue Codes codes,
     @DefaultValue Devices devices,
     @DefaultValue Links links,
-    Passkeys passkeys) {
+    Passkeys passkeys,
+    @DefaultValue("false") boolean recoveryCodes) {
   /** What someone who tries passwords is told of a locked account. */
   public enum Lockouts {
     /**

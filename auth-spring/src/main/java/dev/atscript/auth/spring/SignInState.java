@@ -136,6 +136,29 @@ public final class SignInState {
   boolean stepUpAsked;
   String stepUpReason;
 
+  // Recovery codes
+  /** Whether the user has some, and so can show one in place of the second factor; null without them. */
+  Boolean recoveryCodes;
+
+  /** The user shows one, in place of {@link #method}. */
+  boolean byRecoveryCode;
+
+  Integer recoveryCodesLeft;
+  boolean fewCodesTold;
+
+  /** The new list on the form. None of it is good before the user has saved it. */
+  List<String> newCodes;
+
+  /** What {@link dev.atscript.auth.RecoveryCodes#state} was when the list was made: it is for that only. */
+  String codesFor;
+
+  boolean codesDone;
+
+  /** For the menu: how many the user has. */
+  Integer codesInMenu;
+
+  boolean codesMade;
+
   // A new one
   String newMethod;
   String newMode;
@@ -146,6 +169,9 @@ public final class SignInState {
   boolean appShown;
   boolean addressKnown;
   boolean enrolled;
+
+  /** A new one was added; {@link #enrolled} is said of one that was skipped too. */
+  boolean setUp;
 
   /** The user set up none and has shown none: {@link #verified} says only that they go on. */
   boolean skipped;
@@ -227,6 +253,14 @@ public final class SignInState {
   /** Whether the user has shown a second factor, or needs none on this device. */
   public boolean verified() {
     return verified;
+  }
+
+  /**
+   * How many recovery codes the user has left, who has signed in with one because they have lost their second
+   * factor; null for all others.
+   */
+  public Integer recoveryCodesLeft() {
+    return recoveryCodesLeft;
   }
 
   /** Whether the user is signed in already, and changes how they do it. */
@@ -362,7 +396,12 @@ public final class SignInState {
         "locked", fixed,
         "passkeys", passkeys,
         "removingPasskey", passkeyName(targetPasskey),
-        "removeBlocked", removeBlocked ? true : null);
+        "removeBlocked", removeBlocked ? true : null,
+        "recoveryCodes", codesInMenu);
+    group(out, "recoveryCodes",
+        "available", verified ? null : recoveryCodes,
+        "list", verified ? newCodes : null,
+        "left", verified ? recoveryCodesLeft : null);
     if (passkey != null) {
       group(out, "passkey",
           "kind", passkey.challenge().purpose() == PasskeyChallenge.Purpose.ADD ? "add" : "login",

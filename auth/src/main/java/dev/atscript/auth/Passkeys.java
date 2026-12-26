@@ -144,7 +144,10 @@ public final class Passkeys<T extends AtModel> {
           }
           Map<String, Object> patch =
               Values.of("passkeys", Stream.concat(there.stream(), Stream.of(added)).toList());
-          return user.hasFactor() ? patch : Users.untrusted(user, patch);
+          if (!user.hasFactor()) {
+            Users.untrusted(user, patch);
+          }
+          return RecoveryCodes.dropped(user, patch, user.factorMaps(), List.of(added));
         });
     return Passkey.of(added);
   }
@@ -337,7 +340,7 @@ public final class Passkeys<T extends AtModel> {
           if (rest.isEmpty() && FACTOR.equals(user.defaultFactor())) {
             patch.put("mfa", Map.of("defaultMethod", ""));
           }
-          return patch;
+          return RecoveryCodes.dropped(user, patch, user.factorMaps(), rest);
         });
   }
 

@@ -123,6 +123,11 @@ public final class User<T extends AtModel> {
     return passkeyMaps().stream().map(Passkey::of).toList();
   }
 
+  /** How many {@link RecoveryCodes} the user has left. They are no second factor. */
+  public int recoveryCodes() {
+    return recoveryCodeHashes().size();
+  }
+
   /** The devices that need no second factor any more. */
   public List<Device> trustedDevices() {
     return Values.maps(values.get("trustedDevices")).stream().map(Device::of).toList();
@@ -164,6 +169,12 @@ public final class User<T extends AtModel> {
 
   List<Map<String, Object>> passkeyMaps() {
     return passkeys;
+  }
+
+  List<String> recoveryCodeHashes() {
+    return values.get("recoveryCodes") instanceof List<?> list
+        ? list.stream().map(String.class::cast).toList()
+        : List.of();
   }
 
   List<Map<String, Object>> deviceMaps(String list) {

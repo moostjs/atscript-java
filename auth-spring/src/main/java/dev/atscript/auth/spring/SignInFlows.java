@@ -13,6 +13,7 @@ import dev.atscript.auth.PasskeyChallenge;
 import dev.atscript.auth.PasskeyRequest;
 import dev.atscript.auth.PasskeySignIn;
 import dev.atscript.auth.Passkeys;
+import dev.atscript.auth.RecoveryCodes;
 import dev.atscript.auth.SecondFactor;
 import dev.atscript.auth.Session;
 import dev.atscript.auth.Sessions;
@@ -73,6 +74,9 @@ final class SignInFlows<T extends AtModel> {
   private static final String TOTP = SecondFactor.TOTP;
   private static final String PASSKEY = Passkeys.FACTOR;
 
+  /** What the menu of second factors has besides them. */
+  private static final String NEW_CODES = "recovery-codes";
+
   /** "Not now" to the offer to add a passkey: this browser is not asked again for a while. */
   private static final String NOT_NOW = "aooth_passkey_offer";
 
@@ -103,6 +107,9 @@ final class SignInFlows<T extends AtModel> {
   /** Null where the app has none. */
   private final Passkeys<T> passkeys;
 
+  /** Null where the app has none. */
+  private final RecoveryCodes<T> recoveryCodes;
+
   private final Translating translating;
   private final Supplier<WorkflowSupport> workflows;
   private final SignInCodes codes;
@@ -114,7 +121,11 @@ final class SignInFlows<T extends AtModel> {
   /** The forms with nothing but a button. They have the hidden field {@code confirmed}. */
   private static final List<SignInForm> BUTTONS =
       List.of(
-          SignInForm.LINK_OPENED, SignInForm.SESSION_LIMIT, SignInForm.SEND_CODE, SignInForm.REMOVE_FACTOR);
+          SignInForm.LINK_OPENED, SignInForm.SESSION_LIMIT, SignInForm.SEND_CODE, SignInForm.REMOVE_FACTOR,
+          SignInForm.NEW_RECOVERY_CODES, SignInForm.FEW_RECOVERY_CODES);
+
+  /** Up to so many recovery codes, the user is told that they are few. */
+  private static final int FEW = 3;
 
   private final AtomicBoolean stepUpIgnored = new AtomicBoolean();
 
@@ -137,6 +148,7 @@ final class SignInFlows<T extends AtModel> {
       AuthProperties set,
       Counters counters,
       Passkeys<T> passkeys,
+      RecoveryCodes<T> recoveryCodes,
       Translating translating,
       Supplier<WorkflowSupport> workflows,
       String secret,
@@ -148,6 +160,7 @@ final class SignInFlows<T extends AtModel> {
     this.set = set;
     this.counters = counters;
     this.passkeys = passkeys;
+    this.recoveryCodes = recoveryCodes;
     this.translating = translating;
     this.workflows = workflows;
     this.clock = users.clock();
@@ -207,6 +220,9 @@ final class SignInFlows<T extends AtModel> {
     step(out, "check", this::check);
     step(out, "check-app", this::checkApp);
     step(out, "check-passkey", this::checkPasskey);
+    step(out, "check-recovery-code", this::checkRecoveryCode);
+    step(out, "new-recovery-codes", this::newRecoveryCodes);
+    step(out, "few-recovery-codes", this::fewRecoveryCodes);
     step(out, "step-up", this::stepUp);
     step(out, "only-factor", this::onlyFactor);
     step(out, "new-factor", this::newFactor);
@@ -348,6 +364,8 @@ final class SignInFlows<T extends AtModel> {
         .step("terms", SignInState::asksConsents)
         // (after a password, or a link)
         .step("offer-passkey", state -> state.passwordStamp != null && state.passkeyOffer == null)
+        .step("new-recovery-codes", state -> "added".equals(state.passkeyOffer) && !state.codesDone)
+        .step("few-recovery-codes", state -> state.recoveryCodesLeft != null && !state.fewCodesTold)
         .step("save-consents", state -> state.decidedAt != 0)
         .step("session-limit")
         .step("may-sign-in")
@@ -375,10 +393,15 @@ final class SignInFlows<T extends AtModel> {
                 .step("choices", state -> !state.verified)
                 .step(
                     "choose",
-                    state -> !state.verified && state.method == null && state.choices().size() > 1)
+                    state ->
+                        !state.verified
+                            && state.method == null
+                            && !state.byRecoveryCode
+                            && state.choices().size() > 1)
                 .when(state -> !state.verified && state.byMessage(), SignInFlows::code)
                 .step("check-app", state -> !state.verified && TOTP.equals(state.method))
                 .step("check-passkey", state -> !state.verified && PASSKEY.equals(state.method))
+                .step("check-recovery-code", state -> !state.verified && state.byRecoveryCode)
                 .when(
                     state -> !state.verified && state.choices().isEmpty(), SignInFlows::enrollment)
                 .step("step-up", state -> state.verified && !state.stepUpAsked)
@@ -410,7 +433,11 @@ final class SignInFlows<T extends AtModel> {
                         ? state.appShown
                         : state.newMethod != null && state.newAddress != null))
         .step("handle", state -> state.enrolled && !state.handleDone && !state.invited)
-        .step("new-passkey", state -> !state.enrolled && PASSKEY.equals(state.newMethod));
+        .step("new-passkey", state -> !state.enrolled && PASSKEY.equals(state.newMethod))
+        // (for the day when it is lost)
+        .step(
+            "new-recovery-codes",
+            state -> state.enrolled && state.setUp && !state.codesDone);
   }
 
   private static Flow<SignInState> changePassword() {
@@ -432,7 +459,12 @@ final class SignInFlows<T extends AtModel> {
                     round ->
                         round
                             .step("choices")
-                            .step("choose", state -> state.method == null && state.choices().size() > 1)
+                            .step(
+                                "choose",
+                                state ->
+                                    state.method == null
+                                        && !state.byRecoveryCode
+                                        && state.choices().size() > 1)
                             .step(
                                 "confirm-send",
                                 state -> state.byMessage() && !state.sendConfirmed && !state.codeSent())
@@ -441,7 +473,9 @@ final class SignInFlows<T extends AtModel> {
                             .step("check-app", state -> !state.verified && TOTP.equals(state.method))
                             .step(
                                 "check-passkey",
-                                state -> !state.verified && PASSKEY.equals(state.method))))
+                                state -> !state.verified && PASSKEY.equals(state.method))
+                            .step(
+                                "check-recovery-code", state -> !state.verified && state.byRecoveryCode)))
         .step("password-again", state -> state.byPassword && !state.verified)
         .step("shown", state -> !state.aborted && state.stepUp && !state.stepUpDone)
         .step(
@@ -449,10 +483,12 @@ final class SignInFlows<T extends AtModel> {
             state ->
                 !state.aborted && state.stepUp && !state.firstFactor && state.action == null)
         .step("remove", state -> !state.aborted && "remove".equals(state.action))
+        .step("new-recovery-codes", state -> !state.aborted && NEW_CODES.equals(state.action))
         .when(
             state ->
                 !state.aborted
                     && !"remove".equals(state.action)
+                    && !NEW_CODES.equals(state.action)
                     && ("replace".equals(state.action) || !state.candidates.isEmpty()),
             SignInFlows::enrollment)
         .step("managed");
@@ -574,13 +610,14 @@ final class SignInFlows<T extends AtModel> {
 
   /** @return whether it was sent */
   boolean send(SignInMessage.Kind kind, String method, String to, String code) {
-    return send(kind, method, to, code, kind == SignInMessage.Kind.NEW_DEVICE ? browser() : null);
+    return send(kind, method, to, code, kind == SignInMessage.Kind.NEW_DEVICE ? browser() : null, null);
   }
 
-  private boolean send(SignInMessage.Kind kind, String method, String to, String code, String device) {
+  private boolean send(
+      SignInMessage.Kind kind, String method, String to, String code, String device, Integer left) {
     try {
       app.deliver(
-          message(kind, method, to, code, null, code == null ? null : set.codes().time(), device));
+          message(kind, method, to, code, null, code == null ? null : set.codes().time(), device, left));
       return true;
     } catch (RuntimeException e) {
       LOG.error("A message of kind {} was not sent", kind, e);
@@ -590,7 +627,7 @@ final class SignInFlows<T extends AtModel> {
 
   SignInMessage message(
       SignInMessage.Kind kind, String method, String to, String code, String link, Duration time) {
-    return message(kind, method, to, code, link, time, null);
+    return message(kind, method, to, code, link, time, null, null);
   }
 
   private SignInMessage message(
@@ -600,10 +637,11 @@ final class SignInFlows<T extends AtModel> {
       String code,
       String link,
       Duration time,
-      String device) {
+      String device,
+      Integer left) {
     Translation now = translating.current();
     return new SignInMessage(
-        kind, method, to, code, link, time, now == null ? null : now.language(), device);
+        kind, method, to, code, link, time, now == null ? null : now.language(), device, left);
   }
 
   static String masked(String method, String address) {
@@ -1085,14 +1123,9 @@ final class SignInFlows<T extends AtModel> {
       return;
     }
     User<T> user = users.find(state.userId).orElseThrow(SignInFlows::signInAgain);
-    if (state.passwordStamp != null && state.passwordStamp != user.passwordChanged()) {
-      throw refused(410, "Gone", "PASSWORD_CHANGED_SIGN_IN_AGAIN");
-    }
+    stands(state, user);
     // (a token of before there was a factor does not add one more, or change it)
-    if (!user.active()
-        || users.isLocked(user)
-        || state.firstFactor && hasFactor(user)
-        || takenBack(state, user)) {
+    if (state.firstFactor && hasFactor(user)) {
       throw signInAgain();
     }
     if (state.verified && !state.skipped) {
@@ -1102,6 +1135,16 @@ final class SignInFlows<T extends AtModel> {
       return;
     }
     if (app.factors(state).need() != Factors.Need.NONE && owesFactor(state, user)) {
+      throw signInAgain();
+    }
+  }
+
+  /** Refuses to go on with a form that was left open: the account may have changed hands since. */
+  private void stands(SignInState state, User<T> user) {
+    if (state.passwordStamp != null && state.passwordStamp != user.passwordChanged()) {
+      throw refused(410, "Gone", "PASSWORD_CHANGED_SIGN_IN_AGAIN");
+    }
+    if (!user.active() || users.isLocked(user) || takenBack(state, user)) {
       throw signInAgain();
     }
   }
@@ -1128,18 +1171,21 @@ final class SignInFlows<T extends AtModel> {
    * it no longer trusted, or the passkey gone the user has signed in with.
    */
   private boolean takenBack(SignInState state, User<?> user) {
-    List<String> there =
-        Stream.concat(
-                user.factors().stream()
-                    .filter(SecondFactor::confirmed)
-                    .map(one -> mark(one.name(), one.value())),
-                user.passkeys().stream().map(one -> mark(PASSKEY, one.id())))
-            .toList();
+    List<String> there = marks(user);
     boolean gone =
         state.shown == null
             ? remembered(state) && !trusts(state, state.trustedToken)
             : state.shown.stream().noneMatch(there::contains);
     return gone || state.passkeySignIn != null && !there.contains(state.passkeySignIn);
+  }
+
+  private static List<String> marks(User<?> user) {
+    return Stream.concat(
+            user.factors().stream()
+                .filter(SecondFactor::confirmed)
+                .map(one -> mark(one.name(), one.value())),
+            user.passkeys().stream().map(one -> mark(PASSKEY, one.id())))
+        .toList();
   }
 
   /** Whether a trusted browser stands in for the second factor. */
@@ -1211,7 +1257,13 @@ final class SignInFlows<T extends AtModel> {
     if (!names.contains(state.method)) {
       state.method = null;
     }
+    if (recoveryCodes != null) {
+      state.recoveryCodes = user.recoveryCodes() > 0 && hasFactor(user);
+    }
     state.asksTrust = state.trust == TrustDevices.ASK && state.passkeySignIn == null;
+    if (state.byRecoveryCode) {
+      return null;
+    }
     if (!state.ignoreDefault && first != null && names.contains(first)) {
       state.method = first;
     } else if (names.size() == 1) {
@@ -1232,6 +1284,9 @@ final class SignInFlows<T extends AtModel> {
   private Pause choose(StepRun<SignInState> step) {
     SignInState state = step.context();
     FormInput<Values> in = read(step, SignInForm.CHOOSE_FACTOR);
+    if (usesCode(step, SignInForm.CHOOSE_FACTOR, in.action())) {
+      return null;
+    }
     if (in.action() != null) {
       return ask(step, SignInForm.CHOOSE_FACTOR);
     }
@@ -1302,6 +1357,9 @@ final class SignInFlows<T extends AtModel> {
     SignInState state = step.context();
     FormInput<Values> in = read(step, SignInForm.CODE);
     String target = SignInCodes.target("factor", state.userId, state.codeAddress);
+    if (usesCode(step, SignInForm.CODE, in.action())) {
+      return null;
+    }
     if (in.action() != null) {
       switch (in.action()) {
         case "resend" -> {
@@ -1359,6 +1417,9 @@ final class SignInFlows<T extends AtModel> {
   private Pause checkApp(StepRun<SignInState> step) {
     SignInState state = step.context();
     FormInput<Values> in = read(step, SignInForm.APP_CODE);
+    if (usesCode(step, SignInForm.APP_CODE, in.action())) {
+      return null;
+    }
     if ("useDifferentMethod".equals(in.action())) {
       state.ignoreDefault = true;
       state.method = null;
@@ -1377,16 +1438,10 @@ final class SignInFlows<T extends AtModel> {
     try {
       users.verifyTotp(state.userId, in.value().text("code"));
     } catch (UserException e) {
-      return switch (e.type()) {
-        case LOCKED -> ask(step, SignInForm.APP_CODE).error(text("AOOTH_ACCOUNT_LOCKED"));
-        case MFA_INVALID ->
-            e.details().get("lockEnds") != null
-                ? ask(step, SignInForm.APP_CODE).error(text("AOOTH_ACCOUNT_LOCKED"))
-                : wrong(step, SignInForm.APP_CODE, "code", text("AOOTH_INVALID_CODE"));
-        case INACTIVE -> wrong(step, SignInForm.APP_CODE, "code", text("AOOTH_INVALID_CODE"));
-        case MFA_NOT_CONFIGURED -> throw refused(400, "Bad Request", "TOTP_NOT_CONFIGURED");
-        default -> throw e;
-      };
+      if (e.type() == UserException.Type.MFA_NOT_CONFIGURED) {
+        throw refused(400, "Bad Request", "TOTP_NOT_CONFIGURED");
+      }
+      return codeRefused(step, SignInForm.APP_CODE, e);
     }
     show(state, shown);
     verified(step, in.value());
@@ -1449,6 +1504,9 @@ final class SignInFlows<T extends AtModel> {
     SignInState state = step.context();
     PasskeyChallenge asked = askPasskey(state, PasskeyChallenge.Purpose.LOGIN, state.userId);
     FormInput<Values> in = readPasskey(step, SignInForm.PASSKEY);
+    if (usesCode(step, SignInForm.PASSKEY, in.action())) {
+      return null;
+    }
     if ("useDifferentMethod".equals(in.action())) {
       state.ignoreDefault = true;
       state.method = null;
@@ -1493,6 +1551,7 @@ final class SignInFlows<T extends AtModel> {
       return wrong;
     }
     state.enrolled = true;
+    state.setUp = true;
     state.verified = true;
     return null;
   }
@@ -1515,10 +1574,146 @@ final class SignInFlows<T extends AtModel> {
     proven(step);
     show(state, mark(PASSKEY, added.id()));
     state.passkey = null;
+    tellOwner(state, SignInMessage.Kind.PASSKEY_ADDED, added.name(), null);
+    return null;
+  }
+
+  /** (someone else may have done it) */
+  private void tellOwner(SignInState state, SignInMessage.Kind kind, String device, Integer left) {
     String to = state.notices == null ? users.emailOf(users.get(state.userId)) : state.notices;
     if (to != null) {
-      send(SignInMessage.Kind.PASSKEY_ADDED, EMAIL, to, null, added.name());
+      send(kind, EMAIL, to, null, device, left);
     }
+  }
+
+  // ── Recovery codes ────────────────────────────────────────────────────────
+
+  /** Whether the user has chosen, on a form that asks for a second factor, to show a recovery code. */
+  private boolean usesCode(StepRun<SignInState> step, SignInForm form, String action) {
+    if (!"useRecoveryCode".equals(action)) {
+      return false;
+    }
+    SignInState state = step.context();
+    if (!Boolean.TRUE.equals(state.recoveryCodes)) {
+      throw ask(step, form);
+    }
+    state.byRecoveryCode = true;
+    state.method = null;
+    state.passkey = null;
+    state.clearCode();
+    state.resendAt = 0;
+    return true;
+  }
+
+  /** It counts as the second factor, but does not make the browser a trusted one. */
+  private Pause checkRecoveryCode(StepRun<SignInState> step) {
+    SignInState state = step.context();
+    SignInForm form = SignInForm.RECOVERY_CODE;
+    FormInput<Values> in = read(step, form);
+    if ("useDifferentMethod".equals(in.action())) {
+      state.byRecoveryCode = false;
+      state.ignoreDefault = true;
+      return null;
+    }
+    if (in.action() != null) {
+      return ask(step, form);
+    }
+    // (read before: a factor that is added meanwhile is none it stands in for)
+    List<String> factors = marks(users.get(state.userId));
+    try {
+      state.recoveryCodesLeft = recoveryCodes.check(state.userId, in.value().text("code"));
+    } catch (UserException e) {
+      return codeRefused(step, form, e);
+    }
+    state.byRecoveryCode = false;
+    proven(step);
+    factors.forEach(one -> show(state, one));
+    state.verified = true;
+    state.newDevice = false;
+    if (state.stepUpReason == null) {
+      state.stepUpAsked = false;
+    }
+    tellOwner(state, SignInMessage.Kind.RECOVERY_CODE_USED, null, state.recoveryCodesLeft);
+    return null;
+  }
+
+  private Pause codeRefused(StepRun<SignInState> step, SignInForm form, UserException e) {
+    if (e.type() == UserException.Type.LOCKED || e.details().get("lockEnds") != null) {
+      return ask(step, form).error(text("AOOTH_ACCOUNT_LOCKED"));
+    }
+    return switch (e.type()) {
+      case INACTIVE, MFA_INVALID, MFA_NOT_CONFIGURED ->
+          wrong(step, form, "code", text("AOOTH_INVALID_CODE"));
+      default -> throw e;
+    };
+  }
+
+  /**
+   * Shows a new list: after a second factor was set up, if the user has no codes, and when they ask for one.
+   * It takes the place of the old one once the user has saved it: a page that was closed changes nothing.
+   */
+  private Pause newRecoveryCodes(StepRun<SignInState> step) {
+    SignInState state = step.context();
+    boolean again = NEW_CODES.equals(state.action);
+    User<T> user = users.get(state.userId);
+    if (recoveryCodes == null || !again && user.recoveryCodes() > 0) {
+      state.newCodes = null;
+      state.codesDone = true;
+      return null;
+    }
+    if (!state.invited) {
+      stands(state, user);
+    }
+    if (state.newCodes == null) {
+      state.newCodes = RecoveryCodes.generate();
+      state.codesFor = RecoveryCodes.state(user);
+    }
+    FormInput<Values> in = click(step, SignInForm.NEW_RECOVERY_CODES);
+    boolean cancelled = "cancel".equals(in.action());
+    if (in.action() != null && !cancelled) {
+      return ask(step, SignInForm.NEW_RECOVERY_CODES);
+    }
+    if (!cancelled) {
+      String made = state.codesFor;
+      Consumer<User<T>> check =
+          now -> {
+            if (!RecoveryCodes.state(now).equals(made)) {
+              throw signInAgain();
+            }
+          };
+      if (state.invited) {
+        accounts.saveCodes(state, recoveryCodes, check);
+      } else {
+        try {
+          recoveryCodes.save(state.userId, state.newCodes, check);
+        } catch (UserException e) {
+          throw e.answer();
+        }
+      }
+      // (of the new ones there are enough)
+      state.fewCodesTold = true;
+      state.codesMade = again;
+      // (those that came with the only factor go with it: the owner of the account who takes that away)
+      if (again || marks(user).size() > 1) {
+        tellOwner(state, SignInMessage.Kind.RECOVERY_CODES_MADE, null, null);
+      }
+    } else if (again) {
+      state.aborted = true;
+    }
+    state.newCodes = null;
+    state.codesFor = null;
+    state.codesDone = true;
+    return null;
+  }
+
+  private Pause fewRecoveryCodes(StepRun<SignInState> step) {
+    SignInState state = step.context();
+    if (state.recoveryCodesLeft <= FEW) {
+      if (click(step, SignInForm.FEW_RECOVERY_CODES).action() != null) {
+        return ask(step, SignInForm.FEW_RECOVERY_CODES);
+      }
+    }
+    state.fewCodesTold = true;
     return null;
   }
 
@@ -1561,6 +1756,7 @@ final class SignInFlows<T extends AtModel> {
       if (state.enrolled) {
         state.clearNewFactor();
         state.enrolled = false;
+        state.setUp = false;
         state.skipped = false;
         state.handleDone = false;
       } else {
@@ -1893,6 +2089,7 @@ final class SignInFlows<T extends AtModel> {
       accounts.addFactor(
           state, new SecondFactor(state.newMethod, true, totp ? state.newSecret : state.newAddress));
       state.enrolled = true;
+      state.setUp = true;
       state.verified = true;
       state.clearCode();
       return;
@@ -1907,6 +2104,7 @@ final class SignInFlows<T extends AtModel> {
       state.notices = notices == null && !state.manages ? state.notices : notices;
     }
     state.enrolled = true;
+    state.setUp = true;
     state.verified = true;
     state.clearCode();
   }
@@ -2236,6 +2434,9 @@ final class SignInFlows<T extends AtModel> {
         state.method = null;
         return null;
       }
+      if (usesCode(step, SignInForm.SEND_CODE, in.action())) {
+        return null;
+      }
       if (in.action() != null) {
         return ask(step, SignInForm.SEND_CODE);
       }
@@ -2303,7 +2504,8 @@ final class SignInFlows<T extends AtModel> {
     for (Passkey one : passkeys == null ? List.<Passkey>of() : user.passkeys()) {
       state.passkeys.add(Map.of("id", one.id(), "name", one.name()));
     }
-    if (state.candidates.isEmpty() && state.fixed.containsAll(has)) {
+    state.codesInMenu = recoveryCodes == null ? null : user.recoveryCodes();
+    if (state.candidates.isEmpty() && state.fixed.containsAll(has) && recoveryCodes == null) {
       state.aborted = true;
       return null;
     }
@@ -2317,6 +2519,10 @@ final class SignInFlows<T extends AtModel> {
       return ask(step, form);
     }
     String chosen = in.value().text("operation");
+    if (recoveryCodes != null && chosen.equals(NEW_CODES)) {
+      state.action = NEW_CODES;
+      return null;
+    }
     int colon = chosen.indexOf(':');
     String action = colon < 0 ? "" : chosen.substring(0, colon);
     // (`remove:passkey:` and its id)
@@ -2405,6 +2611,10 @@ final class SignInFlows<T extends AtModel> {
     SignInState state = step.context();
     if (state.removed != null) {
       step.finish(changed("removed", state.removed, "MFA_METHOD_REMOVED"));
+    } else if (state.codesMade) {
+      step.finish(
+          Finish.with(Map.of("recoveryCodes", true))
+              .message(Finish.Level.SUCCESS, text("RECOVERY_CODES_MADE")));
     } else if (state.enrolled) {
       boolean replaced = "replace".equals(state.action);
       step.finish(

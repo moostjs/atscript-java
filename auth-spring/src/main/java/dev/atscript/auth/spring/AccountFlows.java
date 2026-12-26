@@ -2,6 +2,7 @@ package dev.atscript.auth.spring;
 
 import dev.atscript.AtJson;
 import dev.atscript.AtModel;
+import dev.atscript.auth.RecoveryCodes;
 import dev.atscript.auth.SecondFactor;
 import dev.atscript.auth.Session;
 import dev.atscript.auth.User;
@@ -28,6 +29,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalLong;
+import java.util.function.Consumer;
 import java.util.regex.Pattern;
 
 /** The steps for those who have no password: they have forgotten it, sign up, or are invited. */
@@ -1011,6 +1013,16 @@ final class AccountFlows<T extends AtModel> {
   void addFactor(SignInState state, SecondFactor factor) {
     try {
       if (!users.addInvitedFactor(state.userId, state.inviteNonce, factor, !state.keepsDefault)) {
+        throw replaced(state);
+      }
+    } catch (UserException e) {
+      throw e.type() == UserException.Type.NOT_FOUND ? gone("INVITE_CANCELLED") : e.answer();
+    }
+  }
+
+  void saveCodes(SignInState state, RecoveryCodes<T> codes, Consumer<User<T>> check) {
+    try {
+      if (!codes.saveInvited(state.userId, state.inviteNonce, state.newCodes, check)) {
         throw replaced(state);
       }
     } catch (UserException e) {

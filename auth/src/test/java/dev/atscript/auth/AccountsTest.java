@@ -295,7 +295,8 @@ class AccountsTest {
             () -> users.check("ann", "right", Lockout.DEFAULT),
             () -> users.reauthenticate(id, "wrong"),
             () -> users.changePassword(id, "wrong", "next"),
-            () -> users.verifyTotp(id, "123456"))) {
+            () -> users.verifyTotp(id, "123456"),
+            () -> RecoveryCodes.of(users).check(id, "0000"))) {
       IllegalStateException e =
           assertThrows(
               IllegalStateException.class,
@@ -408,6 +409,46 @@ class AccountsTest {
               }
             });
     assertEquals(1, out.stream().filter(one -> one).count());
+  }
+
+  @Test
+  void aRecoveryCodeIsGoodOnce() throws Exception {
+    Users<Row> users = users(Recorded.database("empty.db"), new Lockout(5, MINUTE));
+    RecoveryCodes<Row> codes = RecoveryCodes.of(users);
+    String id = ann(users).id();
+    assertEquals(UserException.Type.MFA_NOT_CONFIGURED, refused(() -> codes.create(id)));
+    users.addFactor(id, new SecondFactor(SecondFactor.EMAIL, true, "ann@example.com"));
+    List<String> list = codes.create(id);
+    assertEquals(RecoveryCodes.COUNT, Set.copyOf(list).size());
+    assertTrue(list.stream().allMatch(one -> one.matches("([0-9A-HJKMNP-TV-Z]{4}-){3}[0-9A-HJKMNP-TV-Z]{4}")));
+    assertFalse(users.get(id).values().toString().contains(list.get(0)));
+    // (the count of wrong tries starts again with a right one)
+    List<Object> out =
+        together(
+            4,
+            () -> {
+              try {
+                return codes.check(id, list.get(0));
+              } catch (UserException e) {
+                return e.type();
+              }
+            });
+    assertEquals(1, out.stream().filter(one -> one.equals(RecoveryCodes.COUNT - 1)).count(), out.toString());
+    assertEquals(3, out.stream().filter(UserException.Type.MFA_INVALID::equals).count(), out.toString());
+    assertEquals(8, codes.check(id, " " + list.get(1).toLowerCase(Locale.ROOT).replace("-", "").replace('0', 'o')));
+
+    for (int i = 0; i < 5; i++) {
+      assertEquals(UserException.Type.MFA_INVALID, refused(() -> codes.check(id, list.get(1))));
+    }
+    assertEquals(UserException.Type.LOCKED, refused(() -> codes.check(id, list.get(2))));
+    users.unlock(id);
+    // (a second one stands beside it)
+    users.addFactor(id, new SecondFactor(SecondFactor.SMS, true, "+31612345678"));
+    users.removeFactor(id, SecondFactor.EMAIL);
+    assertEquals(8, codes.left(id));
+    users.removeFactor(id, SecondFactor.SMS);
+    assertEquals(0, codes.left(id));
+    assertEquals(UserException.Type.MFA_NOT_CONFIGURED, refused(() -> codes.check(id, list.get(2))));
   }
 
   @Test
