@@ -49,6 +49,7 @@ class InvoiceController extends AtTableController<Invoice> {
 }
 ```
 
+- `rowOwner()` returns the id, or a map with the name of its field: `Map.of("tenantId", id)`. With the map one method can serve all your controllers.
 - `rowOwner()` is asked once per request. Throw an exception to refuse the request, such as a `ResponseStatusException` with 401.
 - All endpoints then work on the rows of this owner: lists, `/one`, totals, related rows, writes and [actions](/tables/actions).
 - **`database()` is the database for the owner of the request.** Use it for your own code in the controller, and not the `database` of the constructor: that one gives no rows of such a table. `Rows` made of it can be kept, as above.

@@ -83,8 +83,8 @@ public final class RowOwner {
   /**
    * The owner of the rows of one table.
    *
-   * @param given a value, a map by names for an owner of several fields, or {@link #ALL}. For a table
-   *     without an owner a map, too: its related rows may have one
+   * @param given a value, or {@link #ALL}; a map by names for an owner of several fields, for one of
+   *     one field if you like, and for a table without an owner: its related rows may have one
    * @throws RequestException {@code OWNER_INVALID} for anything else: it is never taken for all; {@code
    *     OWNER_MISSING} for a view that cannot tell owners apart
    */
@@ -105,7 +105,7 @@ public final class RowOwner {
       throw RequestException.noOwner("OWNER_MISSING", missing(table));
     }
     RowOwner out;
-    if (ownership.fields().size() == 1) {
+    if (ownership.fields().size() == 1 && !(given instanceof Map)) {
       String name = ownership.fields().get(0).name();
       out = new RowOwner(Map.of(name, checked(name, given)));
     } else {

@@ -158,9 +158,11 @@ class RowOwnerTest {
       super(type("Customer"), database);
     }
 
+    /** (by the name of its field, as an owner of several has to be) */
     @Override
     protected Object rowOwner() {
-      return tenant();
+      String tenant = tenant();
+      return Map.of(tenant.equals("x") ? "customerId" : "tenantId", tenant);
     }
   }
 
@@ -373,7 +375,11 @@ class RowOwnerTest {
     assertThat(get("a", "/invoices/query?$count").body()).isEqualTo(5L);
     assertThat(get("a", "/invoices/query?tenantId=b").body()).isEqualTo(List.of());
     assertThat(ids(get("b", "/books/query").body())).allMatch(id -> id.startsWith("kb"));
-    assertThat(ASKED.get()).as("asked once for each request").isEqualTo(6);
+    assertThat(ids(get("a", "/customers/query").body())).isNotEmpty().allMatch(id -> id.startsWith("ca"));
+    Answer misnamed = get("x", "/customers/query");
+    assertThat(misnamed.status()).isEqualTo(500);
+    assertThat(misnamed.at("code")).isEqualTo("OWNER_INVALID");
+    assertThat(ASKED.get()).as("asked once for each request").isEqualTo(8);
   }
 
   @Test

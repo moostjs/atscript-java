@@ -187,8 +187,8 @@ public abstract class AtReadOnlyTableController<T extends AtModel> {
    * <p>For a table without an owner it is optional, and says whose related rows a request sees: return a
    * map then.
    *
-   * @return the value of the field that names the owner, a map by names for one of several fields, or
-   *     {@link #ALL_OWNERS}
+   * @return the value of the field that names the owner, a map by names, which an owner of several
+   *     fields needs, or {@link #ALL_OWNERS}
    */
   protected Object rowOwner() {
     // (nobody: whoever calls this one gets no rows, and not those of all)

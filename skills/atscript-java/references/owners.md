@@ -26,7 +26,7 @@ In services and jobs: `Rows.of(Invoice.TYPE, database.of(Map.of("tenantId", "acm
 | --- | --- |
 | 1 | A controller of an owned table or view without `rowOwner()` stops the app at start. |
 | 2 | In a controller use `database()`, also for `Rows` kept in a field: it is bound to the owner of each request. The `database` of the constructor refuses owned tables with `OWNER_MISSING`. |
-| 3 | `rowOwner()` returns the value of the field; a `Map` by names for several fields **and** on a table without an owner (there it decides whose related rows `$with` loads). |
+| 3 | `rowOwner()` returns the value of the field, or a `Map` by names. The map is a must for several fields **and** on a table without an owner (there it decides whose related rows `$with` loads). |
 | 4 | `ALL_OWNERS` from `rowOwner()` and `database.ofAll()` are the only ways to all rows. Only for the operator, reports, imports. New rows must name their owner there. |
 | 5 | null, `""` and texts with blanks around them are `OWNER_INVALID` (500), never "all". Refuse an unknown user yourself, with 401. |
 | 6 | Do not add `tenantId` to filters, rows or `ReadRules`: it is added and filled in. Another owner in a body is 400 `OWNER_MISMATCH`. |
