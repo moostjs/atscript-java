@@ -1,6 +1,7 @@
 /** The models of a directory as the TypeScript server has them: tables of an adapter for PostgreSQL, SQLite, MySQL, SQL Server or MongoDB. */
 import { mkdirSync, rmSync } from 'node:fs'
 import path from 'node:path'
+import { setTimeout } from 'node:timers/promises'
 
 import type { TAtscriptPlugin } from '@atscript/core'
 import * as db from '@atscript/db'
@@ -47,6 +48,57 @@ export class Mongo {
 export function mssqlAddress(url: URL): string {
   const settings = [...url.searchParams].map(([name, value]) => `;${name}=${value}`).join('')
   return `jdbc:sqlserver://${url.host};databaseName=${url.pathname.slice(1)}${settings}`
+}
+
+/** What the server calls Azure SQL Database. */
+const AZURE = 5
+
+/**
+ * Makes a database on a SQL Server. One on Azure SQL goes into the elastic pool that MSSQL_POOL
+ * names: outside of a pool each database is billed on its own.
+ */
+export async function makeMssql(server: string, name: string): Promise<void> {
+  const own = Object.assign(new URL(server), { pathname: `/${name}` }).href
+  const admin = new MssqlDriver(server)
+  try {
+    if ((await admin.serverInfo()).engineEdition === AZURE) {
+      const pool = process.env.MSSQL_POOL
+      if (!pool || !/^[\w-]+$/.test(pool)) throw new Error('MSSQL_POOL does not name the elastic pool of Azure SQL: no database is made')
+      // (it has READ_COMMITTED_SNAPSHOT already)
+      await admin.exec(`CREATE DATABASE "${name}" (SERVICE_OBJECTIVE = ELASTIC_POOL(name = [${pool}]))`)
+    } else {
+      await admin.exec(`CREATE DATABASE "${name}"`)
+      // (a read does not wait for a write then, as on the other servers)
+      await admin.exec(`ALTER DATABASE "${name}" SET READ_COMMITTED_SNAPSHOT ON`)
+    }
+  } finally {
+    await admin.close()
+  }
+  // (Azure SQL lets nobody into a new database for some seconds)
+  for (let left = 20; ; left--) {
+    const driver = new MssqlDriver(own)
+    try {
+      await driver.get('SELECT 1 AS one')
+      return
+    } catch (error) {
+      if (left === 0) throw error
+      await setTimeout(3000)
+    } finally {
+      await driver.close().catch(() => {})
+    }
+  }
+}
+
+/** Drops a database of `makeMssql`. */
+export async function dropMssql(server: string, name: string): Promise<void> {
+  const admin = new MssqlDriver(server)
+  try {
+    // (Azure SQL ends the connections by itself)
+    if ((await admin.serverInfo()).engineEdition !== AZURE) await admin.exec(`ALTER DATABASE "${name}" SET SINGLE_USER WITH ROLLBACK IMMEDIATE`)
+    await admin.exec(`DROP DATABASE "${name}"`)
+  } finally {
+    await admin.close()
+  }
 }
 
 export type TDriver = PgDriver | BetterSqlite3Driver | Mysql2Driver | MssqlDriver | Mongo

@@ -7,7 +7,7 @@
  *
  * or DB_ADAPTER=mysql with a MYSQL_URI, or DB_ADAPTER=mssql with a MSSQL_URI, or DB_ADAPTER=mongodb with a
  * MONGODB_URI (a replica set), or
- * DB_ADAPTER=sqlite, which needs no address. E2E_SERVER=mariadb says that the MYSQL_URI is that of a MariaDB.
+ * DB_ADAPTER=sqlite, which needs no address. On Azure SQL, MSSQL_POOL names the elastic pool for the database. E2E_SERVER=mariadb says that the MYSQL_URI is that of a MariaDB.
  *
  * The tables are made here, in a database of the run: the tests drop it, and a file of SQLite
  * and a database of MongoDB go with the server. Needs `:as-test:bootJar`, with `-Pdatabase=` for
@@ -25,7 +25,7 @@ import { MssqlDriver } from '@atscript/db-mssql'
 import { Mysql2Driver } from '@atscript/db-mysql'
 import { PgDriver } from '@atscript/db-postgres'
 import { BetterSqlite3Driver } from '@atscript/db-sqlite'
-import { Mongo, mssqlAddress } from '../conformance/space.ts'
+import { makeMssql, Mongo, mssqlAddress } from '../conformance/space.ts'
 import { openModels } from './models.ts'
 
 const { PORT, DB_ADAPTER, POSTGRES_URI, MYSQL_URI, MSSQL_URI, MONGODB_URI, E2E_SERVER, E2E_RUN_ID, JAVA_HOME } = process.env
@@ -79,11 +79,7 @@ async function mysql(uri: string): Promise<Made> {
 async function mssql(uri: string): Promise<Made> {
   const name = `astest_${E2E_RUN_ID}_${randomBytes(4).toString('hex')}`
   const own = Object.assign(new URL(uri), { pathname: `/${name}` })
-  const admin = new MssqlDriver(uri)
-  await admin.exec(`CREATE DATABASE "${name}"`)
-  // (a read does not wait for a write then, as on the other servers)
-  await admin.exec(`ALTER DATABASE "${name}" SET READ_COMMITTED_SNAPSHOT ON`)
-  await admin.close()
+  await makeMssql(uri, name)
   return {
     driver: new MssqlDriver(own.href),
     env: {

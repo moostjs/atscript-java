@@ -7,7 +7,8 @@ plugins {
 // -Pdatabase=sqlite, mysql, mssql or mongodb for a server of that one: what is generated depends on the database
 val database = providers.gradleProperty("database").getOrElse("postgres")
 val generated = layout.buildDirectory.dir("generated/$database")
-val models = rootDir.resolve("../as-test/packages/db-ops/src")
+// (-Pas-test=<folder> for another checkout)
+val models = rootDir.resolve(providers.gradleProperty("as-test").getOrElse("../as-test")).resolve("packages/db-ops/src")
 
 val generateModels by tasks.registering(Exec::class) {
   inputs.dir(models)

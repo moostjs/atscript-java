@@ -14,7 +14,8 @@
  * anew. The address must name `library`; that of MySQL may need `?allowPublicKeyRetrieval=true`, and
  * MongoDB has to be a replica set. PostgreSQL needs PostGIS, pgvector and an empty database: tables of
  * the same names are dropped there, and the schemas `library` and `warehouse`.
- * SQL Server needs a database that is there, of any name: everything in it is dropped.
+ * SQL Server needs a database that is there, of any name: everything in it is dropped. With `--new` it
+ * is made for the run and dropped afterwards; on Azure SQL, MSSQL_POOL names the elastic pool for it.
  */
 import { spawnSync } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -22,9 +23,9 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { parseArgs } from 'node:util'
 
-import { mssqlAddress } from './space.ts'
+import { dropMssql, makeMssql, mssqlAddress } from './space.ts'
 
-const { values, positionals } = parseArgs({ allowPositionals: true, options: { every: { type: 'string', default: '20' }, report: { type: 'string' } } })
+const { values, positionals } = parseArgs({ allowPositionals: true, options: { every: { type: 'string', default: '20' }, report: { type: 'string' }, new: { type: 'boolean', default: false } } })
 // (one adapter is for both; the driver of Java is another)
 const maria = positionals[0]!.startsWith('mariadb:')
 const url = new URL(positionals[0]!.replace(/^mariadb:/, 'mysql:'))
@@ -50,6 +51,10 @@ const checks = {
 const own = { 'mongodb:': 'MongoTest', 'postgresql:': 'PostgresTest', 'mssql:': 'MssqlTest' }[url.protocol] ?? 'MysqlTest'
 const compare = (out: string, tests: string[], module = 'atscript-db') =>
   run(path.join(here, '..'), './gradlew', `:${module}:test`, `-Ptables.dir=${out}`, `-Pdatabase.url=${address}`, ...(values.report ? [`-Ptables.report=${values.report}-${module}-${tests[0]!.split('.')[0]}`] : []), ...tests.flatMap(test => ['--tests', `*${test}`]))
+// (made at the server's own database)
+const name = url.pathname.slice(1)
+const server = Object.assign(new URL(url), { pathname: '/master' }).href
+if (values.new) await makeMssql(server, name)
 let right = true
 for (const [script, tests] of Object.entries(checks)) {
   const out = mkdtempSync(path.join(tmpdir(), 'atscript-live-'))
@@ -62,4 +67,5 @@ for (const [script, tests] of Object.entries(checks)) {
   if (script === 'writes.ts' && own === 'PostgresTest') right = compare(out, ['AtscriptAutoConfigurationTest'], 'atscript-spring-boot-starter') && right
   rmSync(out, { recursive: true })
 }
+if (values.new) await dropMssql(server, name)
 process.exit(right ? 0 : 1)

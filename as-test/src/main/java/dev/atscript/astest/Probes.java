@@ -45,6 +45,7 @@ class Probes {
           Map.entry("projects", Project.TYPE),
           Map.entry("json_docs", JsonDoc.TYPE),
           Map.entry("bucket_tickets", BucketTicket.TYPE),
+          Map.entry("chart_sales", ChartSale.TYPE),
           Map.entry("geo_listings", GeoListing.TYPE),
           Map.entry("ae_lines", AeLine.TYPE),
           Map.entry("ae_strict", AeStrict.TYPE),

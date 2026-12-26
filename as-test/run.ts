@@ -79,7 +79,8 @@ function run(part: number): Promise<Report> {
         E2E_ADAPTER: values.database,
         // (as-test need not be built: nothing of its server runs)
         E2E_PREFLIGHT_DONE: '1',
-        E2E_SERVER_STARTUP_MS: '60000',
+        // (the tables take minutes on a server far away)
+        E2E_SERVER_STARTUP_MS: process.env.E2E_SERVER_STARTUP_MS ?? '60000',
       },
     })
     for (const stream of [child.stdout, child.stderr]) stream.on('data', chunk => (said += chunk))
