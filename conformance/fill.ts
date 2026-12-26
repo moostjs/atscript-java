@@ -528,4 +528,6 @@ export async function fill(driver: TDriver, space: any, models: TLoadedModels): 
     const field = driver instanceof Mysql2Driver ? '`projectId`' : '"projectId"'
     await driver.exec(`UPDATE reviews SET ${field} = 1 + id % 9 WHERE id % 3 > 0`)
   }
+  // (SQL Server takes new rows into its search indexes by itself, some time later)
+  if (driver instanceof MssqlDriver) for (const [, type] of types) await space.getTable(type).dbAdapter.waitForSearchIndex({ timeoutMs: 300_000 })
 }

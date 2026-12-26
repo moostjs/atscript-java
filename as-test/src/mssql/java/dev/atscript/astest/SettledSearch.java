@@ -15,12 +15,12 @@ import org.springframework.stereotype.Component;
  */
 @Component
 final class SettledSearch implements BeanPostProcessor {
-  private static final Sql MISSING =
-      new Sql(
-          "SELECT COUNT(*) FROM sys.fulltext_indexes WHERE"
-              + " OBJECTPROPERTYEX(object_id, 'TableFulltextPendingChanges') > 0"
-              + " OR OBJECTPROPERTYEX(object_id, 'TableFulltextPopulateStatus') NOT IN (0, 4)",
-          List.of());
+  /** The indexes of the tables a statement names that lack rows. */
+  private static final String MISSING =
+      "SELECT COUNT(*) FROM sys.fulltext_indexes"
+          + " WHERE CHARINDEX('\"' + OBJECT_NAME(object_id) + '\"', ?) > 0"
+          + " AND (OBJECTPROPERTYEX(object_id, 'TableFulltextPendingChanges') > 0"
+          + " OR OBJECTPROPERTYEX(object_id, 'TableFulltextPopulateStatus') NOT IN (0, 4))";
 
   @Override
   public Object postProcessAfterInitialization(Object bean, String name) {
@@ -33,7 +33,7 @@ final class SettledSearch implements BeanPostProcessor {
         (proxy, method, args) -> {
           if (args != null && args[0] instanceof Sql sql && sql.text().contains("CONTAINS")
               && !database.inTransaction()) {
-            settle(database);
+            settle(database, sql.text());
           }
           try {
             return method.invoke(database, args);
@@ -43,9 +43,10 @@ final class SettledSearch implements BeanPostProcessor {
         });
   }
 
-  private static void settle(Database database) throws InterruptedException {
+  private static void settle(Database database, String search) throws InterruptedException {
     long end = System.currentTimeMillis() + 60_000;
-    while (database.count(MISSING) > 0) {
+    Sql missing = new Sql(MISSING, List.of(search));
+    while (database.count(missing) > 0) {
       if (System.currentTimeMillis() > end) {
         throw new IllegalStateException("The full-text index did not catch up");
       }

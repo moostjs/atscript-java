@@ -10,7 +10,8 @@
  *   node as-test/run.ts --database sqlite …
  *
  * Needs `./gradlew :as-test:bootJar` (with `-Pdatabase=` for another than PostgreSQL), and a server
- * where databases may be made: PostgreSQL with PostGIS and pgvector, SQL Server 2022 or later, MongoDB as a replica set. Each
+ * where databases may be made: PostgreSQL with PostGIS and pgvector, SQL Server 2022 or later (with
+ * `--parts 1`: it fills the search indexes of new databases slowly), MongoDB as a replica set. Each
  * part of the tests has its own. With filters, only the files whose names hold one run.
  */
 import { spawn } from 'node:child_process'
