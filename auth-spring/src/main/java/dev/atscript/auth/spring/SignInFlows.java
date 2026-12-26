@@ -8,6 +8,11 @@ import dev.atscript.AtType;
 import dev.atscript.Messages;
 import dev.atscript.auth.Device;
 import dev.atscript.auth.Lockout;
+import dev.atscript.auth.Passkey;
+import dev.atscript.auth.PasskeyChallenge;
+import dev.atscript.auth.PasskeyRequest;
+import dev.atscript.auth.PasskeySignIn;
+import dev.atscript.auth.Passkeys;
 import dev.atscript.auth.SecondFactor;
 import dev.atscript.auth.Session;
 import dev.atscript.auth.Sessions;
@@ -48,6 +53,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
@@ -65,6 +71,12 @@ final class SignInFlows<T extends AtModel> {
   private static final String EMAIL = SecondFactor.EMAIL;
   private static final String SMS = SecondFactor.SMS;
   private static final String TOTP = SecondFactor.TOTP;
+  private static final String PASSKEY = Passkeys.FACTOR;
+
+  /** "Not now" to the offer to add a passkey: this browser is not asked again for a while. */
+  private static final String NOT_NOW = "aooth_passkey_offer";
+
+  private static final Duration NOT_NOW_FOR = Duration.ofDays(30);
 
   /** (as many as nobody needs: a policy that never is content would go on for ever) */
   private static final int ROUNDS = 20;
@@ -87,6 +99,10 @@ final class SignInFlows<T extends AtModel> {
   private final SessionCookies cookies;
   private final AuthProperties set;
   private final Counters counters;
+
+  /** Null where the app has none. */
+  private final Passkeys<T> passkeys;
+
   private final Translating translating;
   private final Supplier<WorkflowSupport> workflows;
   private final SignInCodes codes;
@@ -120,6 +136,7 @@ final class SignInFlows<T extends AtModel> {
       SessionCookies cookies,
       AuthProperties set,
       Counters counters,
+      Passkeys<T> passkeys,
       Translating translating,
       Supplier<WorkflowSupport> workflows,
       String secret,
@@ -130,6 +147,7 @@ final class SignInFlows<T extends AtModel> {
     this.cookies = cookies;
     this.set = set;
     this.counters = counters;
+    this.passkeys = passkeys;
     this.translating = translating;
     this.workflows = workflows;
     this.clock = users.clock();
@@ -188,6 +206,7 @@ final class SignInFlows<T extends AtModel> {
     step(out, "send", this::send);
     step(out, "check", this::check);
     step(out, "check-app", this::checkApp);
+    step(out, "check-passkey", this::checkPasskey);
     step(out, "step-up", this::stepUp);
     step(out, "only-factor", this::onlyFactor);
     step(out, "new-factor", this::newFactor);
@@ -195,11 +214,13 @@ final class SignInFlows<T extends AtModel> {
     step(out, "new-factor-app", this::newFactorApp);
     step(out, "new-factor-send", this::newFactorSend);
     step(out, "new-factor-check", this::newFactorCheck);
+    step(out, "new-passkey", this::newPasskey);
     step(out, "handle", this::handle);
     step(out, "end-sessions", this::endSessions);
     step(out, "trust", this::trust);
     step(out, "first-login", app::firstLogin);
     step(out, "terms", this::terms);
+    step(out, "offer-passkey", this::offerPasskey);
     step(out, "save-consents", this::saveConsents);
     step(out, "session-limit", this::sessionLimit);
     step(out, "may-sign-in", this::maySignIn);
@@ -325,6 +346,8 @@ final class SignInFlows<T extends AtModel> {
                         || state.trust == TrustDevices.ASK && state.remember))
         .step("first-login", state -> state.firstLogin)
         .step("terms", SignInState::asksConsents)
+        // (after a password, or a link)
+        .step("offer-passkey", state -> state.passwordStamp != null && state.passkeyOffer == null)
         .step("save-consents", state -> state.decidedAt != 0)
         .step("session-limit")
         .step("may-sign-in")
@@ -345,6 +368,8 @@ final class SignInFlows<T extends AtModel> {
                     state ->
                         !state.verified
                             && state.trust != TrustDevices.NO
+                            // (a passkey needs no trusted browser, and does not make this one so)
+                            && state.passkeySignIn == null
                             // (someone who is to show a factor again does so)
                             && state.stepUpReason == null)
                 .step("choices", state -> !state.verified)
@@ -353,6 +378,7 @@ final class SignInFlows<T extends AtModel> {
                     state -> !state.verified && state.method == null && state.choices().size() > 1)
                 .when(state -> !state.verified && state.byMessage(), SignInFlows::code)
                 .step("check-app", state -> !state.verified && TOTP.equals(state.method))
+                .step("check-passkey", state -> !state.verified && PASSKEY.equals(state.method))
                 .when(
                     state -> !state.verified && state.choices().isEmpty(), SignInFlows::enrollment)
                 .step("step-up", state -> state.verified && !state.stepUpAsked)
@@ -383,7 +409,8 @@ final class SignInFlows<T extends AtModel> {
                     && (TOTP.equals(state.newMethod)
                         ? state.appShown
                         : state.newMethod != null && state.newAddress != null))
-        .step("handle", state -> state.enrolled && !state.handleDone && !state.invited);
+        .step("handle", state -> state.enrolled && !state.handleDone && !state.invited)
+        .step("new-passkey", state -> !state.enrolled && PASSKEY.equals(state.newMethod));
   }
 
   private static Flow<SignInState> changePassword() {
@@ -411,7 +438,10 @@ final class SignInFlows<T extends AtModel> {
                                 state -> state.byMessage() && !state.sendConfirmed && !state.codeSent())
                             .endIf(state -> state.aborted)
                             .when(SignInState::byMessage, SignInFlows::code)
-                            .step("check-app", state -> !state.verified && TOTP.equals(state.method))))
+                            .step("check-app", state -> !state.verified && TOTP.equals(state.method))
+                            .step(
+                                "check-passkey",
+                                state -> !state.verified && PASSKEY.equals(state.method))))
         .step("password-again", state -> state.byPassword && !state.verified)
         .step("shown", state -> !state.aborted && state.stepUp && !state.stepUpDone)
         .step(
@@ -544,8 +574,13 @@ final class SignInFlows<T extends AtModel> {
 
   /** @return whether it was sent */
   boolean send(SignInMessage.Kind kind, String method, String to, String code) {
+    return send(kind, method, to, code, kind == SignInMessage.Kind.NEW_DEVICE ? browser() : null);
+  }
+
+  private boolean send(SignInMessage.Kind kind, String method, String to, String code, String device) {
     try {
-      app.deliver(message(kind, method, to, code, null, code == null ? null : set.codes().time()));
+      app.deliver(
+          message(kind, method, to, code, null, code == null ? null : set.codes().time(), device));
       return true;
     } catch (RuntimeException e) {
       LOG.error("A message of kind {} was not sent", kind, e);
@@ -555,10 +590,20 @@ final class SignInFlows<T extends AtModel> {
 
   SignInMessage message(
       SignInMessage.Kind kind, String method, String to, String code, String link, Duration time) {
+    return message(kind, method, to, code, link, time, null);
+  }
+
+  private SignInMessage message(
+      SignInMessage.Kind kind,
+      String method,
+      String to,
+      String code,
+      String link,
+      Duration time,
+      String device) {
     Translation now = translating.current();
     return new SignInMessage(
-        kind, method, to, code, link, time, now == null ? null : now.language(),
-        kind == SignInMessage.Kind.NEW_DEVICE ? browser() : null);
+        kind, method, to, code, link, time, now == null ? null : now.language(), device);
   }
 
   static String masked(String method, String address) {
@@ -645,6 +690,8 @@ final class SignInFlows<T extends AtModel> {
     state.alternatives.put("forgotPassword", offered.recoveryUrl() != null);
     state.alternatives.put("signup", offered.signupUrl() != null);
     state.alternatives.put("magicLink", offered.link());
+    boolean byPasskey = offered.passkey() && passkeys != null;
+    PasskeyChallenge asked = byPasskey ? askPasskey(state, PasskeyChallenge.Purpose.LOGIN, null) : null;
     // (the password is still empty with most of them)
     String action = step.action(forms.get(SignInForm.LOGIN));
     if (action != null) {
@@ -660,9 +707,18 @@ final class SignInFlows<T extends AtModel> {
       }
       if (action.equals("magicLink") && offered.link()) {
         state.linkUser = "";
+        state.passkey = null;
         return null;
       }
-      return ask(step, SignInForm.LOGIN);
+      if (action.equals(PASSKEY) && byPasskey) {
+        return passkeySignIn(step, asked);
+      }
+      // (one that is not offered: what came with it is read as the form)
+      if (step.input() instanceof Map<?, ?> sent && sent.get("formData") != null) {
+        sent.remove("action");
+      } else {
+        return ask(step, SignInForm.LOGIN);
+      }
     }
     Values sent = read(step, SignInForm.LOGIN).value();
     SignIn<T> found;
@@ -677,7 +733,27 @@ final class SignInFlows<T extends AtModel> {
                       : "INVALID_CREDENTIALS"));
     }
     forgetTries(sent.text("username"));
+    state.passkey = null;
     found(step, found.user());
+    return null;
+  }
+
+  /**
+   * A passkey stands for both factors, and what is with the password plays no part. Whatever is wrong with it
+   * reads the same; the log has the reason.
+   */
+  private Pause passkeySignIn(StepRun<SignInState> step, PasskeyChallenge asked) {
+    SignInState state = step.context();
+    PasskeySignIn<T> found;
+    try {
+      found = passkeys.check(typed(step.input(), PASSKEY), asked);
+    } catch (UserException e) {
+      passkeyRefused(state, e, PasskeyChallenge.Purpose.LOGIN, null);
+      return ask(step, SignInForm.LOGIN).error(text("PASSKEY_INVALID"));
+    }
+    state.passkey = null;
+    state.passkeySignIn = mark(PASSKEY, found.passkey().id());
+    known(step, found.user());
     return null;
   }
 
@@ -704,15 +780,20 @@ final class SignInFlows<T extends AtModel> {
 
   /** Who signs in is known. */
   void found(StepRun<SignInState> step, User<T> user) {
+    known(step, user);
+    SignInState state = step.context();
+    state.passwordStamp = user.passwordChanged();
+    if (app.mustChangePassword(state, user)) {
+      state.passwordReason = user.initialPassword() ? "INITIAL" : "EXPIRED";
+    }
+  }
+
+  private void known(StepRun<SignInState> step, User<T> user) {
     SignInState state = step.context();
     once(step);
     ends(state);
     state.userId = user.id();
     state.firstLogin = user.lastLogin() == 0;
-    state.passwordStamp = user.passwordChanged();
-    if (app.mustChangePassword(state, user)) {
-      state.passwordReason = user.initialPassword() ? "INITIAL" : "EXPIRED";
-    }
     state.notices = users.emailOf(user);
     for (SecondFactor factor : user.factors()) {
       if (factor.confirmed() && factor.name().equals(EMAIL)) {
@@ -815,11 +896,23 @@ final class SignInFlows<T extends AtModel> {
     state.needsPhone = app.needsPhone(state);
     User<T> user = users.get(state.userId);
     state.hadFactor = !factors(user, null).isEmpty();
-    state.factors = app.factors(state);
+    state.factors = wanted(state);
     if (state.factors.need() == Factors.Need.NONE && !stepUpIgnored.get() && asksInVain(state)) {
       tellIgnored();
     }
     return null;
+  }
+
+  private Factors wanted(SignInState state) {
+    Factors out = app.factors(state);
+    if (passkeys == null && out.methods().contains(PASSKEY)) {
+      throw new IllegalStateException("factors() offers passkeys: they need atscript.auth.passkeys.rp-id");
+    }
+    return out;
+  }
+
+  boolean hasPasskeys() {
+    return passkeys != null;
   }
 
   /** (asked for the log only: the sign-in does not depend on it) */
@@ -935,15 +1028,15 @@ final class SignInFlows<T extends AtModel> {
   }
 
   /**
-   * The factors of a user that can be asked for, and one that is not {@link #known} for all passkeys: whoever
-   * has only these does have a second factor.
+   * The factors of a user that can be asked for, with one for all passkeys: also where the app has none, as
+   * whoever has only these does have a second factor.
    *
    * @param own leaves out the addresses that were confirmed in the same sign-in: they show nothing new. Or
    *     null
    */
   private static List<SecondFactor> factors(User<?> user, SignInState own) {
     Stream<SecondFactor> passkeys =
-        user.hasPasskey() ? Stream.of(new SecondFactor("passkey", true, "")) : Stream.empty();
+        user.hasPasskey() ? Stream.of(new SecondFactor(PASSKEY, true, "")) : Stream.empty();
     return Stream.concat(
             user.factors().stream().filter(one -> one.confirmed() && known(one.name())), passkeys)
         .filter(
@@ -965,7 +1058,8 @@ final class SignInFlows<T extends AtModel> {
         .filter(one -> state.factors.methods().contains(one.name()))
         .filter(
             one -> {
-              String address = one.name().equals(TOTP) ? null : address(state, one.name());
+              String address =
+                  one.name().equals(EMAIL) || one.name().equals(SMS) ? address(state, one.name()) : null;
               return address == null
                   || address.equalsIgnoreCase(plain(one.name(), one.value() == null ? "" : one.value()));
             })
@@ -1031,15 +1125,26 @@ final class SignInFlows<T extends AtModel> {
 
   /**
    * Whether the second factor that was shown is none of the user's any more, or the browser that stood in for
-   * it no longer trusted.
+   * it no longer trusted, or the passkey gone the user has signed in with.
    */
   private boolean takenBack(SignInState state, User<?> user) {
-    if (state.shown == null) {
-      return state.trustedToken != null && !state.newDevice && !trusts(state, state.trustedToken);
-    }
-    return user.factors().stream()
-        .filter(SecondFactor::confirmed)
-        .noneMatch(one -> state.shown.contains(mark(one.name(), one.value())));
+    List<String> there =
+        Stream.concat(
+                user.factors().stream()
+                    .filter(SecondFactor::confirmed)
+                    .map(one -> mark(one.name(), one.value())),
+                user.passkeys().stream().map(one -> mark(PASSKEY, one.id())))
+            .toList();
+    boolean gone =
+        state.shown == null
+            ? remembered(state) && !trusts(state, state.trustedToken)
+            : state.shown.stream().noneMatch(there::contains);
+    return gone || state.passkeySignIn != null && !there.contains(state.passkeySignIn);
+  }
+
+  /** Whether a trusted browser stands in for the second factor. */
+  private static boolean remembered(SignInState state) {
+    return state.trustedToken != null && !state.newDevice;
   }
 
   private boolean trusts(SignInState state, String token) {
@@ -1071,6 +1176,10 @@ final class SignInFlows<T extends AtModel> {
   /** What the user can choose from; with one, or one they like best, there is nothing to choose. */
   private Pause choices(StepRun<SignInState> step) {
     SignInState state = step.context();
+    if (state.passkeySignIn != null && state.stepUpReason == null) {
+      state.verified = true;
+      return null;
+    }
     User<T> user = users.get(state.userId);
     List<SecondFactor> all = factors(user, null);
     List<SecondFactor> out =
@@ -1080,11 +1189,13 @@ final class SignInFlows<T extends AtModel> {
       out = offered(state, user, null);
       state.onlyDropped = out.isEmpty() && !all.isEmpty();
       if (state.onlyDropped) {
-        out = (usable.isEmpty() ? all : usable).stream().filter(one -> known(one.name())).toList();
+        out =
+            (usable.isEmpty() ? all : usable)
+                .stream().filter(one -> passkeys != null || known(one.name())).toList();
         if (out.isEmpty()) {
           LOG.warn(
-              "User {} has only passkeys as second factors, which another server on the same table takes: "
-                  + "they cannot sign in here",
+              "User {} has only passkeys as second factors, and this app takes none: they cannot sign in. "
+                  + "Set atscript.auth.passkeys.rp-id, to the domain these passkeys are for",
               state.userId);
           throw refused(403, "Forbidden", "AOOTH_ACCOUNT_CANNOT_SIGN_IN");
         }
@@ -1100,7 +1211,7 @@ final class SignInFlows<T extends AtModel> {
     if (!names.contains(state.method)) {
       state.method = null;
     }
-    state.asksTrust = state.trust == TrustDevices.ASK;
+    state.asksTrust = state.trust == TrustDevices.ASK && state.passkeySignIn == null;
     if (!state.ignoreDefault && first != null && names.contains(first)) {
       state.method = first;
     } else if (names.size() == 1) {
@@ -1282,6 +1393,165 @@ final class SignInFlows<T extends AtModel> {
     return null;
   }
 
+  // ── Passkeys ──────────────────────────────────────────────────────────────
+
+  /**
+   * Puts a request for a passkey on the form that is shown next: the one that is still open, or a new one.
+   *
+   * @param userId whose passkey. All steps but the form to sign in have it: without, any passkey is right
+   * @return the challenge that was open, which the answer in this request belongs to; or null
+   */
+  private PasskeyChallenge askPasskey(SignInState state, PasskeyChallenge.Purpose purpose, String userId) {
+    PasskeyChallenge open = state.passkey == null ? null : state.passkey.challenge();
+    if (open != null
+        && open.purpose() == purpose
+        && Objects.equals(open.userId(), userId)
+        && clock.millis() < open.expiresAt()) {
+      return open;
+    }
+    newRequest(state, purpose, userId);
+    return null;
+  }
+
+  private void newRequest(SignInState state, PasskeyChallenge.Purpose purpose, String userId) {
+    if (purpose == PasskeyChallenge.Purpose.LOGIN) {
+      try {
+        state.passkey = userId == null ? passkeys.signInOptions() : passkeys.proofOptions(userId);
+      } catch (UserException e) {
+        // (the last one was removed elsewhere)
+        throw e.type() == UserException.Type.PASSKEY_NOT_FOUND ? signInAgain() : e;
+      }
+      return;
+    }
+    if (state.invited) {
+      accounts.invited(state);
+    }
+    PasskeyRequest request = passkeys.addOptions(userId);
+    String link = request.challenge().inviteNonce();
+    if (state.invited && link != null && !link.isEmpty() && !link.equals(state.inviteNonce)) {
+      // (sent again since the check before)
+      throw refused(410, "Gone", "INVITE_REPLACED");
+    }
+    state.passkey = request;
+  }
+
+  /** The form is shown again, with a new request. */
+  private void passkeyRefused(
+      SignInState state, UserException e, PasskeyChallenge.Purpose purpose, String userId) {
+    if (e.type() == UserException.Type.BUSY) {
+      throw e;
+    }
+    LOG.warn("A passkey was refused: {} {}", e.type(), e.details());
+    newRequest(state, purpose, userId);
+  }
+
+  private Pause checkPasskey(StepRun<SignInState> step) {
+    SignInState state = step.context();
+    PasskeyChallenge asked = askPasskey(state, PasskeyChallenge.Purpose.LOGIN, state.userId);
+    FormInput<Values> in = readPasskey(step, SignInForm.PASSKEY);
+    if ("useDifferentMethod".equals(in.action())) {
+      state.ignoreDefault = true;
+      state.method = null;
+      state.passkey = null;
+      return null;
+    }
+    if (in.action() != null) {
+      return ask(step, SignInForm.PASSKEY);
+    }
+    try {
+      show(state, mark(PASSKEY, passkeys.check(in.value().text(PASSKEY), asked).passkey().id()));
+    } catch (UserException e) {
+      passkeyRefused(state, e, PasskeyChallenge.Purpose.LOGIN, state.userId);
+      return ask(step, SignInForm.PASSKEY)
+          .error(text(e.type() == UserException.Type.LOCKED ? "AOOTH_ACCOUNT_LOCKED" : "PASSKEY_INVALID"));
+    }
+    state.passkey = null;
+    verified(step, in.value());
+    return null;
+  }
+
+  /** (the button that has the passkey sends the whole form) */
+  private FormInput<Values> readPasskey(StepRun<SignInState> step, SignInForm form) {
+    if (step.input() instanceof Map<?, ?> sent && PASSKEY.equals(sent.get("action"))) {
+      sent.remove("action");
+    }
+    return read(step, form);
+  }
+
+  /** A passkey is made and shown to work in one step. The others of the user stay. */
+  private Pause newPasskey(StepRun<SignInState> step) {
+    SignInState state = step.context();
+    factorFirst(state);
+    mode(state);
+    PasskeyChallenge asked = askPasskey(state, PasskeyChallenge.Purpose.ADD, state.userId);
+    FormInput<Values> in = readPasskey(step, SignInForm.NEW_PASSKEY);
+    if (leaves(state, in.action()) || goesBack(state, in.action())) {
+      return null;
+    }
+    Pause wrong = addPasskey(step, SignInForm.NEW_PASSKEY, in, asked);
+    if (wrong != null) {
+      return wrong;
+    }
+    state.enrolled = true;
+    state.verified = true;
+    return null;
+  }
+
+  /** @return null when it was added */
+  private Pause addPasskey(
+      StepRun<SignInState> step, SignInForm form, FormInput<Values> in, PasskeyChallenge asked) {
+    SignInState state = step.context();
+    if (in.action() != null) {
+      return ask(step, form);
+    }
+    String name = in.value().text("name").strip();
+    Passkey added;
+    try {
+      added = passkeys.add(state.userId, in.value().text(PASSKEY), asked, name.isEmpty() ? browser() : name);
+    } catch (UserException e) {
+      passkeyRefused(state, e, PasskeyChallenge.Purpose.ADD, state.userId);
+      return ask(step, form).error(text(e));
+    }
+    proven(step);
+    show(state, mark(PASSKEY, added.id()));
+    state.passkey = null;
+    String to = state.notices == null ? users.emailOf(users.get(state.userId)) : state.notices;
+    if (to != null) {
+      send(SignInMessage.Kind.PASSKEY_ADDED, EMAIL, to, null, added.name());
+    }
+    return null;
+  }
+
+  /**
+   * Offers a passkey at the end of a sign-in. It outlives the password: so who has a second factor has to
+   * have shown it here, and a trusted browser is not enough.
+   */
+  private Pause offerPasskey(StepRun<SignInState> step) {
+    SignInState state = step.context();
+    if (passkeys == null || cookie(NOT_NOW) != null) {
+      return null;
+    }
+    User<T> user = users.get(state.userId);
+    boolean shown = state.verified && !remembered(state) && !state.skipped;
+    if (user.hasPasskey() || !shown && owesFactor(state, user) || !app.offersPasskey(state)) {
+      return null;
+    }
+    factorFirst(state);
+    PasskeyChallenge asked = askPasskey(state, PasskeyChallenge.Purpose.ADD, state.userId);
+    FormInput<Values> in = readPasskey(step, SignInForm.PASSKEY_OFFER);
+    if ("skip".equals(in.action())) {
+      state.passkey = null;
+      state.passkeyOffer = "declined";
+      return null;
+    }
+    Pause wrong = addPasskey(step, SignInForm.PASSKEY_OFFER, in, asked);
+    if (wrong == null) {
+      state.passkeyOffer = "added";
+      state.skipped = false;
+    }
+    return wrong;
+  }
+
   private Pause stepUp(StepRun<SignInState> step) {
     SignInState state = step.context();
     state.stepUpAsked = true;
@@ -1447,7 +1717,10 @@ final class SignInFlows<T extends AtModel> {
     }
     if (mode.equals("optional") && action.equals("skip")) {
       // (the forms that follow are told as much as they are there)
-      String method = state.newAddress == null && state.newSecret == null ? state.newMethod : null;
+      String method =
+          state.newAddress == null && state.newSecret == null && !PASSKEY.equals(state.newMethod)
+              ? state.newMethod
+              : null;
       state.clearNewFactor();
       state.newMethod = method;
       state.enrolled = true;
@@ -1746,7 +2019,8 @@ final class SignInFlows<T extends AtModel> {
     SignInState state = step.context();
     String why = null;
     try {
-      if (state.passwordStamp != users.get(state.userId).passwordChanged()) {
+      if (state.passwordStamp != null
+          && state.passwordStamp != users.get(state.userId).passwordChanged()) {
         why = "PASSWORD_CHANGED_SIGN_IN_AGAIN";
       } else {
         User<T> user = users.checkCanSignIn(state.userId);
@@ -1832,7 +2106,7 @@ final class SignInFlows<T extends AtModel> {
                 .about("ip", ip.isEmpty() ? null : ip)
                 .about("userAgent", request().getHeader("User-Agent")));
     // (a new password ends all sessions: this one came too late for that)
-    if (state.passwordStamp != null || state.shown != null) {
+    if (state.passwordStamp != null || state.shown != null || state.passkeySignIn != null) {
       User<T> user = users.get(state.userId);
       boolean changed = state.passwordStamp != null && state.passwordStamp != user.passwordChanged();
       if (changed || takenBack(state, user)) {
@@ -1843,6 +2117,7 @@ final class SignInFlows<T extends AtModel> {
     cookies.of(request(), tokens).forEach(finish::cookie);
     device(finish, set.devices().trustedName(), state.trustedToken, set.devices().trustedFor());
     device(finish, set.devices().seenName(), state.seenToken, set.devices().seenFor());
+    device(finish, NOT_NOW, "declined".equals(state.passkeyOffer) ? "1" : null, NOT_NOW_FOR);
     return tokens;
   }
 
@@ -1910,10 +2185,10 @@ final class SignInFlows<T extends AtModel> {
     SignInState state = step.context();
     User<T> user = users.get(state.userId);
     state.manages = true;
-    state.factors = app.factors(state);
+    state.factors = wanted(state);
     state.fixed = List.copyOf(app.fixedFactors(state));
     List<String> has = factors(user, null).stream().map(SecondFactor::name).toList();
-    state.candidates = missing(state, has);
+    state.candidates = missing(state, user);
     state.firstFactor = has.isEmpty();
     // (a session alone changes nothing: it may be the one of an open laptop)
     if (!has.isEmpty() || !state.candidates.isEmpty()) {
@@ -1933,9 +2208,12 @@ final class SignInFlows<T extends AtModel> {
     return null;
   }
 
-  /** The methods the app offers that the user does not have. */
-  private static List<String> missing(SignInState state, List<String> has) {
-    return state.factors.methods().stream().filter(one -> !has.contains(one)).toList();
+  /** The methods the app offers that the user does not have. Of passkeys they can have several. */
+  private static List<String> missing(SignInState state, User<?> user) {
+    List<String> has = factors(user, null).stream().map(SecondFactor::name).toList();
+    return state.factors.methods().stream()
+        .filter(one -> one.equals(PASSKEY) ? user.passkeys().size() < Passkeys.MOST : !has.contains(one))
+        .toList();
   }
 
   private Pause confirmSend(StepRun<SignInState> step) {
@@ -1992,7 +2270,11 @@ final class SignInFlows<T extends AtModel> {
 
   /** (the user could not show a second factor any more, and the app wants one) */
   private static boolean isLast(SignInState state, User<?> user) {
-    return state.factors.need() == Factors.Need.REQUIRED && usable(state, user).size() <= 1;
+    return state.factors.need() == Factors.Need.REQUIRED
+        && usable(state, user).stream()
+                .mapToInt(one -> one.name().equals(PASSKEY) ? user.passkeys().size() : 1)
+                .sum()
+            <= 1;
   }
 
   /** The factors of a user among the methods the app offers. */
@@ -2009,13 +2291,16 @@ final class SignInFlows<T extends AtModel> {
     User<T> user = users.get(state.userId);
     state.choices = choices(usable(state, user), user.defaultFactor());
     List<String> has = state.choices().stream().map(SignInState.Choice::kind).toList();
-    state.candidates = missing(state, factors(user, null).stream().map(SecondFactor::name).toList());
+    state.candidates = missing(state, user);
+    state.passkeys = new ArrayList<>();
+    for (Passkey one : passkeys == null ? List.<Passkey>of() : user.passkeys()) {
+      state.passkeys.add(Map.of("id", one.id(), "name", one.name()));
+    }
     if (state.candidates.isEmpty() && state.fixed.containsAll(has)) {
       state.aborted = true;
       return null;
     }
     state.removeBlocked = isLast(state, user);
-    state.listed = true;
     FormInput<Values> in = read(step, form);
     if ("cancel".equals(in.action())) {
       state.aborted = true;
@@ -2027,7 +2312,10 @@ final class SignInFlows<T extends AtModel> {
     String chosen = in.value().text("operation");
     int colon = chosen.indexOf(':');
     String action = colon < 0 ? "" : chosen.substring(0, colon);
-    String target = chosen.substring(colon + 1);
+    // (`remove:passkey:` and its id)
+    String[] rest = chosen.substring(colon + 1).split(":", -1);
+    String target = rest[0];
+    String passkey = rest.length > 1 ? rest[1] : null;
     switch (action) {
       case "add" -> {
         if (!state.candidates.contains(target)) {
@@ -2038,7 +2326,9 @@ final class SignInFlows<T extends AtModel> {
         if (state.fixed.contains(target)) {
           return ask(step, form).error(text("AOOTH_METHOD_NOT_CHANGEABLE"));
         }
-        if (!has.contains(target)) {
+        if (target.equals(PASSKEY)
+            ? !action.equals("remove") || state.passkeys.stream().noneMatch(one -> one.get("id").equals(passkey))
+            : !has.contains(target)) {
           return wrong(step, form, "operation", text("AOOTH_UNKNOWN_METHOD"));
         }
         if (action.equals("remove") && state.removeBlocked) {
@@ -2051,6 +2341,7 @@ final class SignInFlows<T extends AtModel> {
     }
     state.action = action;
     state.target = target;
+    state.targetPasskey = action.equals("remove") && target.equals(PASSKEY) ? passkey : null;
     state.newMethod = target;
     return null;
   }
@@ -2074,14 +2365,30 @@ final class SignInFlows<T extends AtModel> {
     if (in.action() != null) {
       return ask(step, SignInForm.REMOVE_FACTOR);
     }
+    // (another window may remove one at the same time)
+    boolean[] last = new boolean[1];
+    Predicate<User<T>> may =
+        now -> {
+          last[0] = isLast(state, now);
+          return !last[0];
+        };
     try {
-      if (!users.removeFactor(state.userId, state.target, now -> !isLast(state, now))) {
-        state.blocked = "last-required-factor";
-        state.aborted = true;
-        return null;
+      if (state.targetPasskey == null) {
+        users.removeFactor(state.userId, state.target, may);
+      } else if (passkeys.remove(state.userId, state.targetPasskey, false, may)) {
+        // (one of them may have been opened with it)
+        sessions.endOthers(state.userId, session().sessionId());
       }
     } catch (UserException e) {
+      if (e.type() == UserException.Type.LAST_SIGN_IN_METHOD) {
+        return ask(step, SignInForm.REMOVE_FACTOR).error(text(e));
+      }
       throw e.answer();
+    }
+    if (last[0]) {
+      state.blocked = "last-required-factor";
+      state.aborted = true;
+      return null;
     }
     state.removed = state.target;
     return null;

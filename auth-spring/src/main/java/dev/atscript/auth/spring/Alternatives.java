@@ -7,9 +7,17 @@ package dev.atscript.auth.spring;
  *     ?username=}
  * @param signupUrl the page for someone who has no account
  * @param link whether a user can have a link sent to sign in with, instead of a password
+ * @param passkey whether a user can sign in with a passkey alone, where the app has {@code
+ *     atscript.auth.passkeys.rp-id}
  */
-public record Alternatives(String recoveryUrl, String signupUrl, boolean link) {
+public record Alternatives(String recoveryUrl, String signupUrl, boolean link, boolean passkey) {
+  /** With passkeys, where the app has them. */
+  public Alternatives(String recoveryUrl, String signupUrl, boolean link) {
+    this(recoveryUrl, signupUrl, link, true);
+  }
+
+  /** Nothing but passkeys, where the app has them. */
   public static Alternatives none() {
-    return new Alternatives(null, null, false);
+    return new Alternatives(null, null, false, true);
   }
 }

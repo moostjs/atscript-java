@@ -25,6 +25,7 @@ import { HandleStateStrategy, MoostWf, WfStateStoreMemory } from '@moostjs/event
 import { Controller, createProvideRegistry, Inherit, Moost, setTranslator } from 'moost'
 
 import { dumpGraph } from '../packages/java/src/graph.ts'
+import { b64, Device, unb64, UP } from './passkeys/device.ts'
 import { random } from './payloads.ts'
 import { driverOf, openTables } from './space.ts'
 
@@ -70,7 +71,9 @@ const sessionTable = space.getTable(types.get('AppSession')!)
 
 interface TPolicy {
   need: 'NONE' | 'OFFERED' | 'REQUIRED'
-  methods: ('sms' | 'email' | 'totp')[]
+  methods: ('sms' | 'email' | 'totp' | 'passkey')[]
+  byPasskey: boolean
+  offersPasskey: boolean
   trust: 'NO' | 'ASK' | 'ALWAYS'
   needsEmail: boolean
   needsPhone: boolean
@@ -105,19 +108,21 @@ interface TPolicy {
   mayInvite: boolean
 }
 const settings = [
-  { lockouts: 'ALIKE', attempts: 3, time: 60_000, minLength: 4, maxAge: 86_400_000, minAge: null as number | null, issuer: 'The App', sameBrowser: false },
+  { lockouts: 'ALIKE', attempts: 3, time: 60_000, minLength: 4, maxAge: 86_400_000, minAge: null as number | null, issuer: 'The App', sameBrowser: false, passkeys: true },
   { lockouts: 'HIDDEN', attempts: 2, time: 0, minLength: 0, maxAge: 0, minAge: 600_000, issuer: 'Shop & co', sameBrowser: true },
-  { lockouts: 'TOLD', attempts: 0, time: 0, minLength: 6, maxAge: 0, minAge: null, issuer: 'App', sameBrowser: false, ownForm: true },
+  { lockouts: 'TOLD', attempts: 0, time: 0, minLength: 6, maxAge: 0, minAge: null, issuer: 'App', sameBrowser: false, ownForm: true, passkeys: true },
 ]
 const CODES = { length: 6, time: 300_000, resendAfter: 60_000, attempts: 3, wrong: 5, wrongOverall: 8, sent: 4, window: 3_600_000 }
 const SECRET = 'the secret of the devices, long enough'
+const SITE = { rpId: 'app.example', origins: ['https://app.example'] }
+const DEVICES = Array.from({ length: 6 }, (_, i) => new Device(i % 2 ? -8 : -7))
 
 let policy!: TPolicy
 /** What the app was told, in the order it came. */
 let events: unknown[] = []
 
 const KINDS: Record<string, string> = { 'mfa-pincode': 'CODE', 'enroll-pincode': 'ADDRESS_CODE', 'new-device-notice': 'NEW_DEVICE',
-  'recovery-pincode': 'RECOVERY_CODE', 'signup-pincode': 'SIGN_UP_CODE', 'invite-link': 'INVITATION', 'recovery.magicLink': 'RECOVERY_LINK', 'login.magicLink': 'LOGIN_LINK' }
+  'recovery-pincode': 'RECOVERY_CODE', 'signup-pincode': 'SIGN_UP_CODE', 'invite-link': 'INVITATION', 'recovery.magicLink': 'RECOVERY_LINK', 'login.magicLink': 'LOGIN_LINK', 'security-alert': 'PASSKEY_ADDED' }
 
 class Consents extends ConsentStore {
   override async getPendingConsents() {
@@ -140,6 +145,7 @@ const services = settings.map(set => new UserService<any>(new UsersStoreAtscript
   lockout: { threshold: set.attempts, duration: set.time },
   deviceTrust: { secret: SECRET },
   emailField: 'email',
+  ...('passkeys' in set && { passkeys: { ...SITE, rpName: set.issuer } }),
 } as never))
 // (one app that has the settings of each by turns: moost keeps its objects for the whole process)
 const users = new Proxy(services[0]!, {
@@ -168,7 +174,7 @@ class SignIn extends AuthWorkflow {
     }, users, auth, consents)
   }
   override async deliver(message: any) {
-    events.push(['message', KINDS[message.kind] ?? message.kind, message.channel, message.recipient, message.code ?? null, message.expiresInMs ?? null, message.url ?? null, message.deviceLabel ?? null])
+    events.push(['message', KINDS[message.kind] ?? message.kind, message.channel, message.recipient, message.code ?? null, message.expiresInMs ?? null, message.url ?? null, message.deviceLabel ?? message.context?.name ?? null])
   }
   override resolveMfaPolicy() {
     return { mode: ({ NONE: 'disabled', OFFERED: 'optional', REQUIRED: 'required' } as const)[policy.need], availableTransports: policy.methods, issuer: settings[current]!.issuer }
@@ -190,6 +196,9 @@ class SignIn extends AuthWorkflow {
   }
   override resolveLockedMfaTransports() {
     return policy.fixed as never
+  }
+  override resolvePasskeyOffer() {
+    return policy.offersPasskey
   }
   override async resolveRiskStepUp() {
     return policy.stepUp ? { require: true, reason: policy.stepUp } : { require: false }
@@ -214,7 +223,7 @@ class SignIn extends AuthWorkflow {
   }
   override resolveAlternateCredentials() {
     return {
-      forgotPassword: policy.recoveryUrl !== null, signup: policy.signupUrl !== null, magicLink: policy.link, magicLinkSameBrowser: settings[current]!.sameBrowser, ssoProviders: [],
+      forgotPassword: policy.recoveryUrl !== null, signup: policy.signupUrl !== null, magicLink: policy.link, passkey: policy.byPasskey, magicLinkSameBrowser: settings[current]!.sameBrowser, ssoProviders: [],
       recoveryUrl: policy.recoveryUrl ?? '', signupUrl: policy.signupUrl ?? '',
     }
   }
@@ -334,6 +343,8 @@ function named(value: unknown, key = ''): unknown {
     if (value === '') return value
     if (key === 'wfs') return met(value, 'state')
     if (key === 'secret') return met(value, 'secret')
+    if (key === 'challenge') return met(value, 'challenge')
+    if (key === 'id' && value.length === 48 && /^[0-9a-f-]{36}$/.test(unb64(value).toString())) return `@handle:${named(unb64(value).toString())}`
     if (key === 'uri') return value.replace(/secret=([A-Z2-7]+)/, (_, secret) => `secret=${met(secret, 'secret')}`)
     if (key === 'inviteNonce') return met(value, 'nonce')
     if (/^https:.*\?wfs=/.test(value)) return value.replace(/wfs=(.+)$/, (_, token) => `wfs=${met(token, 'state')}`)
@@ -361,12 +372,15 @@ const PASSWORDS = ['pass1', 'pass22', 'word 333', 'abc', 'abcdefgh', 'longer99']
 interface TPerson { id: string; name: string; password: string; email: string; phone: string }
 
 const policyOf = (person: TPerson): TPolicy => {
-  const methods = pick([['sms', 'email', 'totp'], ['totp'], ['email'], ['sms', 'totp'], ['email', 'totp'], ['email', 'sms']]) as TPolicy['methods']
+  const methods = [...pick([['sms', 'email', 'totp'], ['totp'], ['email'], ['sms', 'totp'], ['email', 'totp'], ['email', 'sms']])] as TPolicy['methods']
+  const passkeys = 'passkeys' in settings[current]!
+  if (passkeys && chance(0.75)) methods.push('passkey')
+  if (passkeys && chance(0.1)) methods.splice(0, methods.length, 'passkey')
   const consent = chance(0.25)
   const trust = pick(['NO', 'ASK', 'ASK', 'ALWAYS']) as TPolicy['trust']
   return {
     need: pick(['NONE', 'OFFERED', 'OFFERED', 'OFFERED', 'REQUIRED', 'REQUIRED', 'REQUIRED']), methods, trust,
-    needsEmail: chance(0.2), needsPhone: chance(0.15), addresses: { ...(chance(0.12) && { email: ` ${person.email.toUpperCase()} ` }), ...(chance(0.08) && { sms: '+31 (6) 1234-5678' }) },
+    byPasskey: chance(0.8), offersPasskey: chance(0.5), needsEmail: chance(0.2), needsPhone: chance(0.15), addresses: { ...(chance(0.12) && { email: ` ${person.email.toUpperCase()} ` }), ...(chance(0.08) && { sms: '+31 (6) 1234-5678' }) },
     known: chance(0.1), fields: { ...(chance(0.3) && { email: 'email' }), ...(chance(0.3) && { sms: 'phone' }) }, fixed: chance(0.15) ? [pick(methods)] : [],
     stepUp: chance(0.25) ? 'unusual' : null,
     consents: consent ? [{ id: 'terms', text: 'The [terms](/terms)', required: 'You must agree', version: '2' }, ...(chance(0.5) ? [{ id: 'news', text: 'News' }] : [])] : [],
@@ -390,9 +404,18 @@ const code = (): string => {
   const at = codes.length - 1
   return chance(0.72) ? `@code${at}` : chance(0.8) ? `@wrong${at}` : `@code${Math.max(0, at - 1)}`
 }
+/** What a device answers: a new passkey or a sign-in, right or not. */
+const played = (kind: 'add' | 'get', device: number, how: string, challenge: string, userId: string): string => {
+  const tweaks = { rpId: SITE.rpId, origin: how === 'origin' ? 'https://other.example' : SITE.origins[0]!, ...(how === 'unverified' && { flags: UP | (kind === 'add' ? 64 : 0) }) }
+  const one = DEVICES[device]!
+  return JSON.stringify(kind === 'add' ? one.create(challenge, userId, tweaks) : one.get(challenge, { ...tweaks, userHandle: how === 'silent' ? null : b64(userId) }))
+}
+let people: string[] = []
 /** What stands for a value in a request, as this server has it. */
 const real = (value: unknown): unknown => {
   if (typeof value === 'string') {
+    const passkey = /^@passkey:(add|get):(\d):(\w+):(@challenge\d+|none):(\d)$/.exec(value)
+    if (passkey) return played(passkey[1] as 'add', Number(passkey[2]), passkey[3]!, values.get(passkey[4]!) ?? 'none', people[Number(passkey[5])]!)
     const [, kind, name, at] = /^@(code|wrong|totp)([^:]*)(?::(.*))?$/.exec(value) ?? []
     if (kind === 'code') return codes[Number(name)]
     if (kind === 'wrong') return String((Number(codes[Number(name)]) + 1) % 10 ** CODES.length).padStart(CODES.length, '0')
@@ -403,6 +426,19 @@ const real = (value: unknown): unknown => {
   return value && typeof value === 'object' ? Object.fromEntries(Object.entries(value).map(([key, item]) => [key, real(item)])) : value
 }
 const totp = (secret: string) => (chance(0.8) ? `@totp${met(secret, 'secret').slice(1)}:${pick([0, 0, 0, 30_000, -30_000, 90_000])}` : pick(['000000', '1234']))
+
+/** A passkey as the form gets it: mostly one the user has, or has not when it is a new one. */
+async function passkey(kind: 'add' | 'get', told: any, person: TPerson, silent: boolean): Promise<Record<string, unknown>> {
+  const row = ((await userTable.findOne({ filter: { id: person.id } } as never)) as any)?.passkeys ?? []
+  const all = DEVICES.map((_, i) => i)
+  const fits = all.filter(i => row.some((one: any) => one.id === DEVICES[i]!.id) === (kind === 'get'))
+  const device = fits.length > 0 && chance(0.93) ? pick(fits) : pick(all)
+  const how = pick(['right', 'right', 'right', 'right', 'right', 'right', 'right', 'origin', 'unverified', ...(silent ? ['silent', 'silent', 'silent'] : [])])
+  const asked = told.passkey?.options?.challenge
+  const challenge = asked && chance(0.95) ? names.get(asked)! : pick(['none', names.get(asked) ?? 'none'])
+  if (chance(0.03)) return { action: 'passkey', ...(chance(0.5) && { formData: {} }) }
+  return { ...(chance(0.95) && { action: 'passkey' }), formData: { passkey: `@passkey:${kind}:${device}:${how}:${challenge}:${person.id === people[0] ? 0 : 1}`, ...(silent && chance(0.95) && { rememberDevice: chance(0.6) }), ...(kind === 'add' && chance(0.6) && { name: pick(['My phone', '  key ', '', 'x'.repeat(65)]) }) } }
+}
 
 async function input(form: string, context: any, person: TPerson, other: TPerson): Promise<Record<string, unknown>> {
   const told = context.public ?? {}
@@ -450,6 +486,7 @@ async function input(form: string, context: any, person: TPerson, other: TPerson
     case 'InviteChooseUsernameForm':
       return send({ username: chance(0.7) ? `chosen.${person.name.split('@')[0]}` : pick([person.name, 'a b', 'x@y.example', other.email, '  ', `\uFF21na.${person.name} `]) })
     case 'LoginCredentialsForm': {
+      if ((told.passkey || chance(0.02)) && chance(0.35)) return passkey('get', told, person, false)
       if (told.altActions?.magicLink && chance(0.25)) return act('magicLink')
       const username = chance(0.04) ? pick(['nobody', 'Nobody ', 'someone']) : pick([person.name, person.name, person.email, ` ${person.name.toUpperCase()} `])
       if (told.altActions?.forgotPassword && chance(0.03)) return act('forgotPassword', { username: `${username} & co`, ...(chance(0.7) && { password: '' }) })
@@ -471,6 +508,15 @@ async function input(form: string, context: any, person: TPerson, other: TPerson
     case 'MfaCodeForm':
       if (chance(0.08)) return act('useDifferentMethod')
       return send({ code: totp(await secretOf(person)), rememberDevice: chance(0.6) })
+    case 'PasskeyCheckForm':
+      if (chance(0.1)) return act(pick(['useDifferentMethod', 'cancel']))
+      return passkey('get', told, person, true)
+    case 'EnrollPasskeyForm':
+      if (chance(0.15)) return act(pick(leave))
+      return passkey('add', told, person, false)
+    case 'OfferPasskeyForm':
+      if (chance(0.3)) return act('skip')
+      return passkey('add', told, person, false)
     case 'Select2faForm':
       return send({ methodName: chance(0.95) ? pick((told.mfa?.enrolledMethods ?? [{ methodName: 'totp' }]) as any[]).methodName : 'other', saveAsDefault: false })
     case 'EnrollPickMethodForm':
@@ -491,8 +537,8 @@ async function input(form: string, context: any, person: TPerson, other: TPerson
     case 'ManageMfaForm': {
       if (chance(0.06)) return act('cancel')
       const has = (told.mfa?.enrolledMethods ?? []).map((one: any) => one.kind)
-      const all = [...(told.manage?.candidates ?? []).map((one: string) => `add:${one}`), ...has.flatMap((one: string) => [`replace:${one}`, `remove:${one}`])]
-      return send({ operation: chance(0.92) && all.length > 0 ? pick(all) : pick(['add:totp', 'remove:sms', 'x', 'replace:', 'add']) })
+      const all = [...(told.manage?.candidates ?? []).map((one: string) => `add:${one}`), ...has.flatMap((one: string) => [`replace:${one}`, `remove:${one}`]), ...(told.manage?.passkeys ?? []).flatMap((one: any) => [`remove:passkey:${one.id}`, `remove:passkey:${one.id}`])]
+      return send({ operation: chance(0.92) && all.length > 0 ? pick(all) : pick(['add:totp', 'remove:sms', 'x', 'replace:', 'add', 'remove:passkey:none']) })
     }
     case 'PasswordReauthForm':
       if (chance(0.08)) return act('cancel')
@@ -545,6 +591,7 @@ for (let i = 0; i < Number(args.count); i++) {
   const id = `00000000-0000-4000-8000-${String(i + 1).padStart(12, '0')}`
   const person: TPerson = { id, name: `user${i}`, password: 'pass1', email: `user${i}@example.com`, phone: '+31612345678' }
   const other: TPerson = { id: '', name: `new${i}@example.com`, password: 'pass1', email: `new${i}@example.com`, phone: '+31687654321' }
+  people = [id]
   const jars = [new Map<string, string>(), new Map<string, string>()]
   policy = policyOf(person)
   const factors: any[] = []
@@ -552,6 +599,8 @@ for (let i = 0; i < Number(args.count); i++) {
   if (chance(0.35)) factors.push({ name: 'email', confirmed: chance(0.9), value: chance(0.8) ? person.email : `other.${person.email}` })
   if (chance(0.25)) factors.push({ name: 'sms', confirmed: chance(0.9), value: person.phone })
   const confirmed = factors.filter(one => one.confirmed)
+  const passkeys = 'passkeys' in settings[at]! && chance(0.35) ? DEVICES.slice(0, pick([1, 1, 2])).map((one, n) => one.stored(now - 1000, `Key ${n}`)) : []
+  if (passkeys.length > 0 && chance(0.3)) confirmed.push({ name: 'passkey' })
   await users.createUser(person.name, chance(0.93) ? person.password : undefined, {
     id, ...(chance(0.8) && { email: person.email }), ...(chance(0.08) && { phone: chance(0.5) ? `+3160000${i}` : person.phone.slice(1) }),
   })
@@ -561,6 +610,7 @@ for (let i = 0; i < Number(args.count); i++) {
   await users.update(id, {
     mfa: { methods: factors, defaultMethod: confirmed.length > 0 && chance(0.6) ? pick(confirmed).name : '', autoSend: false },
     ...(chance(0.5) && { account: { lastLogin: now - 1000 } }),
+    ...(passkeys.length > 0 && { passkeys }),
     password: { lastChanged: now - (chance(0.85) ? 50_000_000 : 90_000_000), ...(chance(0.2) && { isInitial: true }) },
   } as never)
   cases.push({ set: at, policy, user: await userTable.findOne({ filter: { id } } as never) })
@@ -590,14 +640,15 @@ for (let i = 0; i < Number(args.count); i++) {
     if (chance(0.03)) {
       const who = other.id && chance(0.5) ? 1 : 0
       const target = who === 1 ? other : person
-      const op = pick(['lock', 'unlock', 'deactivate', 'activate', 'setPassword', 'removeFactor', 'addFactor', 'endSessions', 'revokeInvitation'])
-      const given: unknown[] = op === 'setPassword' ? ['pass77'] : op === 'removeFactor' ? [pick(['totp', 'email', 'sms'])] : op === 'addFactor' ? ['totp', SECRETS[1]] : []
+      const op = pick(['lock', 'unlock', 'deactivate', 'activate', 'setPassword', 'removeFactor', 'addFactor', 'endSessions', 'revokeInvitation', ...('passkeys' in settings[at]! ? ['removePasskey'] : [])])
+      const given: unknown[] = op === 'setPassword' ? ['pass77'] : op === 'removeFactor' ? [pick(['totp', 'email', 'sms'])] : op === 'addFactor' ? ['totp', SECRETS[1]] : op === 'removePasskey' ? [DEVICES[0]!.id] : []
       if (op === 'lock') await users.lockAccount(target.id, 'because', 0)
       if (op === 'unlock') await users.unlockAccount(target.id)
       if (op === 'deactivate') await users.deactivateAccount(target.id)
       if (op === 'activate') await users.activateAccount(target.id)
       if (op === 'removeFactor') await users.removeMfaMethod(target.id, given[0] as string)
       if (op === 'addFactor') await users.addMfaMethod(target.id, { name: 'totp', confirmed: true, value: SECRETS[1]! })
+      if (op === 'removePasskey') await users.removePasskey(target.id, given[0] as string, { hasOtherSignIn: true })
       if (op === 'endSessions') await auth.revokeAllForUser(target.id)
       if (op === 'revokeInvitation') revoked = (await users.revokeInvitation(target.id), true)
       if (op === 'setPassword') {
@@ -675,6 +726,7 @@ for (let i = 0; i < Number(args.count); i++) {
     }
     const answer = JSON.parse((await response.text()) || 'null')
     await meet(person, other)
+    people = [person.id, other.id]
     // (there, who was invited and is not any more learns it one step later)
     if (revoked && !other.id && answer?.inputRequired?.payload.type.props.confirmPassword === undefined && answer?.inputRequired?.context?.public?.mfaEnroll?.secret) break
     for (const one of events as any[]) {
@@ -698,7 +750,7 @@ for (let i = 0; i < Number(args.count); i++) {
       const { payload, context } = answer.inputRequired
       const known = formNames.get(Object.keys(payload.type.props).join())!
       // (these have the same field)
-      const form = known === 'SignupForm' || known === 'EmailIdentifierForm' ? (flow.includes('signup') ? 'SignupForm' : 'EmailIdentifierForm') : known
+      const form = known === 'OfferPasskeyForm' || known === 'PasskeyCheckForm' ? (context.public.passkey.kind === 'add' ? 'OfferPasskeyForm' : 'PasskeyCheckForm') : known === 'SignupForm' || known === 'EmailIdentifierForm' ? (flow.includes('signup') ? 'SignupForm' : 'EmailIdentifierForm') : known
       state = { token: answer.wfs, form, context, where: where.split('?')[0]!, browser, who }
       // (messages of the server; its forms have no use for them, but for those they name)
       const named = JSON.stringify(payload.type)
@@ -737,7 +789,7 @@ for (let i = 0; i < Number(args.count); i++) {
     steps.push([now, i, 'remove', who])
   }
 }
-json('cases.json', { settings, codes: CODES, secret: SECRET, secrets: SECRETS, dictionary: DICTIONARY, cases })
+json('cases.json', { settings, codes: CODES, secret: SECRET, secrets: SECRETS, dictionary: DICTIONARY, devices: DEVICES.map(one => ({ ...one.stored(0, ''), privateKey: one.privateKey })), cases })
 writeFileSync(path.join(args.out, 'steps.json'), `[\n${steps.map(one => JSON.stringify(one)).join(',\n')}\n]\n`)
 writeFileSync(path.join(args.out, 'payloads.json'), `[\n${[...payloads.keys()].join(',\n')}\n]\n`)
 for (const end of ['', '-wal', '-shm']) rmSync(`${file}${end}`, { force: true })

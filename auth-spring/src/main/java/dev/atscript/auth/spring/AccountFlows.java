@@ -776,19 +776,21 @@ final class AccountFlows<T extends AtModel> {
     }
     if (there != null && there.invited() && chosen.isEmpty()) {
       chosen = roles(there.row().toMap().get("roles"));
+      state.roles = List.of();
+      List<String> given = roles(app.newUser(state).get("roles"));
+      boolean replaced = !resend && !given.isEmpty();
       // (nobody gives a role they may not give, by sending the invitation of another again)
-      if (offered == AtSignIn.NO_ROLES) {
+      if (offered != AtSignIn.NO_ROLES) {
+        if (!state.rolesToGive.containsAll(chosen)) {
+          return flows.wrong(step, form, "roles", flows.text("AOOTH_INVALID_ROLE"));
+        }
+      } else if (!replaced && !session.userId().equals(there.invitedBy()) && !given.containsAll(chosen)) {
         // (the account may be more than this user would get for somebody: it has to be their own invitation,
         // or one whose roles the app gives by theirs too)
-        state.roles = List.of();
-        List<String> given = roles(app.newUser(state).get("roles"));
-        if (!resend && !given.isEmpty()) {
-          chosen = given;
-        } else if (!session.userId().equals(there.invitedBy()) && !given.containsAll(chosen)) {
-          return flows.wrong(step, form, "email", flows.text("INVITE_ALREADY_PENDING"));
-        }
-      } else if (!state.rolesToGive.containsAll(chosen)) {
-        return flows.wrong(step, form, "roles", flows.text("AOOTH_INVALID_ROLE"));
+        return flows.wrong(step, form, "email", flows.text("INVITE_ALREADY_PENDING"));
+      }
+      if (replaced) {
+        chosen = given;
       }
     }
     state.roles = chosen;

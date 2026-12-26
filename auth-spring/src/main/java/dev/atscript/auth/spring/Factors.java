@@ -1,10 +1,12 @@
 package dev.atscript.auth.spring;
 
+import dev.atscript.auth.Passkeys;
 import dev.atscript.auth.SecondFactor;
 import java.util.List;
 
 /**
- * The second factors of a user: {@code totp} for an authenticator app, {@code email} and {@code sms}.
+ * The second factors of a user: {@code totp} for an authenticator app, {@code email}, {@code sms} and {@code
+ * passkey}, which needs {@code atscript.auth.passkeys.rp-id}.
  *
  * @param methods those that can be set up, in the order they are shown
  */
@@ -21,7 +23,7 @@ public record Factors(Need need, List<String> methods) {
   }
 
   private static final List<String> KNOWN =
-      List.of(SecondFactor.TOTP, SecondFactor.EMAIL, SecondFactor.SMS);
+      List.of(SecondFactor.TOTP, SecondFactor.EMAIL, SecondFactor.SMS, Passkeys.FACTOR);
 
   public Factors {
     methods = List.copyOf(methods);

@@ -11,7 +11,8 @@ import java.time.Duration;
  * @param link for the user to open, or null. It is good once
  * @param expiresIn how long the code or the link is good, or null
  * @param language the one of the request where the app has a {@link dev.atscript.Translator}, or null
- * @param device for {@link Kind#NEW_DEVICE}: what the user knows it by, as {@code Firefox on Windows}; or null
+ * @param device for {@link Kind#NEW_DEVICE}: what the user knows it by, as {@code Firefox on Windows}; or null.
+ *     For {@link Kind#PASSKEY_ADDED} the name of the passkey: free text of whoever has added it
  */
 public record SignInMessage(
     Kind kind,
@@ -45,7 +46,10 @@ public record SignInMessage(
     INVITATION,
 
     /** Someone has signed in from a device that was not seen before. */
-    NEW_DEVICE
+    NEW_DEVICE,
+
+    /** Someone has added a passkey: the user should hear of it, if it was not them. */
+    PASSKEY_ADDED
   }
 
   /** (without the code or link: who reads a log could use it) */

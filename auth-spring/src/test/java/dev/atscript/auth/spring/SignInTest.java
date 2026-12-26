@@ -957,6 +957,12 @@ class SignInTest {
   }
 
   @Test
+  void anAppThatOffersPasskeysNamesItsDomain() {
+    app.factors = Factors.offered("passkey");
+    assertThatThrownBy(this::login).rootCause().hasMessageContaining("atscript.auth.passkeys.rp-id");
+  }
+
+  @Test
   void aSignInThatSkippedAFactorEndsWhenThereIsOne() throws Exception {
     app.factors = Factors.offered("totp", "email");
     app.welcomes = true;

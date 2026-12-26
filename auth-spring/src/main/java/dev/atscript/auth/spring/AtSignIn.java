@@ -1,6 +1,7 @@
 package dev.atscript.auth.spring;
 
 import dev.atscript.AtModel;
+import dev.atscript.auth.Passkeys;
 import dev.atscript.auth.Session;
 import dev.atscript.auth.Sessions;
 import dev.atscript.auth.User;
@@ -75,6 +76,7 @@ public abstract class AtSignIn<T extends AtModel> implements WorkflowSource {
       SessionCookies cookies,
       AuthProperties properties,
       ObjectProvider<Counters> counters,
+      ObjectProvider<Passkeys<T>> passkeys,
       Translating translating,
       ObjectProvider<WorkflowSupport> workflows,
       @Value("${atscript.workflow.secret:}") String secret,
@@ -92,6 +94,7 @@ public abstract class AtSignIn<T extends AtModel> implements WorkflowSource {
             cookies,
             properties,
             counters.getIfAvailable(() -> new MemoryCounters(users.clock(), 50_000)),
+            passkeys.getIfAvailable(),
             translating,
             workflows::getObject,
             secret,
@@ -204,9 +207,23 @@ public abstract class AtSignIn<T extends AtModel> implements WorkflowSource {
     return user.initialPassword() || flows.users.passwordExpired(user);
   }
 
-  /** The second factors of the user. */
+  /**
+   * The second factors of the user. Leave {@code passkey} in as long as users have passkeys: these count as
+   * a second factor, and are asked for.
+   */
   protected Factors factors(SignInState state) {
-    return Factors.offered("sms", "email", "totp");
+    return flows.hasPasskeys()
+        ? Factors.offered("sms", "email", "totp", Passkeys.FACTOR)
+        : Factors.offered("sms", "email", "totp");
+  }
+
+  /**
+   * Whether someone who has signed in with a password is offered to add a passkey. Asked only of a user who
+   * has none, has not said "not now" in this browser within 30 days, and has shown their second factor if
+   * they have one.
+   */
+  protected boolean offersPasskey(SignInState state) {
+    return false;
   }
 
   /** Second factors the user can neither remove nor replace, by their names. */

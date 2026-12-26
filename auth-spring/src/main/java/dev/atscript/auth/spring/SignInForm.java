@@ -12,11 +12,17 @@ public enum SignInForm {
   PHONE("AskPhoneForm"),
   CODE("PincodeForm"),
   APP_CODE("MfaCodeForm"),
+  /** A passkey as the second factor. */
+  PASSKEY("PasskeyCheckForm"),
   CHOOSE_FACTOR("Select2faForm"),
   NEW_FACTOR("EnrollPickMethodForm"),
   NEW_FACTOR_ADDRESS("EnrollAddressForm"),
   NEW_FACTOR_APP("EnrollTotpQrForm"),
   NEW_FACTOR_CODE("EnrollConfirmForm"),
+  NEW_PASSKEY("EnrollPasskeyForm"),
+
+  /** For {@link AtSignIn#offersPasskey}. */
+  PASSKEY_OFFER("OfferPasskeyForm"),
   TERMS("TermsBumpForm"),
   SESSION_LIMIT("ConcurrencyLimitForm"),
   FACTORS("ManageMfaForm"),

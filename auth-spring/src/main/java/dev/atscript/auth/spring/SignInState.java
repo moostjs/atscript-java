@@ -1,6 +1,8 @@
 package dev.atscript.auth.spring;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
+import dev.atscript.auth.PasskeyChallenge;
+import dev.atscript.auth.PasskeyRequest;
 import dev.atscript.auth.SecondFactor;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -30,6 +32,15 @@ public final class SignInState {
    * to be the user's still.
    */
   List<String> shown;
+
+  /** The passkey the user is asked for, or to add. */
+  PasskeyRequest passkey;
+
+  /** The passkey the user has signed in with, as in {@link #shown}: it is both factors. */
+  String passkeySignIn;
+
+  /** What came of the offer to add one: {@code added} or {@code declined}. */
+  String passkeyOffer;
 
   /** Signed in already, and changing how: only the same user goes on. */
   boolean own;
@@ -185,11 +196,15 @@ public final class SignInState {
   List<String> fixed;
   boolean removeBlocked;
 
-  /** The menu was asked for. */
-  boolean listed;
+  /** The passkeys in the menu, each with its {@code id} and {@code name}. */
+  List<Map<String, Object>> passkeys;
 
   String action;
   String target;
+
+  /** The passkey to remove. */
+  String targetPasskey;
+
   String removed;
   String blocked;
 
@@ -263,6 +278,7 @@ public final class SignInState {
     newUri = null;
     appShown = false;
     addressKnown = false;
+    passkey = null;
     clearCode();
     sentTo = null;
     notSent = false;
@@ -344,9 +360,14 @@ public final class SignInState {
     group(out, "manage",
         "candidates", candidates,
         "locked", fixed,
-        // (none can be used here)
-        "passkeys", listed ? List.of() : null,
+        "passkeys", passkeys,
+        "removingPasskey", passkeyName(targetPasskey),
         "removeBlocked", removeBlocked ? true : null);
+    if (passkey != null) {
+      group(out, "passkey",
+          "kind", passkey.challenge().purpose() == PasskeyChallenge.Purpose.ADD ? "add" : "login",
+          "options", passkey.options());
+    }
     group(out, "admin", "availableRoles", rolesToGive);
     group(out, "defaults", "email", prefilled);
     if (newPassword != null) {
@@ -356,6 +377,16 @@ public final class SignInState {
       group(out, "magicLink", "account", linkAddress == null ? null : new SecondFactor("email", true, linkAddress).masked());
     }
     return out;
+  }
+
+  private String passkeyName(String id) {
+    return id == null || passkeys == null
+        ? null
+        : passkeys.stream()
+            .filter(one -> id.equals(one.get("id")))
+            .map(one -> (String) one.get("name"))
+            .findFirst()
+            .orElse(null);
   }
 
   private static Map<String, Object> told(Choice choice) {

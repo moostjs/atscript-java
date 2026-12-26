@@ -1,5 +1,5 @@
 /** A device with one passkey: what the browser returns for it, right or changed before it is signed. */
-import { createHash, generateKeyPairSync, type KeyObject, randomBytes, sign } from 'node:crypto'
+import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, type KeyObject, randomBytes, sign } from 'node:crypto'
 
 export const SITE = { rpId: 'shop.example', rpName: 'Shop', origins: ['https://shop.example', 'android:apk-key-hash:7d1043'] }
 
@@ -54,9 +54,14 @@ export class Device {
   userHandle?: string
   readonly #privateKey: KeyObject
 
-  constructor(alg: -7 | -8 | -257 = -7, credentialId: Buffer = randomBytes(32)) {
+  constructor(alg: -7 | -8 | -257 = -7, credentialId: Buffer = randomBytes(32), privateKey?: string) {
     this.alg = alg
     this.credentialId = credentialId
+    if (privateKey) {
+      this.#privateKey = createPrivateKey({ key: unb64(privateKey), format: 'der', type: 'pkcs8' })
+      this.publicKey = createPublicKey(this.#privateKey)
+      return
+    }
     const pair =
       alg === -7
         ? generateKeyPairSync('ec', { namedCurve: 'P-256' })
@@ -65,6 +70,16 @@ export class Device {
           : generateKeyPairSync('rsa', { modulusLength: 2048 })
     this.#privateKey = pair.privateKey
     this.publicKey = pair.publicKey
+  }
+
+  /** For another program that plays this device. */
+  get privateKey(): string {
+    return b64(this.#privateKey.export({ format: 'der', type: 'pkcs8' }))
+  }
+
+  /** As the user table has it. */
+  stored(createdAt: number, name: string) {
+    return { id: this.id, publicKey: b64(this.publicKey.export({ format: 'der', type: 'spki' })), alg: this.alg, signCount: 0, backedUp: true, transports: ['internal'], name, createdAt }
   }
 
   get id(): string {

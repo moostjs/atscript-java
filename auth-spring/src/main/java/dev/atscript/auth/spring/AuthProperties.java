@@ -1,6 +1,8 @@
 package dev.atscript.auth.spring;
 
+import dev.atscript.auth.PasskeySite;
 import java.time.Duration;
+import java.util.List;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;
 
@@ -18,6 +20,7 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * @param codes the codes sent by email and text message
  * @param devices the browsers users sign in from
  * @param links the links sent by email
+ * @param passkeys who the site is for passkeys; without it there are none
  */
 @ConfigurationProperties("atscript.auth")
 public record AuthProperties(
@@ -30,7 +33,8 @@ public record AuthProperties(
     Duration passwordMinAge,
     @DefaultValue Codes codes,
     @DefaultValue Devices devices,
-    @DefaultValue Links links) {
+    @DefaultValue Links links,
+    Passkeys passkeys) {
   /** What someone who tries passwords is told of a locked account. */
   public enum Lockouts {
     /**
@@ -115,6 +119,27 @@ public record AuthProperties(
       @DefaultValue("7d") Duration invitationTime,
       @DefaultValue("10") int sent,
       @DefaultValue("false") boolean sameBrowser) {}
+
+  /**
+   * Passkeys.
+   *
+   * @param rpId the domain they are made for, as {@code shop.example}. It covers its subdomains too. Every
+   *     passkey is bound to it: with another one all stop working
+   * @param rpName the name of the site, which some browsers and devices show; the {@code issuer} by default
+   * @param origins the addresses of the pages with the form, as {@code https://shop.example}, each compared
+   *     exactly; {@code https://} and the domain by default
+   */
+  public record Passkeys(String rpId, String rpName, List<String> origins) {
+    PasskeySite site(String name) {
+      if (rpId == null) {
+        throw new IllegalStateException("Passkeys need atscript.auth.passkeys.rp-id: the domain of the site");
+      }
+      return new PasskeySite(
+          rpId,
+          rpName == null ? name : rpName,
+          origins == null || origins.isEmpty() ? List.of("https://" + rpId) : origins);
+    }
+  }
 
   /**
    * The cookies.

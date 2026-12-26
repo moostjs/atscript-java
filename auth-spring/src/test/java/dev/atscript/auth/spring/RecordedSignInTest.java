@@ -8,6 +8,7 @@ import dev.atscript.AtModel;
 import dev.atscript.AtType;
 import dev.atscript.Translator;
 import dev.atscript.auth.Lockout;
+import dev.atscript.auth.Passkeys;
 import dev.atscript.auth.PasswordHashes;
 import dev.atscript.auth.PasswordRule;
 import dev.atscript.auth.Refresh;
@@ -40,6 +41,7 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Base64;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -316,12 +318,17 @@ class RecordedSignInTest {
 
     @Override
     protected Alternatives alternatives(SignInState state) {
-      return new Alternatives(text("recoveryUrl"), text("signupUrl"), is("link"));
+      return new Alternatives(text("recoveryUrl"), text("signupUrl"), is("link"), is("byPasskey"));
     }
 
     @Override
     protected Factors factors(SignInState state) {
       return new Factors(Factors.Need.valueOf(text("need")), texts("methods"));
+    }
+
+    @Override
+    protected boolean offersPasskey(SignInState state) {
+      return is("offersPasskey");
     }
 
     @Override
@@ -472,6 +479,12 @@ class RecordedSignInTest {
                     (MatchResult one) ->
                         Matcher.quoteReplacement("secret=" + met(one.group(1), "secret")));
         case "inviteNonce" -> met(text, "nonce");
+        case "challenge" -> met(text, "challenge");
+        case "id" -> {
+          // (the id of a user as passkeys have it)
+          String id = text.length() == 48 ? new String(Base64.getUrlDecoder().decode(text), StandardCharsets.UTF_8) : "";
+          yield id.matches("[0-9a-f-]{36}") ? "@handle:" + named(id, "") : named(text, "");
+        }
         default -> text.startsWith("https:") && text.contains("?wfs=")
             ? text.substring(0, text.indexOf("?wfs=") + 5)
                 + met(text.substring(text.indexOf("?wfs=") + 5), "state")
@@ -515,8 +528,36 @@ class RecordedSignInTest {
     }
   }
 
+  private static final Pattern PASSKEY =
+      Pattern.compile("@passkey:(add|get):(\\d):(\\w+):(@challenge\\d+|none):(\\d)");
+  private static final List<Device> DEVICES =
+      ((List<?>) CASES.get("devices")).stream().map(one -> Device.of(map(one))).toList();
+
+  /** What a device answers: a new passkey or a sign-in, right or not. */
+  private String played(Matcher one) {
+    Device device = DEVICES.get(Integer.parseInt(one.group(2)));
+    String how = one.group(3);
+    device.origin = how.equals("origin") ? "https://other.example" : "https://app.example";
+    int flags = device.flags;
+    device.flags = how.equals("unverified") ? Device.PRESENT : flags;
+    try {
+      String challenge = values.getOrDefault(one.group(4), "none");
+      return one.group(1).equals("add")
+          ? device.create(challenge)
+          : device.get(challenge, how.equals("silent") ? null : people.get(Integer.parseInt(one.group(5))));
+    } finally {
+      device.flags = flags;
+    }
+  }
+
+  private List<String> people = List.of();
+
   private Object real(Object value) {
     if (value instanceof String text) {
+      Matcher passkey = PASSKEY.matcher(text);
+      if (passkey.matches()) {
+        return played(passkey);
+      }
       Matcher made = MADE_UP.matcher(text);
       if (!made.matches()) {
         return values.getOrDefault(text, text);
@@ -607,6 +648,9 @@ class RecordedSignInTest {
                 "atscript.auth.codes.wrong-overall=" + codes.get("wrongOverall"),
                 "atscript.auth.codes.sent=" + codes.get("sent"),
                 "atscript.auth.codes.sent-to-user=100000"));
+    if (settings.containsKey("passkeys")) {
+      properties.add("atscript.auth.passkeys.rp-id=app.example");
+    }
     if (settings.get("minAge") != null) {
       properties.add("atscript.auth.password-min-age=" + settings.get("minAge") + "ms");
     }
@@ -695,6 +739,7 @@ class RecordedSignInTest {
         }
         Map<String, String> jar = jars.get(which);
         EVENTS.clear();
+        people = Arrays.asList(id, other);
         MockHttpServletResponse response = ask(app.web, step, jar);
         String what = AtJson.write(step.subList(3, 7)) + " " + AtJson.write(policy);
         compare(i, "status of " + what, step.get(7), (long) response.getStatus());
@@ -792,6 +837,8 @@ class RecordedSignInTest {
       case "addFactor" ->
           users.addFactor(
               id, new SecondFactor((String) step.get(4), true, (String) step.get(5)));
+      case "removePasskey" ->
+          ((Passkeys<?>) app.context.getBean(Passkeys.class)).remove(id, (String) step.get(4), true, user -> true);
       case "revokeInvitation" -> users.revokeInvitation(id);
       case "rename" -> users.update(id, Map.of("username", step.get(4)));
       case "endSessions" -> app.context.getBean(Sessions.class).revokeAll(id);

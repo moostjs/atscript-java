@@ -1,12 +1,16 @@
 package dev.atscript.auth.spring;
 
+import dev.atscript.auth.Passkeys;
 import dev.atscript.auth.Sessions;
+import dev.atscript.auth.Users;
 import dev.atscript.spring.AtscriptAutoConfiguration;
 import jakarta.servlet.DispatcherType;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
@@ -79,6 +83,21 @@ public class AuthAutoConfiguration {
     return name -> {
       throw new UsernameNotFoundException("Users are in dev.atscript.auth.Users");
     };
+  }
+
+  /** Passkeys, for an app that names its domain. For its own pages too, as a list of them in a profile. */
+  @Bean
+  @ConditionalOnBean(Users.class)
+  @ConditionalOnMissingBean
+  @ConditionalOnProperty("atscript.auth.passkeys.rp-id")
+  Passkeys<?> atscriptPasskeys(
+      Users<?> users,
+      AuthProperties properties,
+      ObjectProvider<Counters> counters,
+      @Value("${spring.application.name:}") String name) {
+    Counters uses = counters.getIfAvailable(() -> new MemoryCounters(users.clock(), 50_000));
+    String issuer = properties.issuer() == null ? name : properties.issuer();
+    return Passkeys.of(users, properties.passkeys().site(issuer), uses::hit);
   }
 
   @Bean
