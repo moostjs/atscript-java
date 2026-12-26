@@ -169,6 +169,8 @@ class SignInTest {
     String stepUp;
     boolean welcomes;
     RuntimeException refuses;
+    /** Right before the session is made. */
+    Runnable meanwhile;
     RecoveryWay recovery = RecoveryWay.CODE;
     boolean inBackground;
     boolean invites;
@@ -305,6 +307,9 @@ class SignInTest {
 
     @Override
     protected Sessions.Grant session(SignInState state) {
+      if (meanwhile != null) {
+        meanwhile.run();
+      }
       Object company = state.app().get("company");
       return new Sessions.Grant().about("label", company == null ? null : "at " + company);
     }
@@ -331,6 +336,7 @@ class SignInTest {
     app.stepUp = null;
     app.welcomes = false;
     app.refuses = null;
+    app.meanwhile = null;
     app.recovery = RecoveryWay.CODE;
     app.inBackground = false;
     app.invites = app.takesSignUps = app.signsInRecovered = app.chooses = false;
@@ -836,6 +842,38 @@ class SignInTest {
     Map<String, Object> asked = login();
     String code = Totp.code(SECRET, Clock.offset(Clock.systemUTC(), Duration.ofSeconds(30)));
     assertThat(send("trigger", asked, Map.of("code", code))).doesNotContainKey("data");
+  }
+
+  /** Whoever ends an account ends its sessions, and cannot see the one that is made a moment later. */
+  @Test
+  void anAccountThatIsEndedMeanwhileGetsNoSession() throws Exception {
+    List<Runnable> ways =
+        List.of(
+            () -> users.deactivate(ann),
+            () -> users.lock(ann, "left the company", null),
+            () -> users.remove(ann));
+    for (Runnable way : ways) {
+      app.meanwhile =
+          () -> {
+            way.run();
+            sessions.revokeAll(ann);
+          };
+      Map<String, Object> refused =
+          ask(
+              "trigger",
+              Map.of(
+                  "wfs", begin("trigger", "auth/login/flow").get("wfs"),
+                  "input", Map.of("formData", Map.of("username", "ann", "password", "right"))),
+              410);
+      assertThat(refused).containsEntry("code", "SIGN_IN_AGAIN");
+      assertThat(sessions.of(ann)).isEmpty();
+      assertThat(jar).doesNotContainKey("aooth_session");
+      app.meanwhile = null;
+      if (users.find(ann).isPresent()) {
+        users.activate(ann);
+        users.unlock(ann);
+      }
+    }
   }
 
   @Test

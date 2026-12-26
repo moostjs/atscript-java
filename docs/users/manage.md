@@ -47,7 +47,7 @@ class MemberService {
 ```
 
 - `create` does not ask the password rules; `checkRules` does, and throws a `UserException` with what is missing. A password of `null` lets nobody in until the user [chooses one](/users/accounts#a-forgotten-password).
-- `deactivate` keeps a user from signing in and from renewing a session. `revokeAll` ends the sessions there are at once.
+- `deactivate` keeps a user from signing in and from renewing a session. `revokeAll` ends the sessions there are at once. Call it last, and after the COMMIT if you change the user in a transaction: somebody who signs in at that moment gets no session then.
 - `lock` without a time holds until `unlock`. Only someone who enters the right password is told of it.
 - `users.findByHandle("ann@example.com")` finds a user by any name they can sign in with.
 
@@ -64,8 +64,8 @@ void resetPassword(String id, String password) {
 }
 
 void remove(String id) {
-  sessions.revokeAll(id);
   users.remove(id);
+  sessions.revokeAll(id);
 }
 ```
 

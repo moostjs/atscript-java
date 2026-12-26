@@ -713,6 +713,11 @@ public final class Users<T extends AtModel> {
     return user.locked() && holds(user);
   }
 
+  /** Whether somebody locked the account, and not the failed attempts of whoever tries passwords. */
+  public boolean isLockedByHand(User<T> user) {
+    return isLocked(user) && !user.lockedByAttempts();
+  }
+
   /**
    * Locks an account. The failed attempts start over: they are how many passwords are looked at during the
    * lock.

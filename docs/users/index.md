@@ -13,9 +13,9 @@ If a TypeScript app of yours has the users already, let them [sign in there](/ac
 Users, their sessions and the forms they are in the middle of are three tables. Their models extend those of npm packages, which are needed only when classes are generated. Add them to the `devDependencies` of `package.json`; the next build fetches them:
 
 ```json
-"@aooth/arbac-moost": "^0.2.88",
-"@aooth/auth": "^0.2.88",
-"@aooth/user": "^0.2.88"
+"@aooth/arbac-moost": "^0.2.89",
+"@aooth/auth": "^0.2.89",
+"@aooth/user": "^0.2.89"
 ```
 
 The first one has the plugin that knows the annotations `@aooth.*` and `@arbac.*`:

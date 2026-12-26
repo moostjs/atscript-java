@@ -2310,14 +2310,22 @@ final class SignInFlows<T extends AtModel> {
             app.session(state)
                 .about("ip", ip.isEmpty() ? null : ip)
                 .about("userAgent", request().getHeader("User-Agent")));
-    // (a new password ends all sessions: this one came too late for that)
-    if (state.passwordStamp != null || state.shown != null || state.passkeySignIn != null) {
-      User<T> user = users.get(state.userId);
-      boolean changed = state.passwordStamp != null && state.passwordStamp != user.passwordChanged();
-      if (changed || takenBack(state, user)) {
-        sessions.look(tokens.access()).ifPresent(one -> sessions.endSession(one.userId(), one.sessionId()));
-        throw changed ? refused(410, "Gone", "PASSWORD_CHANGED_SIGN_IN_AGAIN") : signInAgain();
-      }
+    // (whoever changed the password or ended the account has ended its sessions: this one came too
+    // late for that)
+    User<T> user = users.find(state.userId).orElse(null);
+    boolean proven =
+        state.passwordStamp != null || state.shown != null || state.passkeySignIn != null;
+    boolean changed =
+        user != null
+            && state.passwordStamp != null
+            && state.passwordStamp != user.passwordChanged();
+    if (user == null
+        || changed
+        || !user.active()
+        || users.isLockedByHand(user)
+        || proven && takenBack(state, user)) {
+      sessions.look(tokens.access()).ifPresent(one -> sessions.endSession(one.userId(), one.sessionId()));
+      throw changed ? refused(410, "Gone", "PASSWORD_CHANGED_SIGN_IN_AGAIN") : signInAgain();
     }
     cookies.of(request(), tokens).forEach(finish::cookie);
     device(finish, set.devices().trustedName(), state.trustedToken, set.devices().trustedFor());

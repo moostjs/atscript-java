@@ -9,12 +9,12 @@
     "test:release": "node --test scripts/central.test.mjs"
   },
   "devDependencies": {
-    "@aooth/arbac": "0.2.88",
-    "@aooth/arbac-core": "0.2.88",
-    "@aooth/arbac-moost": "0.2.88",
-    "@aooth/auth": "0.2.88",
-    "@aooth/auth-moost": "0.2.88",
-    "@aooth/user": "0.2.88",
+    "@aooth/arbac": "0.2.89",
+    "@aooth/arbac-core": "0.2.89",
+    "@aooth/arbac-moost": "0.2.89",
+    "@aooth/auth": "0.2.89",
+    "@aooth/auth-moost": "0.2.89",
+    "@aooth/user": "0.2.89",
     "@atscript/core": "0.2.61",
     "@atscript/db": "0.1.256",
     "@atscript/db-mongo": "0.1.256",

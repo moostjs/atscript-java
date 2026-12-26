@@ -552,8 +552,7 @@ async function input(form: string, context: any, person: TPerson, other: TPerson
       if (chance(0.15)) return act(pick(leave))
       return send({ method: chance(0.95) ? pick(told.mfaEnroll?.availableTransports ?? ['totp']) : 'other' })
     case 'EnrollAddressForm':
-      // (skipped here, aooth 0.2.88 shows recovery codes for a factor there is not, and fails to save them)
-      if (chance(0.12)) return act(pick('recoveryCodes' in settings[current]! ? ['cancel', 'useDifferentMethod'] : leave))
+      if (chance(0.12)) return act(pick(leave))
       return send({ address: address(told.mfaEnroll?.method ?? 'email') })
     case 'EnrollTotpQrForm':
       if (chance(0.12)) return act(pick(leave))
