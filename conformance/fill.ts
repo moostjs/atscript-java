@@ -449,6 +449,23 @@ async function clearMssql(driver: MssqlDriver): Promise<void> {
   for (const schema of ['warehouse', 'library']) await driver.exec(`CREATE SCHEMA ${schema}`)
 }
 
+/**
+ * Has SQL Server put together the parts of its search indexes, which it does by itself some time
+ * later: the ranks of the rows change with it.
+ */
+async function merged(driver: MssqlDriver): Promise<void> {
+  for (const { name } of await driver.all<{ name: string }>('SELECT name FROM sys.fulltext_catalogs')) {
+    await driver.exec(`ALTER FULLTEXT CATALOG [${name}] REORGANIZE`)
+  }
+  for (;;) {
+    const [row] = await driver.all<{ parts: number }>(`SELECT
+      (SELECT COUNT(*) FROM sys.fulltext_catalogs WHERE FULLTEXTCATALOGPROPERTY(name, 'MergeStatus') <> 0) +
+      (SELECT COUNT(*) FROM (SELECT table_id FROM sys.fulltext_index_fragments WHERE status IN (4, 6) GROUP BY table_id HAVING COUNT(*) > 1) AS t) AS parts`)
+    if (row!.parts === 0) return
+    await setTimeout(200)
+  }
+}
+
 /** Whether the server has Atlas Search: one without refuses the question. */
 const searches = (collection: Collection): Promise<boolean> =>
   collection.listSearchIndexes().toArray().then(() => true, error => {
@@ -528,6 +545,8 @@ export async function fill(driver: TDriver, space: any, models: TLoadedModels): 
     const field = driver instanceof Mysql2Driver ? '`projectId`' : '"projectId"'
     await driver.exec(`UPDATE reviews SET ${field} = 1 + id % 9 WHERE id % 3 > 0`)
   }
-  // (SQL Server takes new rows into its search indexes by itself, some time later)
-  if (driver instanceof MssqlDriver) for (const [, type] of types) await space.getTable(type).dbAdapter.waitForSearchIndex({ timeoutMs: 300_000 })
+  if (driver instanceof MssqlDriver) {
+    for (const [, type] of types) await space.getTable(type).dbAdapter.waitForSearchIndex({ timeoutMs: 300_000 })
+    await merged(driver)
+  }
 }
