@@ -2,6 +2,7 @@ package dev.atscript.arbac.spring;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import dev.atscript.AtJson;
 import dev.atscript.arbac.Access;
 import dev.atscript.arbac.Arbac;
 import dev.atscript.arbac.Grant;
@@ -77,6 +78,8 @@ class NoWayAroundTest {
           role("author-nl", to("Author").read(u -> Scope.where(Map.of("country", "nl")))),
           role("book-refs", to("Book").write(u -> Scope.ALL.nestedWrites("author").checkRefs(), Access.Op.INSERT)),
           role("book-read", to("Book").read()),
+          role("book-edits", to("Book").write(u -> Scope.ALL.nestedWrites("author").checkRefs(), Access.Op.UPDATE)),
+          role("book-blind", to("Book").read(u -> Scope.ALL.without("authorId"))),
           role("author-self", to("Author").write(u -> mine(1).writes("name", "students", "books").nestedWrites("students", "books"), Access.Op.UPDATE)),
           role("authors", to("Author").read()),
           role("author-books", to("Author").read(u -> Scope.ALL.loads("books"))),
@@ -409,6 +412,32 @@ class NoWayAroundTest {
     assertThat(other.status).as(other.text).isEqualTo(403);
     assertThat(other.text).contains("ARBAC_REFERENCE_OUT_OF_SCOPE");
     assertThat(get("book-read", "/books/query?" + q("title=other")).text).isEqualTo("[]");
+  }
+
+  /** A form sends the whole record: a reference it does not change is no news to who can read it. */
+  @Test
+  void aStoredReferenceMayBeSentAgain() throws Exception {
+    Map<?, ?> book = (Map<?, ?>) ((List<?>) AtJson.parse(get("book-read", "/books/query?$limit=1").text)).get(0);
+    String stored = "{\"id\":\"" + book.get("id") + "\",\"stock\":3,\"authorId\":" + book.get("authorId");
+    assertThat(send("PATCH", "book-edits,book-read", "/books", stored + "}").status).isEqualTo(200);
+    for (String roles : List.of("book-edits", "book-edits,book-blind")) {
+      Answer hidden = send("PATCH", roles, "/books", stored + "}");
+      assertThat(hidden.status).as(hidden.text).isEqualTo(403);
+    }
+    Answer nested = send("PATCH", "book-edits,book-read", "/books", stored + ",\"author\":{}}");
+    assertThat(nested.status).as(nested.text).isEqualTo(403);
+    assertThat(nested.text).contains("ARBAC_REFERENCE_OUT_OF_SCOPE");
+  }
+
+  /** A client sends an exact number as text, whether there are rules or not. */
+  @Test
+  void aNumberIsNoDecimal() throws Exception {
+    String book = "{\"title\":\"t\",\"stock\":1,\"authorId\":1,\"price\":%s}";
+    String roles = "book-refs,authors";
+    assertThat(send("POST", roles, "/books", book.formatted("\"5\"")).status).isEqualTo(201);
+    Answer number = send("POST", roles, "/books", book.formatted("5"));
+    assertThat(number.status).as(number.text).isEqualTo(400);
+    assertThat(number.text).contains("TYPE_DECIMAL");
   }
 
   // ── Queries and bodies ────────────────────────────────────────────────────

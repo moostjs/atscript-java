@@ -696,7 +696,7 @@ final class RowWriter {
   List<WriteRules.Referred> referred(List<Map<String, Object>> rows, List<Item> items) {
     List<WriteRules.Referred> out = new ArrayList<>();
     for (WriteLayout.ForeignKey key : layout.foreignKeys) {
-      Map<String, List<Object>> values = new LinkedHashMap<>();
+      List<Refers> values = new ArrayList<>();
       for (int i = 0; i < rows.size(); i++) {
         Map<String, Object> row = rows.get(i);
         long set = key.fields().stream().filter(field -> Values.has(row, field)).count();
@@ -714,23 +714,55 @@ final class RowWriter {
           value.add(Values.has(row, field) ? Values.at(row, field) : rest.get(field));
         }
         if (!value.contains(null)) {
-          values.putIfAbsent(Values.canonical(value), value);
+          values.add(new Refers(i < items.size() ? items.get(i) : null, value));
         }
       }
       if (!values.isEmpty()) {
-        out.add(new Referred(key, List.copyOf(values.values())));
+        out.add(new Referred(key, values));
       }
     }
     return out;
   }
 
+  /** What a row refers to by one key; {@code item} is null for one that is inserted. */
+  private record Refers(Item item, List<Object> value) {}
+
   private final class Referred implements WriteRules.Referred {
     private final WriteLayout.ForeignKey key;
+    private final List<Refers> rows;
     private final List<List<Object>> values;
 
-    Referred(WriteLayout.ForeignKey key, List<List<Object>> values) {
+    Referred(WriteLayout.ForeignKey key, List<Refers> rows) {
       this.key = key;
-      this.values = values;
+      this.rows = rows;
+      Map<String, List<Object>> different = new LinkedHashMap<>();
+      rows.forEach(row -> different.putIfAbsent(Values.canonical(row.value()), row.value()));
+      this.values = List.copyOf(different.values());
+    }
+
+    @Override
+    public WriteRules.Referred changed() {
+      return new Referred(key, rows.stream().filter(row -> !stored(row)).toList());
+    }
+
+    private boolean stored(Refers row) {
+      if (row.item() == null || writesRelated(row.item().row)) {
+        return false;
+      }
+      List<Map<String, Object>> found = find(key.fields(), row.item().filter, ReadRules.ALL, true);
+      return !found.isEmpty()
+          && Values.canonical(key.fields().stream().map(field -> Values.at(found.get(0), field)).toList())
+              .equals(Values.canonical(row.value()));
+    }
+
+    /** Whether a row has the one it refers to in it: then the write is about that one too. */
+    private boolean writesRelated(Map<String, Object> row) {
+      return table.relations().stream()
+          .anyMatch(
+              relation ->
+                  relation.direction().equals("to")
+                      && relation.local().equals(key.fields())
+                      && row.get(relation.name()) instanceof Map);
     }
 
     @Override

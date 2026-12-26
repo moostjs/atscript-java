@@ -118,9 +118,9 @@ protected String goesTo(SignInState state) {
 A form of the app extends the one it replaces. The forms are in `@aooth/auth-moost`, and use the annotations of two more plugins. Add the three packages to the `devDependencies` of `package.json`:
 
 ```json
-"@aooth/auth-moost": "^0.2.86",
-"@atscript/moost-wf": "^0.1.248",
-"@atscript/ui-fns": "^0.1.248"
+"@aooth/auth-moost": "^0.2.88",
+"@atscript/moost-wf": "^0.1.250",
+"@atscript/ui-fns": "^0.1.250"
 ```
 
 ```js

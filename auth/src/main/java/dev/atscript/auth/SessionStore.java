@@ -35,4 +35,9 @@ public interface SessionStore {
   void removeAll(String userId);
 
   List<Kept> of(String userId);
+
+  /** What is to be removed when sessions of a user end: more than {@link #of}, if there is more. */
+  default List<Kept> toEnd(String userId) {
+    return of(userId);
+  }
 }

@@ -24,7 +24,7 @@ atscript.workflow.secret=${WORKFLOW_SECRET}
 atscript.workflow.expires-after=30m
 ```
 
-The annotations `@wf.*` in models need a plugin. Add `"@atscript/moost-wf": "^0.1.248"` to the `devDependencies` of `package.json`, and the plugin to `atscript.config.mjs`:
+The annotations `@wf.*` in models need a plugin. Add `"@atscript/moost-wf": "^0.1.250"` to the `devDependencies` of `package.json`, and the plugin to `atscript.config.mjs`:
 
 ```js
 import wf from '@atscript/moost-wf/plugin'

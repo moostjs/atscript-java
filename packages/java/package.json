@@ -50,7 +50,7 @@
   },
   "devDependencies": {
     "@atscript/core": "0.2.61",
-    "@atscript/db": "0.1.254",
+    "@atscript/db": "0.1.255",
     "@atscript/typescript": "0.2.61"
   },
   "peerDependencies": {

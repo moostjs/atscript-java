@@ -4,7 +4,7 @@
 
 ## Models
 
-`devDependencies`: `@aooth/user`, `@aooth/auth`, `@aooth/arbac-moost`, all `^0.2.86`. In the config `import aooth from '@aooth/arbac-moost/plugin'` with `aooth()` in the plugins.
+`devDependencies`: `@aooth/user`, `@aooth/auth`, `@aooth/arbac-moost`, all `^0.2.88`. In the config `import aooth from '@aooth/arbac-moost/plugin'` with `aooth()` in the plugins.
 
 ```atscript
 import { AoothUserCredentials } from '@aooth/user/atscript-db/model.as'

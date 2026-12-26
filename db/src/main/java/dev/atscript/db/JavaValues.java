@@ -25,7 +25,15 @@ final class JavaValues {
 
   /** A new row, or a patch with its operators. */
   static Map<String, Object> row(AtTable table, Map<String, Object> row) {
-    return plain(row) ? row : fields(List.of(table.type()), row, table);
+    return plain(row) ? row : fields(List.of(table.type()), row, table, false);
+  }
+
+  /**
+   * A row of a client, before the application adds values of its own to it. A client sends an exact
+   * number as text: another number there becomes a {@code Double}, which stays one, and is refused.
+   */
+  static Map<String, Object> sent(AtTable table, Map<String, Object> row) {
+    return plain(row) ? row : fields(List.of(table.type()), row, table, true);
   }
 
   static Map<String, Object> filter(AtTable table, Map<String, Object> filter) {
@@ -110,7 +118,7 @@ final class JavaValues {
     }
     return value instanceof List<?> list
         ? each(list, item -> operand(type, item))
-        : leaf(type == null ? List.of() : List.of(type), value);
+        : leaf(type == null ? List.of() : List.of(type), value, false);
   }
 
   private static AtNode typeOf(AtTable table, String path) {
@@ -129,7 +137,8 @@ final class JavaValues {
 
   // ── Rows ──────────────────────────────────────────────────────────────────
 
-  private static Map<String, Object> fields(List<AtNode> types, Map<?, ?> row, AtTable table) {
+  private static Map<String, Object> fields(
+      List<AtNode> types, Map<?, ?> row, AtTable table, boolean sent) {
     Map<String, Object> out = new LinkedHashMap<>();
     row.forEach(
         (name, value) -> {
@@ -138,17 +147,17 @@ final class JavaValues {
           if (of.isEmpty() && table != null && table.columns().containsKey(key)) {
             of = List.of(table.columns().get(key).type());
           }
-          out.put(key, value(of, value));
+          out.put(key, value(of, value, sent));
         });
     return out;
   }
 
   /** {@code types}: those the value may be of. */
-  private static Object value(List<AtNode> types, Object value) {
+  private static Object value(List<AtNode> types, Object value, boolean sent) {
     if (value instanceof Map<?, ?> map) {
       return map.containsKey("$inc") || map.containsKey("$dec") || map.containsKey("$mul")
           ? map
-          : fields(types, map, null);
+          : fields(types, map, null, sent);
     }
     if (value instanceof List<?> list) {
       List<AtNode> items = new ArrayList<>();
@@ -159,9 +168,9 @@ final class JavaValues {
               items.add(type.type().of());
             }
           });
-      return each(list, item -> value(items, item));
+      return each(list, item -> value(items, item, sent));
     }
-    return leaf(types, value);
+    return leaf(types, value, sent);
   }
 
   /** The types of a property. An operator of a patch has values of the field it is for. */
@@ -189,7 +198,7 @@ final class JavaValues {
 
   // ── One value ─────────────────────────────────────────────────────────────
 
-  private static Object leaf(List<AtNode> types, Object value) {
+  private static Object leaf(List<AtNode> types, Object value, boolean sent) {
     if (value instanceof AtEnum constant) {
       return constant.value();
     }
@@ -211,6 +220,9 @@ final class JavaValues {
         });
     if (is[2] || !is[0] && !(is[1] && whole)) {
       return value;
+    }
+    if (sent) {
+      return ((Number) value).doubleValue();
     }
     return value instanceof BigDecimal exact ? exact.toPlainString() : value.toString();
   }

@@ -172,8 +172,25 @@ public final class TableSessions implements SessionStore {
     return rows.find(Map.of("userId", userId)).stream()
         .map(AtModel::toMap)
         .filter(this::live)
-        .map(row -> new Kept((String) row.get("token"), read(row)))
+        .map(this::kept)
         .toList();
+  }
+
+  /** (with what a TypeScript server on the same table keeps for a session that is about to start) */
+  @Override
+  public List<Kept> toEnd(String userId) {
+    return rows.find(Map.of("userId", userId)).stream()
+        .map(AtModel::toMap)
+        .filter(row -> live(row) || Sessions.RESERVED.equals(row.get("kind")))
+        .map(this::kept)
+        .toList();
+  }
+
+  private Kept kept(Map<String, Object> row) {
+    Credential one = read(row);
+    return new Kept(
+        (String) row.get("token"),
+        Sessions.RESERVED.equals(row.get("kind")) ? one.about(Map.of(Sessions.KIND, Sessions.RESERVED)) : one);
   }
 
   /** Removes the tokens that are over, and gives how many. */

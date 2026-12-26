@@ -64,6 +64,9 @@ public final class Sessions {
   /** The kind of someone who signed in. */
   public static final String SESSION = "session";
 
+  /** Of what the TypeScript library stores for a session that an app has not picked up yet. */
+  static final String RESERVED = "reserved";
+
   /** The most often a list is read again while new tokens appear in it. */
   private static final int PASSES = 8;
 
@@ -79,7 +82,7 @@ public final class Sessions {
   private static final SecureRandom RANDOM = new SecureRandom();
 
   // (names of @aooth/auth, in the metadata of a token)
-  private static final String KIND = "credentialKind";
+  static final String KIND = "credentialKind";
   private static final String CLIENT = "authzClientId";
   private static final String ACCESS_TIME = "accessTtl";
   private static final String ROTATION = "refreshRotation";
@@ -294,6 +297,10 @@ public final class Sessions {
     }
     String sessionId = newId(now);
     long accessEnds = now + (grant.accessTime == null ? accessTime : grant.accessTime);
+    // (a time named for the access token alone counts, as for a script: the refresh time is that of others)
+    if (refreshTime != null && (grant.refreshTime != null || grant.accessTime == null)) {
+      accessEnds = Math.min(accessEnds, fixedEnd(metadata, now + refreshTime));
+    }
     String access =
         put(
             new Credential(
@@ -442,7 +449,7 @@ public final class Sessions {
     Credential one = found.credential();
     check.accept(one);
     long now = clock.millis();
-    if (rotation(one) == Refresh.Rotation.NONE) {
+    if (rotation(one.metadata()) == Refresh.Rotation.NONE) {
       long ends = accessEnds(one, now);
       String access = put(next(one, false, now, ends, null));
       alive(found.key(), access);
@@ -455,8 +462,8 @@ public final class Sessions {
     return new TokenException(TokenException.Type.INVALID_TOKEN, Map.of());
   }
 
-  private Refresh.Rotation rotation(Credential one) {
-    if (one.metadata().get(ROTATION) instanceof String own) {
+  private Refresh.Rotation rotation(Map<String, Object> metadata) {
+    if (metadata.get(ROTATION) instanceof String own) {
       return switch (own) {
         case "sliding" -> Refresh.Rotation.SLIDING;
         case "none" -> Refresh.Rotation.NONE;
@@ -467,7 +474,16 @@ public final class Sessions {
   }
 
   private long accessEnds(Credential one, long now) {
-    return now + (one.metadata().get(ACCESS_TIME) instanceof Number own ? own.longValue() : accessTime);
+    long time = one.metadata().get(ACCESS_TIME) instanceof Number own ? own.longValue() : accessTime;
+    return Math.min(now + time, fixedEnd(one.metadata(), one.expiresAt()));
+  }
+
+  /**
+   * When a session is over whatever its user does: no access token of it is good for longer. With {@link
+   * Refresh.Rotation#SLIDING} the end of a refresh token says only when a session nobody uses ends.
+   */
+  private long fixedEnd(Map<String, Object> metadata, long refreshEnds) {
+    return rotation(metadata) == Refresh.Rotation.SLIDING ? Long.MAX_VALUE : refreshEnds;
   }
 
   /** The token that follows one. */
@@ -480,7 +496,7 @@ public final class Sessions {
   private Tokens rotate(SessionStore.Kept found, String token, long now) {
     Credential one = found.credential();
     long ends =
-        rotation(one) == Refresh.Rotation.SLIDING && refresh != null
+        rotation(one.metadata()) == Refresh.Rotation.SLIDING && refresh != null
             ? now + refresh.time().toMillis()
             : one.expiresAt();
     long accessEnds = accessEnds(one, now);
@@ -690,7 +706,7 @@ public final class Sessions {
     Set<String> out = new HashSet<>();
     for (int pass = 0; ; pass++) {
       List<SessionStore.Kept> found =
-          store.of(userId).stream().filter(one -> which.test(sessionOf(one))).toList();
+          store.toEnd(userId).stream().filter(one -> which.test(sessionOf(one))).toList();
       if (found.isEmpty()) {
         return out.size();
       }
@@ -698,7 +714,10 @@ public final class Sessions {
         throw endless();
       }
       for (SessionStore.Kept one : found) {
-        out.add(sessionOf(one));
+        // (nobody was signed in with one that is reserved)
+        if (!kindOf(one.credential().metadata()).equals(RESERVED)) {
+          out.add(sessionOf(one));
+        }
         remove(one.key());
       }
     }

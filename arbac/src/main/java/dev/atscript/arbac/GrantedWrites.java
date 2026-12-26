@@ -443,15 +443,36 @@ final class GrantedWrites implements WriteRules {
       return;
     }
     for (Referred referred : writing.referred()) {
-      if (checked.contains(referred.fields().get(0))) {
-        Grant grant = referred.table() == null ? null : permissions.readable(referred.table());
-        if (grant == null
-            || referred.matching(grant.filter() == null ? Map.of() : grant.filter())
-                < referred.count()) {
-          throw outside(referred.fields());
-        }
+      if (checked.contains(referred.fields().get(0))
+          && !within(referred)
+          && !(mayKeep(writing, referred.fields()) && within(referred.changed()))) {
+        throw outside(referred.fields());
       }
     }
+  }
+
+  /** Whether the user can read all that is referred to. */
+  private boolean within(Referred referred) {
+    if (referred.count() == 0) {
+      return true;
+    }
+    Grant readable = referred.table() == null ? null : permissions.readable(referred.table());
+    return readable != null
+        && referred.matching(readable.filter() == null ? Map.of() : readable.filter())
+            == referred.count();
+  }
+
+  /**
+   * Whether a reference may be sent as it is stored, though the row it leads to is out of reach: a form
+   * sends the whole record. Only to someone who can read it in all the rows of the write, whatever these
+   * set, or the answer would tell whether a guess is right.
+   */
+  private boolean mayKeep(Writing writing, List<String> reference) {
+    Grant readable = writing.targets() == 0 ? null : permissions.readable(view);
+    return readable != null
+        && reference.stream().allMatch(new GrantedReads(view, readable, permissions)::visible)
+        && writing.matching(readable.filter() == null ? Map.of() : readable.filter())
+            == writing.targets();
   }
 
   /** The foreign keys that are checked, each by its first field. */

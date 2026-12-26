@@ -266,7 +266,8 @@ public final class TableWriter {
 
   private Map<String, Object> incoming(
       WriteRules writes, WriteAction action, Map<String, Object> row) {
-    return Values.object(Values.copy(JavaValues.row(table, writes.incoming(action, row))));
+    Map<String, Object> set = writes.incoming(action, JavaValues.sent(table, row));
+    return Values.object(Values.copy(JavaValues.row(table, set)));
   }
 
   /** A field hidden from the client is no field to write either. */

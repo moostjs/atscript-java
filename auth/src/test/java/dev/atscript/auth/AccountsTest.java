@@ -369,6 +369,21 @@ class AccountsTest {
     assertEquals(0, Rows.of(Recorded.SESSIONS, database).find(Map.of()).size());
   }
 
+  /** (a TypeScript server keeps one for an app that has not picked up its tokens yet) */
+  @Test
+  void aReservedSessionEndsWithTheOthers() {
+    JdbcDatabase database = Recorded.database("empty.db");
+    Rows<?> rows = Rows.of(Recorded.SESSIONS, database);
+    Sessions sessions = Sessions.in(new TableSessions(Recorded.SESSIONS, database)).build();
+    String reserved = sessions.start("u").access();
+    rows.updateMany(Map.of("userId", "u"), Map.of("kind", "reserved"));
+    Session here = sessions.look(sessions.start("u").access()).orElseThrow();
+    assertTrue(sessions.look(reserved).isEmpty());
+    assertEquals(1, sessions.of("u").size());
+    assertEquals(0, sessions.endOthers("u", here.sessionId()));
+    assertEquals(1, rows.find(Map.of()).size());
+  }
+
   @Test
   void aCodeIsGoodOnce() throws Exception {
     Users<Row> users = users(Recorded.database("empty.db"), new Lockout(50, MINUTE));

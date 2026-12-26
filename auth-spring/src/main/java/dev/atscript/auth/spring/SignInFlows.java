@@ -1918,7 +1918,14 @@ final class SignInFlows<T extends AtModel> {
       return null;
     }
     String field = app.fieldFor(state, state.newMethod);
-    if (field != null) {
+    // (looked up, as a write that is refused would end the transaction of an app that has one)
+    boolean taken =
+        field != null
+            && users
+                .findByHandle(state.newAddress)
+                .filter(user -> !user.id().equals(state.userId))
+                .isPresent();
+    if (field != null && !taken) {
       try {
         users.update(state.userId, Map.of(field, state.newAddress));
       } catch (UserException e) {

@@ -29,6 +29,11 @@ public record Credential(
         userId, refresh, issuedAt, expiresAt, sessionId, parent, at, next, lastSeenAt, metadata, data);
   }
 
+  Credential about(Map<String, Object> metadata) {
+    return new Credential(
+        userId, refresh, issuedAt, expiresAt, sessionId, parent, rotatedAt, next, lastSeenAt, metadata, data);
+  }
+
   Credential seen(long at) {
     return new Credential(
         userId, refresh, issuedAt, expiresAt, sessionId, parent, rotatedAt, next, at, metadata, data);

@@ -71,6 +71,9 @@ public interface WriteRules {
 
     /** How many of them are there, and meet a condition. */
     long matching(Map<String, Object> condition);
+
+    /** Without what a changed or replaced row refers to already, as it is stored. */
+    Referred changed();
   }
 
   /**
