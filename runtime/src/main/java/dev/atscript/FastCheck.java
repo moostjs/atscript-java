@@ -18,14 +18,12 @@ final class FastCheck {
   private static final int MAX_WASTE = 256;
 
   private final ValidatorOptions options;
-  private final boolean ignoreUnknown;
   private List<Object> strips;
   private int unionDepth;
   private int waste;
 
   FastCheck(ValidatorOptions options) {
     this.options = options;
-    this.ignoreUnknown = options.unknownProps == UnknownProps.IGNORE;
   }
 
   /** Whether nothing but the value and the type decides the outcome. */
@@ -196,13 +194,16 @@ final class FastCheck {
         return false;
       }
     }
-    return known == map.size()
-        || (ignoreUnknown && def.patterns.length == 0)
-        || unknown(def, map);
+    if (known == map.size()) {
+      return true;
+    }
+    UnknownProps unknown = Checks.unknownProps(node, options);
+    return (unknown == UnknownProps.IGNORE && def.patterns.length == 0)
+        || unknown(def, map, unknown);
   }
 
   /** The keys the type does not declare. */
-  private boolean unknown(AtDef def, Map<String, Object> map) {
+  private boolean unknown(AtDef def, Map<String, Object> map, UnknownProps unknown) {
     List<String> toStrip = null;
     for (String key : Js.keys(map)) {
       AtNode prop = def.byName.get(key);
@@ -222,10 +223,10 @@ final class FastCheck {
           drop(kept);
         }
       }
-      if (matched ? !passed : options.unknownProps == UnknownProps.ERROR) {
+      if (matched ? !passed : unknown == UnknownProps.ERROR) {
         return false;
       }
-      if (!matched && options.unknownProps == UnknownProps.STRIP) {
+      if (!matched && unknown == UnknownProps.STRIP) {
         toStrip = toStrip == null ? new ArrayList<>() : toStrip;
         toStrip.add(key);
       }

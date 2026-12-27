@@ -58,6 +58,11 @@ final class Walk implements ValidatorPlugin.Context {
     this.plain = options.plugins.isEmpty() && options.replace == null;
   }
 
+  /** Whether the value is valid. Nothing is removed from it. */
+  boolean passes(Object value) {
+    return safe(validator.type, value);
+  }
+
   List<ValidationError> run(Object value) {
     boolean passed = safe(validator.type, value);
     if (passed) {
@@ -487,7 +492,7 @@ final class Walk implements ValidatorPlugin.Context {
 
   /** How many keys of an object the result keeps. */
   static int keptKeys(AtNode shape, Map<String, Object> map, ValidatorOptions o, Set<String> skip) {
-    if (o.unknownProps == UnknownProps.IGNORE || shape.def.kind != Kind.OBJECT) {
+    if (shape.def.kind != Kind.OBJECT || Checks.unknownProps(shape, o) == UnknownProps.IGNORE) {
       return map.size();
     }
     int count = 0;
@@ -543,7 +548,8 @@ final class Walk implements ValidatorPlugin.Context {
         }
       }
     }
-    if (options.unknownProps == UnknownProps.IGNORE && def.patterns.length == 0) {
+    UnknownProps unknown = Checks.unknownProps(node, options);
+    if (unknown == UnknownProps.IGNORE && def.patterns.length == 0) {
       return passed;
     }
     List<String> toStrip = new ArrayList<>();
@@ -559,9 +565,9 @@ final class Walk implements ValidatorPlugin.Context {
         }
       }
       if (matched.isEmpty()) {
-        if (options.unknownProps == UnknownProps.STRIP) {
+        if (unknown == UnknownProps.STRIP) {
           toStrip.add(key);
-        } else if (options.unknownProps == UnknownProps.ERROR) {
+        } else if (unknown == UnknownProps.ERROR) {
           push(key);
           fail("UNEXPECTED_PROPERTY", null, "property", clip(key));
           pop(true);

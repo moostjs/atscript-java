@@ -38,6 +38,12 @@ public final class Validator {
     return validate(value).isEmpty();
   }
 
+  /** {@link #isValid} without removing anything, whatever the options or the type say of unknown keys. */
+  boolean judges(Object value) {
+    return FastCheck.applies(options) && new FastCheck(options).check(type, value)
+        || new Walk(this, null).passes(value);
+  }
+
   /**
    * Returns the value when it is valid.
    *

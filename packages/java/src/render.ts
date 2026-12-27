@@ -107,6 +107,8 @@ class Renderer {
   private readonly open = new Set<number>()
   /** The defs with one `cut` have one structure: one class serves them. */
   private readonly canonical: number[]
+  /** The object defs that keep unknown properties somewhere (`@expect.unknownProps 'ignore'`). */
+  private readonly keeping = new Set<number>()
 
   constructor(graph: TGraph, options: TJavaOptions) {
     this.graph = graph
@@ -120,6 +122,11 @@ class Renderer {
       const first = firsts.get(def.cut) ?? i
       firsts.set(def.cut, first)
       return first
+    })
+    graph.nodes.forEach((node, i) => {
+      if (node.m?.['expect.unknownProps'] === 'ignore') {
+        this.keeping.add(this.defIndex(i))
+      }
     })
   }
 
@@ -537,11 +544,13 @@ class Renderer {
       const put = `out.put(${quote(prop)}, ${java.write(member)});`
       writes.push(...(opt ? [`    if (${member} != null) {`, `      ${put}`, '    }'] : [`    ${put}`]))
     }
-    if (c.def.patterns) {
-      const of = this.patternType(c.def, c)
+    const keeps = this.keeping.has(this.defIndex(c.node))
+    if (c.def.patterns || keeps) {
+      const of = keeps ? OBJECT : this.patternType(c.def, c)
       const member = unique('others', taken)
       const declared = props.map(([prop]) => `, ${quote(prop)}`).join('')
-      components.push(`    /* Properties matched by name pattern. */\n    #Map<#String, ${of.type}> ${member}`)
+      const what = keeps ? 'Properties the type does not have.' : 'Properties matched by name pattern.'
+      components.push(`    /* ${what} */\n    #Map<#String, ${of.type}> ${member}`)
       reads.push(`#Bind.rest(json, ${lambda(of.read)}${declared})`)
       writes.push(`    out.putAll(${of.write('x') === 'x' ? member : `#Bind.mapJson(${member}, ${lambda(of.write)})`});`)
     }

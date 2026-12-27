@@ -371,7 +371,7 @@ public final class Normalizer {
     Object accepted = NO_MATCH;
     for (int i = 0; i < items.length; i++) {
       Object result = results[i];
-      if (result == null || !items[i].validator(judge).isValid(result)) {
+      if (result == null || !items[i].validator(judge).judges(result)) {
         continue;
       }
       if (accepted == NO_MATCH) {

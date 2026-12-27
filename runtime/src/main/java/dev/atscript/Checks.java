@@ -1,7 +1,9 @@
 package dev.atscript;
 
+import dev.atscript.ValidatorOptions.UnknownProps;
 import dev.atscript.internal.JsRegex;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /** The constraints of a node's metadata, read once. */
@@ -29,6 +31,8 @@ final class Checks {
   final String uniqueItemsMessage;
   final Bound minKeys;
   final Bound maxKeys;
+  /** What an object does with keys its type does not have, or null: as the options say. */
+  final UnknownProps unknownProps;
   final boolean arrayKey;
   final String expectMessage;
 
@@ -48,6 +52,10 @@ final class Checks {
     uniqueItemsMessage = message(m.get("expect.array.uniqueItems"));
     minKeys = bound(m.get("expect.minKeys"), "count");
     maxKeys = bound(m.get("expect.maxKeys"), "count");
+    unknownProps =
+        m.get("expect.unknownProps") instanceof String own
+            ? UnknownProps.valueOf(own.toUpperCase(Locale.ROOT))
+            : null;
     arrayKey = truthy(m.get("expect.array.key"));
     expectMessage = m.get("expect.message") instanceof String s && !s.isEmpty() ? s : null;
     empty =
@@ -67,6 +75,12 @@ final class Checks {
 
   static Checks of(Map<String, Object> metadata) {
     return metadata.isEmpty() ? NONE : new Checks(metadata);
+  }
+
+  /** What becomes of the unknown keys of an object: what its type or field says goes before the options. */
+  static UnknownProps unknownProps(AtNode node, ValidatorOptions options) {
+    UnknownProps own = node.checks().unknownProps;
+    return own == null ? options.unknownProps : own;
   }
 
   static boolean truthy(Object value) {

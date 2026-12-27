@@ -193,3 +193,19 @@ export interface Second {
     @normalize.lowercase
     name: string
 }
+
+// (which branch takes the value is judged without removing anything from it)
+@expect.unknownProps 'strip'
+export interface LaxCode {
+    @normalize.lowercase
+    code: string
+}
+export interface ShortCode {
+    @normalize.uppercase
+    @expect.maxLength 2
+    code: string
+}
+export interface LaxCodes {
+    value: LaxCode | ShortCode
+    list?: (LaxCode | ShortCode)[]
+}

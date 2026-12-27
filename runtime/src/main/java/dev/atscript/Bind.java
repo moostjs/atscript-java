@@ -106,7 +106,7 @@ public final class Bind {
     }
     // (validated with unknown properties let through)
     for (AtType<? extends T> branch : branches) {
-      if (branch.node().validator(IGNORE_UNKNOWN).isValid(json)) {
+      if (branch.node().validator(IGNORE_UNKNOWN).judges(json)) {
         return branch.bind(json);
       }
     }

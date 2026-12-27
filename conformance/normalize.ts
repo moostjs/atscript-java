@@ -63,6 +63,8 @@ const WRITTEN: Record<string, unknown[]> = {
   Cat: [{ kind: 'dog', name: ' x ' }, { name: ' x ' }, { kind: null, name: ' x ' }],
   Pet: ['cat', 'dog', 'fish', 'constructor', '__proto__', null, 1].map(kind => ({ kind, name: ' x ' })),
   TidyPlain: [JSON.parse('{"__proto__":{"a":" x "},"name":" x "}')],
+  LaxCodes: ['aB', 'aBc'].flatMap(code => [{ value: { code } }, { value: { code, more: 1 } }, { value: { code }, list: [{ code, more: { a: 1 } }] }])
+    .flatMap(value => OPTIONS.map(() => structuredClone(value))),
   Tagged: ['a', 'b', 'c', null].flatMap(tag => ['Xy', 'X', 'x'].map(name => ({ tag, name }))),
   Judged: [
     { a: 'Abc' }, { a: 'Ab' }, { a: 'Ab', name: 'n' }, { a: 'Abc', name: 'n' },
