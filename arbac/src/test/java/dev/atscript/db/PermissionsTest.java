@@ -13,6 +13,8 @@ import dev.atscript.arbac.Arbac;
 import dev.atscript.arbac.GovernedTable;
 import dev.atscript.arbac.Permissions;
 import dev.atscript.arbac.Recorded;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -29,6 +31,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 
 /**
@@ -285,9 +288,16 @@ class PermissionsTest {
         .toList();
   }
 
+  private static final Pattern DISTANCE = Pattern.compile("(?<=\"\\$distance\":)\\d+\\.\\d+");
+
+  /** (the last digits of a distance are those of the operating system's sines) */
   private static String canonical(String text) {
     try {
-      return Values.canonical(AtJson.parse(text));
+      return DISTANCE
+          .matcher(Values.canonical(AtJson.parse(text)))
+          .replaceAll(
+              found ->
+                  new BigDecimal(found.group()).setScale(4, RoundingMode.HALF_UP).toPlainString());
     } catch (IllegalArgumentException e) {
       return text;
     }

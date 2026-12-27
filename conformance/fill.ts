@@ -272,10 +272,10 @@ export const liveRequests: Record<string, string[]> = {
     'pages?$size=7&$page=2&$sort=-_id', 'query?$groupBy=parentId&$select=parentId,count(*)&$sort=parentId',
   ],
   'series.as#Meter': [
-    'query?$with=readings(at>=1767225600000&$sort=at,value&$limit=2)&$sort=id', 'query?readings=$some(at<1767225600000)&$sort=id', 'query?readings=$none(kind=a)&$sort=id', 'query?$with=readings($select=at&$sort=at)&$sort=id&$limit=9',
+    'query?$with=readings(at>=1767225600000&$sort=at,value,kind,note&$limit=2)&$sort=id', 'query?readings=$some(at<1767225600000)&$sort=id', 'query?readings=$none(kind=a)&$sort=id', 'query?$with=readings($select=at&$sort=at)&$sort=id&$limit=9',
   ],
   'series.as#Reading': [
-    'query?at=1767225600000&$sort=value,meterId', 'query?at!=1767225600000&$count', 'query?at{1767225600000,1767229200000}&$count', 'query?at>1767225600000&$sort=-at,value,meterId', 'query?meter=$some(id=2)&$sort=at,value', 'query?$select=at&$sort=at&$limit=4',
+    'query?at=1767225600000&$sort=value,meterId', 'query?at!=1767225600000&$count', 'query?at{1767225600000,1767229200000}&$count', 'query?at>1767225600000&$sort=-at,value,meterId', 'query?meter=$some(id=2)&$sort=at,value,kind,note', 'query?$select=at&$sort=at&$limit=4',
     'query?$groupBy=d&$select=bucket(at,day):d,count(*):n&$sort=d', 'query?$groupBy=w&$select=bucket(at,week):w,max(at):hi&$sort=w', 'query?$groupBy=meterId&$select=meterId,min(at):lo,max(at):hi,countDistinct(at):n&$sort=meterId', 'query?$groupBy=kind&$select=kind,min(at):lo&$having=(lo>=1767225600000)&$sort=kind',
     'query?$groupBy=kind&$select=kind,sum(at):x', 'query?$groupBy=kind&$select=kind,avg(at):x', 'query?$groupBy=at&$select=at,sum(value):n&$sort=-at', 'query?$groupBy=kind&$select=kind,count(*):n:(at>1767225600000)&$sort=kind', 'query?$with=meter&$sort=at,value,meterId&$limit=5', 'one/1', 'one?at=1767225600000',
   ],
