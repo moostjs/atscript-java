@@ -46,6 +46,9 @@ public final class TableReader {
   private static final Pattern EMPTY_COUNT =
       Pattern.compile("(^|[&(])(?:\\$|%24)(?:limit|skip)=(?=[&)]|$)");
 
+  /** Of an answer for nobody who may keep it. */
+  private static final Consumer<String> UNTOLD = kept -> {};
+
   private static final Map<String, Boolean> RANK =
       Map.of("true", true, "1", true, "false", false, "0", false);
 
@@ -154,12 +157,26 @@ public final class TableReader {
 
   /** {@link #query(String, ReadRules)}, listing the actions these rules allow. */
   public Object query(String query, ReadRules rules, ActionRules actionRules) {
-    return query(parsed(query, rules), rules, actionRules);
+    return query(query, rules, actionRules, UNTOLD);
   }
 
-  Object query(Map<String, Object> parsed, ReadRules rules, ActionRules actionRules) {
+  /**
+   * {@link #query(String, ReadRules, ActionRules)}; {@code offline} is told what
+   * a client may keep of these rows, {@code "seen"} or {@code "all"}, and nothing when it may keep none.
+   */
+  public Object query(
+      String query, ReadRules rules, ActionRules actionRules, Consumer<String> offline) {
+    return query(parsed(query, rules), rules, actionRules, offline);
+  }
+
+  Object query(
+      Map<String, Object> parsed,
+      ReadRules rules,
+      ActionRules actionRules,
+      Consumer<String> offline) {
     Map<String, Object> asked = Values.object(parsed.get("controls"));
     if (TotalsReader.asked(asked)) {
+      tell(offline, List.of());
       return totals.read(Values.object(parsed.get("filter")), asked, insights(parsed), rules);
     }
     totals.check(asked);
@@ -167,6 +184,7 @@ public final class TableReader {
     asked.remove("$groupBy");
     Request request = checked(parsed, QUERY, QueryKind.QUERY, rules);
     check(request, rules);
+    tell(offline, request.with);
     Map<String, Object> controls = request.controls;
     TextSearch search = table.search();
     search.checkExcerpt(controls);
@@ -240,10 +258,20 @@ public final class TableReader {
 
   /** {@link #pages(String, ReadRules)}, listing the actions these rules allow. */
   public Map<String, Object> pages(String query, ReadRules rules, ActionRules actionRules) {
+    return pages(query, rules, actionRules, UNTOLD);
+  }
+
+  /**
+   * {@link #pages(String, ReadRules, ActionRules)}; {@code offline} is told what
+   * a client may keep of these rows, {@code "seen"} or {@code "all"}, and nothing when it may keep none.
+   */
+  public Map<String, Object> pages(
+      String query, ReadRules rules, ActionRules actionRules, Consumer<String> offline) {
     Map<String, Object> parsed = parsed(query, rules);
     totals.refuse(Values.object(parsed.get("controls")));
     Request request = checked(parsed, PAGES, QueryKind.PAGES, rules);
     check(request, rules);
+    tell(offline, request.with);
     Map<String, Object> controls = request.controls;
     TextSearch search = table.search();
     search.checkExcerpt(controls);
@@ -301,6 +329,15 @@ public final class TableReader {
    * $distance} in meters. A List; with {@code $page} or {@code $size} as {@link #pages}.
    */
   public Object geo(String query, ReadRules rules, ActionRules actionRules) {
+    return geo(query, rules, actionRules, UNTOLD);
+  }
+
+  /**
+   * {@link #geo(String, ReadRules, ActionRules)}; {@code offline} is told what
+   * a client may keep of these rows, {@code "seen"} or {@code "all"}, and nothing when it may keep none.
+   */
+  public Object geo(
+      String query, ReadRules rules, ActionRules actionRules, Consumer<String> offline) {
     Map<String, Object> parsed = parsed(query, rules);
     Map<String, Object> controls = Values.object(parsed.get("controls"));
     Point center = GeoSearch.center(controls.get("$center"));
@@ -309,6 +346,7 @@ public final class TableReader {
     totals.check(controls);
     Request request = checked(parsed, GEO, QueryKind.GEO, rules);
     check(request, rules);
+    tell(offline, request.with);
     Selected columns = selected(request, rules);
     boolean paged = controls.containsKey("$page") || controls.containsKey("$size");
     if (!paged && controls.get("$limit") instanceof Number n && n.doubleValue() == 0) {
@@ -349,12 +387,25 @@ public final class TableReader {
   /** {@link #one(String, String, ReadRules)}, listing the actions these rules allow. */
   public Map<String, Object> one(
       String id, String query, ReadRules rules, ActionRules actionRules) {
+    return one(id, query, rules, actionRules, UNTOLD);
+  }
+
+  /**
+   * {@link #one(String, String, ReadRules, ActionRules)}; {@code offline} is told what
+   * a client may keep of these rows, {@code "seen"} or {@code "all"}, and nothing when it may keep none.
+   */
+  public Map<String, Object> one(
+      String id,
+      String query,
+      ReadRules rules,
+      ActionRules actionRules,
+      Consumer<String> offline) {
     OneQuery parts = OneQuery.split(query);
     Request request = ofOne(parts, rules);
     if (!parts.fields().isEmpty()) {
       throw RequestException.invalidQuery("", "Filtering is not allowed for \"one\" endpoint");
     }
-    return one(request, keys.of(id, Purpose.ONE, rules), rules, actionRules);
+    return one(request, keys.of(id, Purpose.ONE, rules), rules, actionRules, offline);
   }
 
   /** {@code GET /one?a=1&b=2}: the row the fields of a primary key or unique index address. */
@@ -364,10 +415,19 @@ public final class TableReader {
 
   /** {@link #one(String, ReadRules)}, listing the actions these rules allow. */
   public Map<String, Object> one(String query, ReadRules rules, ActionRules actionRules) {
+    return one(query, rules, actionRules, UNTOLD);
+  }
+
+  /**
+   * {@link #one(String, ReadRules, ActionRules)}; {@code offline} is told what
+   * a client may keep of these rows, {@code "seen"} or {@code "all"}, and nothing when it may keep none.
+   */
+  public Map<String, Object> one(
+      String query, ReadRules rules, ActionRules actionRules, Consumer<String> offline) {
     OneQuery parts = OneQuery.split(query);
     Map<String, String> fields = RowKeys.formFields(parts.fields());
     Request request = ofOne(parts, rules);
-    return one(request, keys.of(fields, Purpose.ONE, rules), rules, actionRules);
+    return one(request, keys.of(fields, Purpose.ONE, rules), rules, actionRules, offline);
   }
 
   /**
@@ -380,15 +440,21 @@ public final class TableReader {
           ofOne(OneQuery.split(null), rules),
           keys.filters(RowKeys.texts(id), rules),
           rules,
-          actionRules);
+          actionRules,
+          UNTOLD);
     } catch (RequestException e) {
       return null;
     }
   }
 
   private Map<String, Object> one(
-      Request request, List<Map<String, Object>> keys, ReadRules rules, ActionRules actionRules) {
+      Request request,
+      List<Map<String, Object>> keys,
+      ReadRules rules,
+      ActionRules actionRules,
+      Consumer<String> offline) {
     check(request, rules);
+    tell(offline, request.with);
     Selected columns = selected(request, rules);
     List<Load> with = relations.plan(table, request.with, rules);
     RowActions listed = listed(request, rules, actionRules);
@@ -409,6 +475,13 @@ public final class TableReader {
       }
     }
     throw RequestException.notFound();
+  }
+
+  /** Tells what a client may keep of the rows of this table, with these related ones in them. */
+  private void tell(Consumer<String> offline, List<With> with) {
+    if (table.offline() != null && Offline.allows(table, with)) {
+      offline.accept(table.offline());
+    }
   }
 
   // ── Request ───────────────────────────────────────────────────────────────

@@ -56,6 +56,11 @@ final class PostgresDialect extends Dialect {
 
   private PostgresDialect() {}
 
+  @Override
+  String emptyValues() {
+    return "unknown-last";
+  }
+
   // ── Conditions ────────────────────────────────────────────────────────────
 
   @Override

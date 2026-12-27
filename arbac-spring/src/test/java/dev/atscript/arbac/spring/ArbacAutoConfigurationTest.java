@@ -9,6 +9,7 @@ import dev.atscript.db.Database;
 import dev.atscript.db.ReadRules;
 import dev.atscript.spring.AtListController;
 import dev.atscript.spring.AtscriptAutoConfiguration;
+import dev.atscript.spring.OfflineOwner;
 import java.util.List;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.AfterEach;
@@ -122,6 +123,30 @@ class ArbacAutoConfigurationTest {
                 assertThat(context)
                     .getFailure()
                     .hasMessageContaining("several endpoints called \"export\""));
+  }
+
+  @Test
+  void rowsABrowserKeepsBelongToTheUserOfTheRoles() {
+    WebApplicationContextRunner roles =
+        app.withBean(Arbac.class, () -> new Arbac<Authentication>(List.of()));
+    roles.run(
+        context -> {
+          OfflineOwner owner = context.getBean(OfflineOwner.class);
+          assertThat(owner.current()).isNull();
+          SecurityContextHolder.getContext()
+              .setAuthentication(
+                  new AnonymousAuthenticationToken(
+                      "key", "nobody", AuthorityUtils.createAuthorityList("ROLE_ANONYMOUS")));
+          assertThat(owner.current()).isNull();
+          SecurityContextHolder.getContext()
+              .setAuthentication(new TestingAuthenticationToken("ann", "", "ROLE_clerk"));
+          assertThat(owner.current()).isEqualTo("ann");
+        });
+    roles
+        .withBean(OfflineOwner.class, () -> () -> "acme:ann")
+        .run(
+            context ->
+                assertThat(context.getBean(OfflineOwner.class).current()).isEqualTo("acme:ann"));
   }
 
   @Test

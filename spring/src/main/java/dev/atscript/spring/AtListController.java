@@ -1,6 +1,5 @@
 package dev.atscript.spring;
 
-import static dev.atscript.spring.AtReadOnlyTableController.answer;
 import static dev.atscript.spring.AtReadOnlyTableController.json;
 import static dev.atscript.spring.AtReadOnlyTableController.key;
 import static dev.atscript.spring.AtReadOnlyTableController.served;
@@ -54,6 +53,7 @@ public abstract class AtListController<T extends AtModel> {
   private TablePaths paths;
   private TableGuard guard;
   private boolean readsByPost;
+  private OfflineOwner offlineOwner;
   private Translating translating = new Translating(null);
 
   protected AtListController(AtType<T> type, List<T> rows) {
@@ -103,6 +103,11 @@ public abstract class AtListController<T extends AtModel> {
     this.translating = translating;
   }
 
+  @Autowired(required = false)
+  void offline(OfflineOwner owner) {
+    this.offlineOwner = owner;
+  }
+
   void readsByPost(boolean all) {
     this.readsByPost = all;
   }
@@ -133,7 +138,8 @@ public abstract class AtListController<T extends AtModel> {
         rules == ReadRules.ALL && !varies(request)
             ? metas.computeIfAbsent(
                 key(path, translation), key -> describe(path, rules, translation))
-            : describe(varies(request) ? null : path, rules, translation));
+            : describe(varies(request) ? null : path, rules, translation),
+        offlineOwner);
   }
 
   private Served describe(String path, ReadRules rules, Translation translation) {
@@ -146,6 +152,12 @@ public abstract class AtListController<T extends AtModel> {
       meta = TableMeta.readByPost(meta);
     }
     return Served.of(json(translation == null ? meta : translation.meta(meta)));
+  }
+
+  private ResponseEntity<byte[]> answer(Object rows) {
+    Keeping keeping = new Keeping(offlineOwner);
+    keeping.accept(reader.offline());
+    return AtReadOnlyTableController.answer(rows, keeping);
   }
 
   @Endpoint(TableGuard.QUERY)

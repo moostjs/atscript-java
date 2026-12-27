@@ -123,6 +123,7 @@ After each change of a model with a table: build (makes the records), then `asc 
 | Totals | [totals.md](references/totals.md) | KPI tiles, charts, `<AsAnalyticalTable>`, a dashboard or sales page; `$groupBy` is refused |
 | Rows | [rows.md](references/rows.md) | reading or writing a table in a service, job or action; transactions |
 | Owners | [owners.md](references/owners.md) | many customers in one table; `@db.table.ownedBy`, `rowOwner()`, `OWNER_*` errors |
+| Offline | [offline.md](references/offline.md) | `@db.http.offline`, `OfflineOwner`; rows in the browser without a network |
 | Actions | [actions.md](references/actions.md) | a button for a row, a selection or a table; a form before it; refusing it on some rows |
 | Rules | [rules.md](references/rules.md) | permissions without the roles starter; capping queries |
 | Roles | [roles.md](references/roles.md) | the roles starter; row and field scopes; own endpoints under roles; 401, 403 or 500 from `ARBAC_*` |

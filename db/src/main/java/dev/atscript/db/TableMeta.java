@@ -156,6 +156,12 @@ public final class TableMeta {
     out.put("distinctFieldLists", true);
     out.put("nestedAggregates", rules.nestedTotals());
     out.put("nullsPlacement", true);
+    if (Offline.ALL.equals(table.offline()) && table.dialect().emptyValues() != null) {
+      out.put("emptyValues", table.dialect().emptyValues());
+    }
+    if (table.offline() != null) {
+      out.put("offline", table.offline());
+    }
     return out;
   }
 
@@ -228,6 +234,8 @@ public final class TableMeta {
   private static Map<String, Object> fields(AtTable table, ReadRules rules) {
     Map<String, Object> out = new LinkedHashMap<>();
     FieldGate gate = new FieldGate(table);
+    List<String> searched =
+        Offline.ALL.equals(table.offline()) ? table.search().searched() : List.of();
     for (AtColumn column : table.columns().values()) {
       if (!table.visible(column.path(), rules)) {
         continue;
@@ -253,6 +261,7 @@ public final class TableMeta {
           column.derived()
               || column.computed()
               || table.own().contains(column.path().split("\\.", 2)[0]));
+      flag(field, "searchable", searched.contains(column.path()));
       out.put(column.path(), field);
     }
     for (String name : table.host().names()) {

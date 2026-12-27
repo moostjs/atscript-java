@@ -77,6 +77,11 @@ final class MysqlDialect extends Dialect {
 
   private MysqlDialect() {}
 
+  @Override
+  String emptyValues() {
+    return "unknown";
+  }
+
   // ── Statements ────────────────────────────────────────────────────────────
 
   /** Names in backticks: in double quotes they are texts here. */

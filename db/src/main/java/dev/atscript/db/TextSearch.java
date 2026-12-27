@@ -76,6 +76,11 @@ final class TextSearch {
         : byDefault().visible(table, rules);
   }
 
+  /** The fields that a search looks through which names no index. */
+  List<String> searched() {
+    return indexes.isEmpty() ? fields.stream().map(Field::path).toList() : byDefault().paths;
+  }
+
   /** The indexes that read nothing the rules hide. */
   List<SearchIndex> indexes(ReadRules rules) {
     return indexes.stream().filter(index -> index.visible(table, rules)).toList();

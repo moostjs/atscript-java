@@ -39,6 +39,7 @@ const sidebar = [
       { text: 'Saved Table Presets', link: '/tables/presets' },
       { text: 'Tables in Your Own Code', link: '/tables/rows' },
       { text: 'Rows of Many Customers', link: '/tables/owners' },
+      { text: 'Rows Without a Network', link: '/tables/offline' },
       { text: 'Databases', link: '/tables/databases' },
     ],
   },

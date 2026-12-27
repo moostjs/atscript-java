@@ -89,15 +89,35 @@ public final class CurrentAccess<A> {
   }
 
   /** (the user is looked up once for a request, whatever it is about) */
-  @SuppressWarnings("unchecked")
   Permissions<A> permissions() {
+    Permissions<A> out = known();
+    if (out == null) {
+      throw RequestException.unauthorized("Not authorized", "ARBAC_NOT_AUTHORIZED");
+    }
+    return out;
+  }
+
+  /** The id of the user, or null when nobody is signed in, as where an endpoint is open to all. */
+  String userId() {
+    Permissions<A> user = known();
+    return user == null ? null : user.subject().id();
+  }
+
+  /** (null when nobody is signed in) */
+  @SuppressWarnings("unchecked")
+  private Permissions<A> known() {
     RequestAttributes request = RequestContextHolder.getRequestAttributes();
     Object kept =
         request == null ? null : request.getAttribute(KEPT, RequestAttributes.SCOPE_REQUEST);
     if (kept != null) {
       return (Permissions<A>) kept;
     }
-    Permissions<A> out = new Permissions<>(arbac, tables, asked());
+    // (what goes wrong here is an error of the server: to sign in again would not help)
+    Subject<A> user = subject.get();
+    if (user == null) {
+      return null;
+    }
+    Permissions<A> out = new Permissions<>(arbac, tables, user);
     if (request != null) {
       request.setAttribute(KEPT, out, RequestAttributes.SCOPE_REQUEST);
     }
@@ -118,14 +138,5 @@ public final class CurrentAccess<A> {
     if (request != null) {
       request.removeAttribute(KEPT, RequestAttributes.SCOPE_REQUEST);
     }
-  }
-
-  private Subject<A> asked() {
-    // (what goes wrong here is an error of the server: to sign in again would not help)
-    Subject<A> out = subject.get();
-    if (out == null) {
-      throw RequestException.unauthorized("Not authorized", "ARBAC_NOT_AUTHORIZED");
-    }
-    return out;
   }
 }

@@ -104,6 +104,14 @@ public final class ListReader {
     return type;
   }
 
+  /**
+   * What a client may keep of the rows for the time without a network: {@code "seen"}, {@code "all"},
+   * or null for nothing.
+   */
+  public String offline() {
+    return Offline.of(type, key != null);
+  }
+
   /** (a condition of the rules may be about a number inside an object) */
   private void exactInside(AtNode field, String path, int depth) {
     AtNode of = field.type().of() == null ? field : field.type().of();
@@ -359,11 +367,13 @@ public final class ListReader {
     fields.forEach(
         (name, field) -> {
           if (rules.visible(name)) {
-            told.put(
-                name,
-                Map.of(
-                    "sortable", field.meta("ui.dict.sortable") != null,
-                    "filterable", field.meta("ui.dict.filterable") != null));
+            Map<String, Object> one = new LinkedHashMap<>();
+            one.put("sortable", field.meta("ui.dict.sortable") != null);
+            one.put("filterable", field.meta("ui.dict.filterable") != null);
+            if (Offline.ALL.equals(offline()) && searched.contains(name)) {
+              one.put("searchable", true);
+            }
+            told.put(name, one);
           }
         });
     out.put("fields", told);
@@ -377,6 +387,9 @@ public final class ListReader {
             "query", controls(TableMeta.QUERY_CONTROLS),
             "pages", controls(TableMeta.PAGES_CONTROLS),
             "one", TableMeta.ONE_CONTROLS));
+    if (offline() != null) {
+      out.put("offline", offline());
+    }
     return out;
   }
 

@@ -49,6 +49,11 @@ final class SqliteDialect extends Dialect {
 
   private SqliteDialect() {}
 
+  @Override
+  String emptyValues() {
+    return "unknown";
+  }
+
   // ── Connections ───────────────────────────────────────────────────────────
 
   @Override

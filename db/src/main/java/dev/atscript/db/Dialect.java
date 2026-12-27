@@ -59,6 +59,15 @@ abstract class Dialect {
     return false;
   }
 
+  /**
+   * What an empty value is to a filter, for clients that filter rows they keep: {@code "unknown"} when
+   * it meets no {@code $ne}, {@code $nin} and {@code $not}, {@code "unknown-last"} when it comes last in
+   * an ascending order too, null when it is a value like others and comes first.
+   */
+  String emptyValues() {
+    return null;
+  }
+
   // ── Statements ────────────────────────────────────────────────────────────
 
   /** A statement with names in double quotes as the database reads it. */

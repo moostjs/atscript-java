@@ -105,6 +105,11 @@ final class MssqlDialect extends Dialect {
 
   private MssqlDialect() {}
 
+  @Override
+  String emptyValues() {
+    return "unknown";
+  }
+
   private static Map<String, String> zones() {
     try (BufferedReader in =
         new BufferedReader(

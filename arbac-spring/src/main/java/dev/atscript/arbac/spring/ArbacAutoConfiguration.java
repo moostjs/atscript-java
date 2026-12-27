@@ -2,6 +2,7 @@ package dev.atscript.arbac.spring;
 
 import dev.atscript.arbac.Arbac;
 import dev.atscript.spring.AtscriptAutoConfiguration;
+import dev.atscript.spring.OfflineOwner;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
@@ -41,6 +42,13 @@ public class ArbacAutoConfiguration {
   @Bean
   ArbacGuard atscriptArbac(CurrentAccess<?> access) {
     return new ArbacGuard(access);
+  }
+
+  /** Rows a browser keeps are those of the user the roles are asked about. */
+  @Bean
+  @ConditionalOnMissingBean
+  OfflineOwner atscriptOfflineOwner(CurrentAccess<?> access) {
+    return access::userId;
   }
 
   @Configuration(proxyBeanMethods = false)

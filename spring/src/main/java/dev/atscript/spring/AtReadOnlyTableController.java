@@ -84,6 +84,7 @@ public abstract class AtReadOnlyTableController<T extends AtModel> {
   private Embedding embedding;
   private TableGuard guard;
   private boolean readsByPost;
+  private OfflineOwner offlineOwner;
 
   /** Marks the method that describes a table. */
   @Target(ElementType.METHOD)
@@ -304,6 +305,11 @@ public abstract class AtReadOnlyTableController<T extends AtModel> {
     this.translating = translating;
   }
 
+  @Autowired(required = false)
+  void offline(OfflineOwner owner) {
+    this.offlineOwner = owner;
+  }
+
   void readsByPost(boolean all) {
     this.readsByPost = all;
   }
@@ -393,7 +399,8 @@ public abstract class AtReadOnlyTableController<T extends AtModel> {
             ? metas.computeIfAbsent(
                 key(filled() ? path + "\nowner" : path, translation),
                 key -> describe(path, true, rules, actionRules, translation))
-            : describe(path, !varies(request), rules, actionRules, translation));
+            : describe(path, !varies(request), rules, actionRules, translation),
+        offlineOwner);
   }
 
   /** Whether rows get their owner from the server, whatever the client says. */
@@ -475,13 +482,19 @@ public abstract class AtReadOnlyTableController<T extends AtModel> {
         .body(json(body));
   }
 
-  static ResponseEntity<byte[]> served(Served meta) {
+  private static ResponseEntity<byte[]> served(Served meta) {
+    return served(meta, null);
+  }
+
+  /** {@code owner} names whom the answer is for, or is null. */
+  static ResponseEntity<byte[]> served(Served meta, OfflineOwner owner) {
     // (a client asks again each time, and is told when nothing changed)
     return ResponseEntity.ok()
         .contentType(MediaType.APPLICATION_JSON)
         .cacheControl(CacheControl.noCache().cachePrivate())
         .varyBy("Authorization", "Cookie")
         .eTag(meta.etag)
+        .headers(headers -> Keeping.owner(headers, owner))
         .body(meta.json);
   }
 
@@ -539,23 +552,32 @@ public abstract class AtReadOnlyTableController<T extends AtModel> {
   @Endpoint(TableGuard.QUERY)
   @GetMapping("/query")
   public ResponseEntity<byte[]> query(HttpServletRequest request) {
-    Object answer = reader.query(request.getQueryString(), rules(TableGuard.QUERY), lastRules());
+    Keeping keeping = new Keeping(offlineOwner);
+    Object answer =
+        reader.query(request.getQueryString(), rules(TableGuard.QUERY), lastRules(), keeping);
     return answer instanceof Long count
-        ? ResponseEntity.ok().contentType(MediaType.TEXT_PLAIN).body(json(count))
-        : answer(answer);
+        ? ResponseEntity.ok()
+            .contentType(MediaType.TEXT_PLAIN)
+            .headers(keeping::rows)
+            .body(json(count))
+        : answer(answer, keeping);
   }
 
   @Endpoint("pages")
   @GetMapping("/pages")
   public ResponseEntity<byte[]> pages(HttpServletRequest request) {
-    return answer(reader.pages(request.getQueryString(), rules("pages"), lastRules()));
+    Keeping keeping = new Keeping(offlineOwner);
+    return answer(
+        reader.pages(request.getQueryString(), rules("pages"), lastRules(), keeping), keeping);
   }
 
   /** The rows around a point. Only for tables with an index of places. */
   @Endpoint("geo")
   @GetMapping("/geo")
   public ResponseEntity<byte[]> geo(HttpServletRequest request) {
-    return answer(reader.geo(request.getQueryString(), rules("geo"), lastRules()));
+    Keeping keeping = new Keeping(offlineOwner);
+    return answer(
+        reader.geo(request.getQueryString(), rules("geo"), lastRules(), keeping), keeping);
   }
 
   /** {@code GET /query} for a query that is too long for an address: {@code {"q": "…"}}. */
@@ -579,7 +601,10 @@ public abstract class AtReadOnlyTableController<T extends AtModel> {
   @Endpoint(TableGuard.ONE)
   @GetMapping("/one/{id}")
   public ResponseEntity<byte[]> one(@PathVariable("id") String id, HttpServletRequest request) {
-    return answer(reader.one(id, request.getQueryString(), rules(TableGuard.ONE), lastRules()));
+    Keeping keeping = new Keeping(offlineOwner);
+    return answer(
+        reader.one(id, request.getQueryString(), rules(TableGuard.ONE), lastRules(), keeping),
+        keeping);
   }
 
   /** A row that was just inserted, or null when it cannot be shown. */
@@ -602,11 +627,22 @@ public abstract class AtReadOnlyTableController<T extends AtModel> {
   @Endpoint("getOneComposite")
   @GetMapping("/one")
   public ResponseEntity<byte[]> one(HttpServletRequest request) {
-    return answer(reader.one(request.getQueryString(), rules("getOneComposite"), lastRules()));
+    Keeping keeping = new Keeping(offlineOwner);
+    return answer(
+        reader.one(request.getQueryString(), rules("getOneComposite"), lastRules(), keeping),
+        keeping);
   }
 
+  /** An answer without rows a client may keep. */
   static ResponseEntity<byte[]> answer(Object body) {
-    return ResponseEntity.ok().contentType(MediaType.APPLICATION_JSON).body(json(body));
+    return answer(body, new Keeping(null));
+  }
+
+  static ResponseEntity<byte[]> answer(Object body, Keeping keeping) {
+    return ResponseEntity.ok()
+        .contentType(MediaType.APPLICATION_JSON)
+        .headers(keeping::rows)
+        .body(json(body));
   }
 
   static byte[] json(Object value) {

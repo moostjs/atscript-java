@@ -73,6 +73,7 @@ public final class AtTable {
   private final VectorSearch vectors;
   private final boolean sealed;
   private final HostFields host;
+  private final String offline;
   private final RowOwner.Ownership ownership;
   private final Map<String, List<AtColumn>> below = new HashMap<>();
 
@@ -158,6 +159,8 @@ public final class AtTable {
     this.host = new HostFields(this, object(layout.getOrDefault("host", Map.of())));
     this.sealed = columns.values().stream().anyMatch(AtColumn::encrypted);
     this.ownership = RowOwner.Ownership.of(object(layout.get("owner")));
+    // (clients get encrypted fields in plain text; the compiler refuses such a model)
+    this.offline = sealed ? null : Offline.of(type, !primaryKey().isEmpty());
   }
 
   /**
@@ -275,6 +278,14 @@ public final class AtTable {
 
   public List<String> primaryKey() {
     return strings(layout.get("primaryKey"));
+  }
+
+  /**
+   * What a client may keep of the rows for the time without a network: {@code "seen"}, {@code "all"},
+   * or null for nothing.
+   */
+  public String offline() {
+    return offline;
   }
 
   /** The fields clients address rows by. */
