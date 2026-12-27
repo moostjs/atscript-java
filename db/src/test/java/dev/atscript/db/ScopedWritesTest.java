@@ -141,15 +141,29 @@ class ScopedWritesTest {
                       return null;
                     }));
     assertTrue(moved.await(20, TimeUnit.SECONDS));
-    long hit = 0;
+    try {
+      return hit(write);
+    } catch (RequestException e) {
+      // (MariaDB from 11.6.2 on refuses the write instead, and the client sends it again)
+      assertTrue(System.getenv("LIVE_DATABASE").startsWith("jdbc:mariadb:"), e.body().toString());
+      assertEquals("SERIALIZATION_FAILURE", e.body().get("code"));
+      other.get(20, TimeUnit.SECONDS);
+      return hit(write);
+    } finally {
+      other.get(20, TimeUnit.SECONDS);
+    }
+  }
+
+  private static long hit(Supplier<Map<String, Object>> write) {
     try {
       Map<String, Object> answer = write.get();
-      hit = ((Number) answer.getOrDefault("matchedCount", answer.get("deletedCount"))).longValue();
+      return ((Number) answer.getOrDefault("matchedCount", answer.get("deletedCount"))).longValue();
     } catch (RequestException e) {
-      assertEquals(404, e.status());
+      if (e.status() != 404) {
+        throw e;
+      }
+      return 0;
     }
-    other.get(20, TimeUnit.SECONDS);
-    return hit;
   }
 
   private static long ofTank(Supplier<Map<String, Object>> write) throws Exception {
