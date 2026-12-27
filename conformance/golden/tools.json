@@ -1,0 +1,337 @@
+{
+ "tools": [
+  {
+   "name": "find_animals",
+   "title": "Find animals",
+   "description": "Finds the animals of the practice by name.",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "name": {
+      "type": "string",
+      "minLength": 2,
+      "description": "A part of the name is enough"
+     },
+     "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 50
+     },
+     "kind": {
+      "type": "string",
+      "enum": [
+       "cat",
+       "dog"
+      ]
+     },
+     "weight": {
+      "maxItems": 2,
+      "type": "array",
+      "minItems": 2,
+      "prefixItems": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "number"
+       }
+      ]
+     },
+     "born": {
+      "type": "object",
+      "properties": {
+       "after": {
+        "type": "integer"
+       },
+       "before": {
+        "type": "integer"
+       }
+      },
+      "additionalProperties": false
+     }
+    },
+    "required": [
+     "name"
+    ],
+    "additionalProperties": false,
+    "title": "Find animals",
+    "description": "Finds the animals of the practice by name."
+   },
+   "outputSchema": {
+    "type": "object",
+    "properties": {
+     "rows": {
+      "type": "array",
+      "items": {
+       "$ref": "#/$defs/FoundAnimal"
+      }
+     },
+     "total": {
+      "type": "integer"
+     }
+    },
+    "required": [
+     "rows",
+     "total"
+    ],
+    "additionalProperties": false,
+    "$defs": {
+     "FoundAnimal": {
+      "type": "object",
+      "properties": {
+       "id": {
+        "type": "string",
+        "pattern": "^(?:0|-?[1-9]\\d{0,18})$"
+       },
+       "name": {
+        "type": "string"
+       },
+       "kind": {
+        "type": "string",
+        "enum": [
+         "cat",
+         "dog"
+        ]
+       },
+       "owner": {
+        "type": [
+         "string",
+         "null"
+        ]
+       },
+       "weight": {
+        "type": [
+         "string",
+         "null"
+        ],
+        "pattern": "^[+-]?\\d+(\\.\\d+)?$"
+       }
+      },
+      "required": [
+       "id",
+       "name",
+       "kind"
+      ],
+      "additionalProperties": false
+     }
+    }
+   },
+   "annotations": {
+    "readOnlyHint": true
+   }
+  },
+  {
+   "name": "say",
+   "title": "Find animals",
+   "description": "Fails as it is told",
+   "inputSchema": {
+    "type": "object",
+    "properties": {
+     "name": {
+      "type": "string",
+      "minLength": 2,
+      "description": "A part of the name is enough"
+     },
+     "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 50
+     },
+     "kind": {
+      "type": "string",
+      "enum": [
+       "cat",
+       "dog"
+      ]
+     },
+     "weight": {
+      "maxItems": 2,
+      "type": "array",
+      "minItems": 2,
+      "prefixItems": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "number"
+       }
+      ]
+     },
+     "born": {
+      "type": "object",
+      "properties": {
+       "after": {
+        "type": "integer"
+       },
+       "before": {
+        "type": "integer"
+       }
+      },
+      "additionalProperties": false
+     }
+    },
+    "required": [
+     "name"
+    ],
+    "additionalProperties": false,
+    "title": "Find animals",
+    "description": "Finds the animals of the practice by name."
+   },
+   "annotations": {}
+  }
+ ],
+ "calls": [
+  {
+   "name": "find_animals",
+   "input": {
+    "name": "Rex",
+    "limit": 3
+   },
+   "answer": {
+    "content": [
+     {
+      "type": "text",
+      "text": "{\"rows\":[{\"id\":\"9007199254740993\",\"name\":\"Rex\",\"kind\":\"cat\",\"weight\":\"4.20\"}],\"total\":1}"
+     }
+    ],
+    "structuredContent": {
+     "rows": [
+      {
+       "id": "9007199254740993",
+       "name": "Rex",
+       "kind": "cat",
+       "weight": "4.20"
+      }
+     ],
+     "total": 1
+    }
+   }
+  },
+  {
+   "name": "find_animals",
+   "input": {
+    "name": "wrong"
+   },
+   "answer": {
+    "content": [
+     {
+      "type": "text",
+      "text": "Internal error"
+     }
+    ],
+    "isError": true
+   }
+  },
+  {
+   "name": "find_animals",
+   "input": {
+    "name": "R",
+    "limit": 99
+   },
+   "answer": {
+    "content": [
+     {
+      "type": "text",
+      "text": "name: Expected minimum length of 2 characters, got 1 characters\nlimit: Expected maximum 50, got 99"
+     }
+    ],
+    "isError": true
+   }
+  },
+  {
+   "name": "find_animals",
+   "input": {
+    "name": "Rex",
+    "nick": "x"
+   },
+   "answer": {
+    "content": [
+     {
+      "type": "text",
+      "text": "nick: Unexpected property"
+     }
+    ],
+    "isError": true
+   }
+  },
+  {
+   "name": "find_animals",
+   "input": {
+    "name": "Rex",
+    "weight": [
+     1
+    ]
+   },
+   "answer": {
+    "content": [
+     {
+      "type": "text",
+      "text": "weight: Expected array of length 2"
+     }
+    ],
+    "isError": true
+   }
+  },
+  {
+   "name": "find_animals",
+   "input": {},
+   "answer": {
+    "content": [
+     {
+      "type": "text",
+      "text": "name: Expected string, got undefined"
+     }
+    ],
+    "isError": true
+   }
+  },
+  {
+   "name": "say",
+   "input": {
+    "name": "Ann"
+   },
+   "answer": {
+    "content": [
+     {
+      "type": "text",
+      "text": "Hello Ann"
+     }
+    ]
+   }
+  },
+  {
+   "name": "say",
+   "input": {
+    "name": "tool"
+   },
+   "answer": {
+    "content": [
+     {
+      "type": "text",
+      "text": "DAY_FULL: The day is full"
+     },
+     {
+      "type": "text",
+      "text": "{\"next\":\"2027-01-04\"}"
+     }
+    ],
+    "isError": true
+   }
+  },
+  {
+   "name": "say",
+   "input": {
+    "name": "bug"
+   },
+   "answer": {
+    "content": [
+     {
+      "type": "text",
+      "text": "Internal error"
+     }
+    ],
+    "isError": true
+   }
+  }
+ ]
+}

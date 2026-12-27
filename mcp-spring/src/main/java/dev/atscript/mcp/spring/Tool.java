@@ -9,6 +9,7 @@ import dev.atscript.db.RequestException;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
@@ -123,7 +124,33 @@ final class Tool {
   }
 
   private static Map<String, Object> schema(AtNode type) {
-    return type.jsonSchema();
+    @SuppressWarnings("unchecked")
+    Map<String, Object> out = (Map<String, Object>) withPrefixItems(type.toolSchema());
+    return out;
+  }
+
+  /**
+   * A tuple with its items in {@code prefixItems}, as JSON Schema has it since 2020: a client refuses
+   * the whole tool for the older form. {@code maxItems} is there already and ends the list.
+   */
+  private static Object withPrefixItems(Object schema) {
+    if (schema instanceof List<?> list) {
+      return list.stream().map(Tool::withPrefixItems).toList();
+    }
+    if (!(schema instanceof Map<?, ?> object)) {
+      return schema;
+    }
+    boolean tuple = object.get("items") instanceof List<?>;
+    Map<String, Object> out = new LinkedHashMap<>();
+    object.forEach(
+        (key, value) -> {
+          if (tuple && key.equals("items")) {
+            out.put("prefixItems", withPrefixItems(value));
+          } else if (!tuple || !key.equals("additionalItems")) {
+            out.put((String) key, withPrefixItems(value));
+          }
+        });
+    return out;
   }
 
   // ── A call ────────────────────────────────────────────────────────────────
@@ -148,6 +175,11 @@ final class Tool {
 
   private Answer answer(Object result) {
     if (result == null) {
+      if (output != null) {
+        // (the assistant was told that there is always one)
+        LOG.error("The tool \"{}\" returned null, not {}", name, output.node().id());
+        return Answer.refused(UNEXPECTED);
+      }
       return new Answer(List.of(""), null, false);
     }
     if (result instanceof String text) {

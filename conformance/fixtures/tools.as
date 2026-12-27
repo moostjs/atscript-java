@@ -12,6 +12,9 @@ export interface FindAnimals {
 
     kind?: 'cat' | 'dog'
 
+    // (from and to, in kilograms)
+    weight?: [number, number]
+
     born?: {
         after?: number.timestamp
         before?: number.timestamp

@@ -83,25 +83,35 @@ class ConformanceTest {
   Stream<DynamicTest> describes() throws IOException {
     return corpora()
         .filter(dir -> Files.exists(dir.resolve("json-schema.json")))
-        .map(dir -> DynamicTest.dynamicTest(dir.getFileName().toString(), () -> describes(dir)));
+        .flatMap(
+            dir ->
+                Stream.of("json-schema.json", "tool-schema.json")
+                    .map(
+                        file ->
+                            DynamicTest.dynamicTest(
+                                dir.getFileName() + " " + file, () -> describes(dir, file))));
   }
 
-  private static void describes(Path dir) throws IOException {
+  private static String text(Path file) {
+    try {
+      return Files.readString(file);
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
+  }
+
+  private static void describes(Path dir, String golden) throws IOException {
     AtGraph graph =
         AtGraph.parse(Files.readString(dir.resolve("graph.json")))
             .with(
-                () -> {
-                  try {
-                    return Files.readString(dir.resolve("schemas.json"));
-                  } catch (IOException e) {
-                    throw new UncheckedIOException(e);
-                  }
-                });
+                () -> text(dir.resolve("schemas.json")), () -> text(dir.resolve("tool-schemas.json")));
     List<String> wrong = new ArrayList<>();
     int count = 0;
-    for (Map.Entry<String, Object> file : read(dir.resolve("json-schema.json")).entrySet()) {
+    for (Map.Entry<String, Object> file : read(dir.resolve(golden)).entrySet()) {
       for (Map.Entry<?, ?> type : ((Map<?, ?>) file.getValue()).entrySet()) {
-        Map<String, Object> made = graph.type(file.getKey(), (String) type.getKey()).jsonSchema();
+        AtNode node = graph.type(file.getKey(), (String) type.getKey());
+        Map<String, Object> made =
+            golden.startsWith("tool") ? node.toolSchema() : node.jsonSchema();
         SameSchema same = new SameSchema((Map<?, ?>) type.getValue(), made);
         count++;
         if (same.difference() != null) {

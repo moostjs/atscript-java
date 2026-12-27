@@ -13,3 +13,5 @@ dependencies {
   testImplementation("org.springframework.boot:spring-boot-starter-test")
   testImplementation("org.springframework.boot:spring-boot-starter-security")
 }
+
+tasks.test { inputs.files("../conformance/golden/tools.json") }

@@ -53,16 +53,23 @@ public final class AtGraph {
 
   /** The same with the JSON Schemas of the types, which are read when they are asked for. */
   public static AtGraph load(Class<?> owner, String resource, String schemas) {
-    return load(owner, resource).with(() -> text(owner, schemas));
+    return load(owner, resource).with(() -> text(owner, schemas), null);
   }
 
-  AtGraph with(Supplier<String> schemas) {
+  /** The same with the schemas of what AI assistants give to tools. */
+  public static AtGraph load(Class<?> owner, String resource, String schemas, String toolSchemas) {
+    return load(owner, resource).with(() -> text(owner, schemas), () -> text(owner, toolSchemas));
+  }
+
+  AtGraph with(Supplier<String> schemas, Supplier<String> toolSchemas) {
     JsonSchemas all = new JsonSchemas(schemas);
+    JsonSchemas ofTools = toolSchemas == null ? null : new JsonSchemas(toolSchemas);
     files.forEach(
         (file, types) ->
             types.forEach(
                 (name, node) -> {
                   node.schemas = all;
+                  node.toolSchemas = ofTools;
                   node.schemaName = file + "#" + name;
                 }));
     return this;

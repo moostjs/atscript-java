@@ -3,7 +3,7 @@ import path from 'node:path'
 
 import { dumpGraph, loadModels, type TLoadOptions } from './graph.ts'
 import { GENERATED_HEADER, renderJava, type TJavaOptions } from './render.ts'
-import { jsonSchemas } from './schemas.ts'
+import { jsonSchemas, TOOL_INPUT } from './schemas.ts'
 import type { TDbRuntime } from './tables.ts'
 
 export interface TGenerateOptions extends TLoadOptions, TJavaOptions {
@@ -18,7 +18,7 @@ export interface TGenerateOptions extends TLoadOptions, TJavaOptions {
 /** Generates the Java classes of the models, and removes the ones of models that are gone. */
 export async function generateJava(options: TGenerateOptions): Promise<string[]> {
   const models = await loadModels(options)
-  const files = renderJava(dumpGraph(models, options.runtime), { ...options, schemas: jsonSchemas(models) })
+  const files = renderJava(dumpGraph(models, options.runtime), { ...options, schemas: jsonSchemas(models), toolSchemas: jsonSchemas(models, TOOL_INPUT) })
   const written = new Set<string>()
   for (const file of files) {
     const dir = file.resource ? (options.resourcesDir ?? options.outDir) : options.outDir

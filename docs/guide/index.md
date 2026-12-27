@@ -68,6 +68,7 @@ The libraries are in Maven Central:
 | `dev.atscript:atscript-spring-boot-starter` | controllers, validation, actions, JSON Schema and OpenAPI |
 | `dev.atscript:atscript-arbac-spring-boot-starter` | [roles](/access/) that decide what each user may see and do |
 | `dev.atscript:atscript-workflow-spring-boot-starter` | [workflows](/workflows/), as forms in several steps |
+| `dev.atscript:atscript-mcp-spring-boot-starter` | [tools for AI assistants](/assistants/), over MCP |
 | `dev.atscript:atscript-auth-spring-boot-starter` | [users who sign in](/users/), with passwords, second factors, passkeys and invitations |
 | `dev.atscript:atscript-db` | tables without Spring |
 | `dev.atscript:atscript-runtime` | types, validation and JSON alone |

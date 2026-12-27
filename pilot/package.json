@@ -5,7 +5,8 @@
   "scripts": {
     "seed": "node seed.ts",
     "dev": "vite client",
-    "e2e": "node client/e2e.mjs"
+    "e2e": "node client/e2e.mjs",
+    "e2e:tools": "node client/tools-e2e.mjs"
   },
   "devDependencies": {
     "@atscript/core": "0.2.68",
@@ -21,6 +22,7 @@
     "@atscript/vue-form": "0.1.255",
     "@atscript/vue-table": "0.1.255",
     "@atscript/vue-wf": "0.1.255",
+    "@modelcontextprotocol/client": "^2.6.0",
     "@tanstack/vue-virtual": "^3.13.0",
     "@uniqu/core": "0.6.3",
     "@unocss/preset-icons": "^66.7.0",

@@ -3,7 +3,7 @@ name: atscript-java
 description: >-
   Use for Spring Boot apps with the dev.atscript libraries (Atscript for Java):
   Gradle plugin dev.atscript, atscript-maven-plugin, atscript-spring-boot-starter
-  and the arbac, auth and workflow starters, npm @atscript/java, .as models in
+  and the arbac, auth, workflow and mcp starters, npm @atscript/java, .as models in
   src/main/atscript, "cannot find symbol" on generated classes. Covers
   generated records (TYPE, parseJson, ValidationException, Translator),
   AtTableController, AtReadOnlyTableController, AtListController,
@@ -11,7 +11,7 @@ description: >-
   WriteRules, ActionRules, Arbac, Role, Scope, Access, Grant, CurrentAccess,
   CurrentSubject, UserTable, rowOwner, @ArbacResource, @ArbacAction, @ArbacPublic,
   AtSignIn, AtAuthController, Users, Sessions, Passkeys, Factors, @AtWorkflows, @AtFlow,
-  @AtStep, AtWorkflowController, HeldStates, FieldCipher, Embedding, springdoc.
+  @AtStep, AtWorkflowController, FieldCipher, Embedding, @AtTool (MCP), springdoc.
   Out of scope: .as syntax, @meta.*, @expect.* (skill atscript); @db.*, query
   URLs, asc db sync (atscript-db); browser forms and tables (atscript-ui);
   TypeScript servers.
@@ -37,10 +37,11 @@ npx skills add moostjs/atscript-ui   # @ui.*, @wf.*, Vue and React components
 | roles | `atscript-arbac-spring-boot-starter` |
 | users who sign in | `atscript-auth-spring-boot-starter` (brings the workflow starter and Spring Security) |
 | forms in several steps | `atscript-workflow-spring-boot-starter` |
+| tools for AI assistants (MCP) | `atscript-mcp-spring-boot-starter` |
 | generating the classes | Gradle plugin `dev.atscript`, or `atscript-maven-plugin`, and npm `@atscript/java` |
 | tables, or only types, without Spring | `atscript-db`, `atscript-runtime` |
 
-The arbac, auth and workflow starters bring the first one. The database driver and `spring-boot-starter-jdbc` (or `-mongodb`) are extra: [setup.md](references/setup.md).
+The arbac, auth, workflow and mcp starters bring the first one. The database driver and `spring-boot-starter-jdbc` (or `-mongodb`) are extra: [setup.md](references/setup.md).
 
 ## Quick start
 
@@ -112,6 +113,7 @@ After each change of a model with a table: build (makes the records), then `asc 
 | `dev.atscript.auth.spring` | `AtSignIn`, `AtAuthController`, `AtscriptSignIn`, `Factors`, `SignInMessage`, `SignInState`, `Counters`, … |
 | `dev.atscript.workflow` | `Flow`, `StepRun`, `Pause`, `Finish`, `Go`, `FormInput`, `Outlet`, `HeldStates`, `TableStates`, `StateStrategy`, `WorkflowTrigger` |
 | `dev.atscript.workflow.spring` | `AtWorkflowController`, `@AtWorkflows`, `@AtFlow`, `@AtStep`, `@StepInput` |
+| `dev.atscript.mcp.spring` | `@AtTool`, `ToolException` |
 
 ## References: load only what you need
 
@@ -130,6 +132,7 @@ After each change of a model with a table: build (makes the records), then `asc 
 | Users | [users.md](references/users.md) | setting up sign-in: models, beans, security, first user; managing users and tokens in code; going live |
 | Sign-in | [sign-in.md](references/sign-in.md) | overriding `AtSignIn`: second factors, recovery, sign-up, invitations, messages, own forms |
 | Workflows | [workflows.md](references/workflows.md) | a form in several steps, an approval, a link in an email |
+| Assistants | [assistants.md](references/assistants.md) | tools for Claude, ChatGPT and others over MCP: `@AtTool`; Spring AI |
 | Presets, OpenAPI | [presets-openapi.md](references/presets-openapi.md) | users save table views; Swagger UI, JSON Schema |
 
 Documentation: https://java.atscript.dev (all of it as text: https://java.atscript.dev/llms-full.txt). Source and a small complete app: https://github.com/moostjs/atscript-java/tree/main/example. A large one: https://github.com/moostjs/atscript-java-demo.

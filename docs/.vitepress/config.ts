@@ -76,6 +76,10 @@ const sidebar = [
     ],
   },
   {
+    text: 'AI Assistants',
+    items: [{ text: 'Tools (MCP)', link: '/assistants/' }],
+  },
+  {
     text: 'Reference',
     items: [{ text: 'Settings', link: '/reference/settings' }],
   },

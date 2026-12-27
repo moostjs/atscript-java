@@ -11,6 +11,8 @@ export interface TJavaOptions {
   package: string
   /** The JSON Schemas of the types, for `jsonSchema()` in Java. */
   schemas?: TJsonSchemas
+  /** The same for what AI assistants give to tools. */
+  toolSchemas?: TJsonSchemas
 }
 
 export interface TJavaFile {
@@ -23,6 +25,7 @@ export interface TJavaFile {
 export const MODELS_CLASS = 'AtscriptModels'
 export const MODELS_RESOURCE = 'atscript-models.json'
 export const SCHEMAS_RESOURCE = 'atscript-schemas.json'
+export const TOOL_SCHEMAS_RESOURCE = 'atscript-tool-schemas.json'
 export const GENERATED_HEADER = '// Generated from Atscript models. Changes are lost.'
 
 /** A class to generate. */
@@ -96,6 +99,7 @@ class Renderer {
   private readonly graph: TGraph
   private readonly root: string
   private readonly schemas?: TJsonSchemas
+  private readonly toolSchemas?: TJsonSchemas
   private readonly classes: TClass[] = []
   private readonly byNode = new Map<number, TClass>()
   private readonly byDef = new Map<number, TClass>()
@@ -114,6 +118,7 @@ class Renderer {
     this.graph = graph
     this.root = options.package
     this.schemas = options.schemas
+    this.toolSchemas = options.toolSchemas
     const firsts = new Map<number, number>()
     this.canonical = graph.defs.map((def, i) => {
       if (def.cut === undefined) {
@@ -162,8 +167,8 @@ class Renderer {
       { path: `${dir}/${MODELS_CLASS}.java`, content: this.modelsClass() },
       { path: `${dir}/${MODELS_RESOURCE}`, content: `${JSON.stringify(this.graph)}\n`, resource: true }
     )
-    if (this.schemas) {
-      files.push({ path: `${dir}/${SCHEMAS_RESOURCE}`, content: `${JSON.stringify(this.schemas)}\n`, resource: true })
+    for (const [resource, schemas] of [[SCHEMAS_RESOURCE, this.schemas], [TOOL_SCHEMAS_RESOURCE, this.toolSchemas]] as const) {
+      if (schemas) files.push({ path: `${dir}/${resource}`, content: `${JSON.stringify(schemas)}\n`, resource: true })
     }
     return files
   }
@@ -177,7 +182,7 @@ class Renderer {
       '',
       '/** The Atscript models of this package and the ones below it. */',
       `public final class ${MODELS_CLASS} {`,
-      `  public static final AtGraph GRAPH = AtGraph.load(${MODELS_CLASS}.class, ${quote(MODELS_RESOURCE)}, ${quote(SCHEMAS_RESOURCE)});`,
+      `  public static final AtGraph GRAPH = AtGraph.load(${MODELS_CLASS}.class, ${quote(MODELS_RESOURCE)}, ${quote(SCHEMAS_RESOURCE)}, ${quote(TOOL_SCHEMAS_RESOURCE)});`,
       '',
       `  private ${MODELS_CLASS}() {}`,
       '}',
