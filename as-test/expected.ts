@@ -123,7 +123,7 @@ export const EXPECTED: Expected[] = [
   },
   {
     kind: 'inside',
-    why: 'the roles of `@aooth/arbac-moost` on two tables of the TypeScript server; those of Java are compared by `conformance/arbac-*.ts`',
-    tests: ['196.1', '196.2', '196.3', '196.4', '196.5', '200.4'],
+    why: 'the roles of `@aooth/arbac-moost` on some tables of the TypeScript server; those of Java are compared by `conformance/arbac-*.ts`',
+    tests: ['196.1', '196.2', '196.3', '196.4', '196.5', '200.4', '202.3a'],
   },
 ]

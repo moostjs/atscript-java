@@ -139,7 +139,7 @@ final class SqlRows extends RowSource {
   @Override
   long count(Condition where, Ranking near, long reach) {
     Sql rows = near.select("", rowsOf((Sql) where));
-    return database.count(new Sql("SELECT COUNT(*) AS cnt" + rows.text(), rows.params()));
+    return database.count(new Sql("SELECT COUNT(*) AS \"cnt\"" + rows.text(), rows.params()));
   }
 
   private Sql rowsOf(Sql where) {

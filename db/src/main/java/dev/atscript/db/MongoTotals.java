@@ -17,6 +17,8 @@ final class MongoTotals {
   private static final String MADE = "__atscript_made";
   /** Before the name of a sum: how many values it is of. */
   private static final String VALUES = "__as_n_";
+  /** Before the number of a key without letter case: the text shown for the group. */
+  private static final String SPELLING = "__as_v_k";
 
   /** The times a calendar is known for: from 1970-01-02 to the year 3000. */
   private static final double FIRST_TIME = 864e5;
@@ -75,11 +77,20 @@ final class MongoTotals {
   private List<Document> groups(List<Document> from, boolean computed) {
     List<Document> out = new ArrayList<>(from);
     Document id = new Document();
+    Document spellings = new Document();
     Document fields = new Document("_id", 0);
     for (int i = 0; i < level.groupBy.size(); i++) {
       String key = level.groupBy.get(i);
       Bucket bucket = level.buckets.get(key);
-      String name = bucket == null ? level.source(key).column().name() : name(key);
+      AtColumn column = bucket == null ? level.source(key).column() : null;
+      String name = bucket == null ? column.name() : name(key);
+      if (bucket == null && ignoresCase(column)) {
+        id.put("k" + i, SmallLetters.of("$" + name));
+        // (the smallest: the same one for the same rows, in whatever order they are read)
+        spellings.put(SPELLING + i, new Document("$min", MongoExpr.orNull("$" + name)));
+        fields.put(name, "$" + SPELLING + i);
+        continue;
+      }
       id.put("k" + i, bucket == null ? MongoExpr.orNull("$" + name) : bucket(bucket));
       fields.put(name, "$_id.k" + i);
     }
@@ -88,13 +99,14 @@ final class MongoTotals {
       out.add(new Document("$group", group));
       return out;
     }
+    group.putAll(spellings);
     if (!level.picks.isEmpty()) {
       out.addAll(MongoOrder.stages(by(level.rowOrder)));
     }
     Document none = new Document(MADE, 0);
     for (Computed one : level.functions) {
-      List<String> of = one.of().stream().map(column -> "$" + column.name()).toList();
-      function(one, of.size() == 1 ? operand(one, of.get(0)) : of, group, fields);
+      List<Object> of = one.of().stream().map(column -> operand(one, column)).toList();
+      function(one, of.size() == 1 ? of.get(0) : of, group, fields);
       none.put(name(one.alias()), one.fn().startsWith("count") ? 0 : null);
     }
     for (Computed one : level.overExpressions) {
@@ -138,14 +150,23 @@ final class MongoTotals {
     return out;
   }
 
+  /** Whether texts that differ in letter case only are one value, as they are to a filter. */
+  private static boolean ignoresCase(AtColumn column) {
+    return column.collate().equals("nocase");
+  }
+
   private String name(String alias) {
     return level.computed.get(alias).column().name();
   }
 
   /** What a function reads of a document: an exact sum needs decimals. */
-  private static Object operand(Computed one, String of) {
+  private static Object operand(Computed one, AtColumn column) {
+    String of = "$" + column.name();
+    if (one.fn().equals("countDistinct") && ignoresCase(column)) {
+      return SmallLetters.of(of);
+    }
     boolean adds = one.fn().equals("sum") || one.fn().equals("avg");
-    String design = one.of().get(0).design();
+    String design = column.design();
     return adds && (design.equals("decimal") || design.equals("long"))
         ? MongoExpr.converted(of, "decimal")
         : of;

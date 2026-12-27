@@ -42,6 +42,7 @@ class MongoTest {
   private static AtTable books;
   private static AtTable jots;
   private static AtTable tasks;
+  private static AtTable swatches;
   private static boolean alone;
 
   @BeforeAll
@@ -52,6 +53,7 @@ class MongoTest {
     books = AtTable.of(graph.type("library.as", "Book"));
     jots = AtTable.of(graph.type("mongo.as", "Jot"));
     tasks = AtTable.of(graph.type("orders.as", "Task"));
+    swatches = AtTable.of(graph.type("swatches.as", "Swatch"));
     address = TableReaderTest.address("0");
     client = MongoClients.create(address);
     database = new MongoDatabase(client, address.getDatabase(), TableReaderTest.CIPHER);
@@ -82,6 +84,40 @@ class MongoTest {
   private static Map<String, Object> read(int id) {
     return new TableReader(authors, database)
         .one(String.valueOf(id), "$with=books($sort=title)", ReadRules.ALL);
+  }
+
+  /** (letters beyond a to z: MongoDB makes no small ones of them) */
+  @Test
+  void groupsWithoutLetterCaseInAnyAlphabet() {
+    var raw = client.getDatabase(address.getDatabase()).getCollection(swatches.name());
+    List<String> colors =
+        List.of("École", "école", "ÉCOLE", "Ecole", "ΟΔΟΣ", "οδος", "Ёлка", "ёЛКА", "Ⴀx", "ⴀX", "STRASSE", "straße");
+    try {
+      for (int i = 0; i < colors.size(); i++) {
+        raw.insertOne(
+            new Document("id", FIRST + i)
+                .append("brand", i % 2 == 0 ? "b" : "B")
+                .append("colour", colors.get(i))
+                .append("size", "mongo-test"));
+      }
+      TableReader reader = new TableReader(swatches, database);
+      String all = "size='mongo-test'&$select=";
+      Map<Object, Object> groups = new LinkedHashMap<>();
+      for (Object row :
+          (List<?>) reader.query(all + "color,count(*):n&$groupBy=color", ReadRules.ALL)) {
+        groups.put(((Map<?, ?>) row).get("color"), ((Map<?, ?>) row).get("n"));
+      }
+      // (the smallest spelling of each; an accent is another letter, and so is ß)
+      assertEquals(
+          Map.of("ÉCOLE", 3L, "Ecole", 1L, "ΟΔΟΣ", 2L, "Ёлка", 2L, "Ⴀx", 2L, "STRASSE", 1L, "straße", 1L),
+          groups);
+      assertEquals(
+          List.of(Map.of("colors", 7L, "both", 11L)),
+          reader.query(
+              all + "countDistinct(color):colors,countDistinct(brand,color):both", ReadRules.ALL));
+    } finally {
+      raw.deleteMany(new Document("size", "mongo-test"));
+    }
   }
 
   /** An empty object, where another row has none, would tell that its write-only field has a value. */
