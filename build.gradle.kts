@@ -20,6 +20,8 @@ subprojects {
     }
     tasks.withType<Test>().configureEach {
       useJUnitPlatform()
+      // (the free port is one of this address then: another program cannot have it there, and answer)
+      systemProperty("server.address", "127.0.0.1")
       // On another Java than the one of the build: -Ptests.java=17
       providers.gradleProperty("tests.java").orNull?.let {
         val tools = project.extensions.getByType<JavaToolchainService>()
