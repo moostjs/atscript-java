@@ -26,6 +26,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -288,13 +289,18 @@ class TableReaderTest {
             ((Number) answer.get(1)).intValue() == 0
                 ? List.of()
                 : (List<?>) object(entry.getValue()).get("rows");
-        String got = answer(reader, request);
+        List<String> kept = new ArrayList<>();
+        String got = answer(reader, request, kept::add);
         String body = (String) bodies.get(((Number) answer.get(4)).intValue());
         if (differsOnPurpose(answer.get(2) + " " + body, got)
             || live instanceof MongoDatabase
                 && betterOnMongo(request, answer.get(2) + " " + body, got)) {
           intended++;
           continue;
+        }
+        List<?> mayKeep = answer.subList(6, answer.size());
+        if (got.startsWith("200 ") && !mayKeep.equals(kept)) {
+          wrong.add(entry.getKey() + " " + request + "\n  may be kept " + mayKeep + ", got " + kept);
         }
         // (rows nobody asked an order for come in any; what an index finds is in order)
         boolean anyOrder =
@@ -569,23 +575,29 @@ class TableReaderTest {
   }
 
   static String answer(TableReader reader, String request) {
+    return answer(reader, request, kept -> {});
+  }
+
+  private static String answer(TableReader reader, String request, Consumer<String> kept) {
     int mark = request.indexOf('?');
     String path = mark < 0 ? request : request.substring(0, mark);
     String query = mark < 0 ? null : request.substring(mark + 1);
     try {
       Object body =
           switch (path) {
-            case "query" -> reader.query(query, ReadRules.ALL);
-            case "pages" -> reader.pages(query, ReadRules.ALL);
-            case "one" -> reader.one(query, ReadRules.ALL);
-            case "geo" -> reader.geo(query, ReadRules.ALL, ActionRules.ALL);
+            case "query" -> reader.query(query, ReadRules.ALL, ActionRules.ALL, kept);
+            case "pages" -> reader.pages(query, ReadRules.ALL, ActionRules.ALL, kept);
+            case "one" -> reader.one(query, ReadRules.ALL, ActionRules.ALL, kept);
+            case "geo" -> reader.geo(query, ReadRules.ALL, ActionRules.ALL, kept);
             default ->
                 reader.one(
                     URLDecoder.decode(
                         path.substring("one/".length()).replace("+", "%2B"),
                         StandardCharsets.UTF_8),
                     query,
-                    ReadRules.ALL);
+                    ReadRules.ALL,
+                    ActionRules.ALL,
+                    kept);
           };
       return "200 " + AtJson.write(body);
     } catch (MongoException e) {

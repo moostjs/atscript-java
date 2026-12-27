@@ -1,4 +1,5 @@
 @db.table 'places'
+@db.http.offline 'all'
 export interface Place {
     @meta.id
     @db.default.increment

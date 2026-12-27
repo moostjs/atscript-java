@@ -9,8 +9,9 @@
 | 3 | An answer with `$with` is kept only if every table in it is marked, the one between two tables too. |
 | 4 | Values added by `decorateRows` are kept with the rows. |
 | 5 | The browser app has to call `offline.setUser(id)` after sign-in and `await offline.setUser(null)` at sign-out. |
-| 6 | One bean `OfflineOwner` names the user on the server, for all tables and lists. The roles starter brings one that gives the user id: declare your own only without roles, or when the id is not all, as with several customers. Return everything that decides which rows somebody sees: `tenant + ":" + user`. Browsers get a hash and delete rows of somebody else. |
-| 7 | API on another domain: expose the headers `ETag`, `Atscript-Offline`, `Atscript-Offline-Owner` in the CORS settings, or nothing is kept. |
+| 6 | With `createAuthedFetch()` of `@aooth/auth/client`: throw in `onRefreshError`, or a refresh that fails for a moment deletes all rows on the device. |
+| 7 | One bean `OfflineOwner` names the user on the server, for all tables and lists. The roles starter brings one that gives the user id: declare your own only without roles, or when the id is not all, as with several customers. Return everything that decides which rows somebody sees: `tenant + ":" + user`. Browsers get a hash and delete rows of somebody else. |
+| 8 | API on another domain: expose the headers `ETag`, `Atscript-Offline`, `Atscript-Offline-Owner` in the CORS settings, or nothing is kept. |
 
 ```java
 @Bean

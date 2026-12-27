@@ -32,7 +32,7 @@ Object label = Customer.TYPE.node().prop("email").meta("meta.label");   // null 
 | 3 | The constructor of a record checks nothing. What reads JSON does: `parse`, `parseJson`, `@RequestBody`, and each write of a table. |
 | 4 | Do not add Bean Validation or `@Valid` for a model: a record as `@RequestBody` is validated while it is read, and answered with 400 and `errors` with paths, which forms show at their fields. |
 | 5 | For a check of your own throw `new ValidationException(List.of(ValidationError.of("email", "Already booked")))`: the same 400. |
-| 6 | An unknown property is an error by default. `ValidatorOptions.DEFAULT.unknownProps(UnknownProps.STRIP)` removes it from the map that was passed in. `@expect.unknownProps 'strip'` in the model does so for one object, whatever the options say; with `'ignore'` the field stays, and the record of that type has it in the component `others` (`Map<String, Object>`). |
+| 6 | An unknown property is an error by default. `ValidatorOptions.DEFAULT.unknownProps(UnknownProps.STRIP)` removes it from the map that was passed in. `@expect.unknownProps 'strip'` in the model does so for one object, whatever the options say; with `'ignore'` the field stays, and the record of that type has it in the component `others` (`Map<String, Object>`). Above a table `'ignore'` fails the build; on an object with `@db.json` it is fine. |
 | 7 | To check a change of some fields: `.partial(Partial.TOP)`, or `DEEP`. By default 10 errors are collected: `.errorLimit(n)`. |
 | 8 | Options go to `X.TYPE.node().validator(options)`; `X.TYPE.validator()` has the default ones. |
 | 9 | `Normalizer.normalize(node, value)` applies `@normalize.*` where you validate yourself. |

@@ -93,6 +93,11 @@ export const EXPECTED: Expected[] = [
   },
   {
     kind: 'inside',
+    why: 'a model changed while the server runs: the build refuses it in Java, by the same check',
+    tests: ['205.4'],
+  },
+  {
+    kind: 'inside',
     why: 'the filter a search becomes, before it is SQL',
     tests: ['181.1', '181.2', '181.3', '181.4', '181.5', '181.6', '181.8', '181.9'],
   },

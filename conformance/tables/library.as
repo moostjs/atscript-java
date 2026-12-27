@@ -34,6 +34,7 @@ export interface Author {
 @db.table 'books'
 @db.schema 'library'
 @db.depth.limit 2
+@db.http.offline 'all'
 export interface Book {
     @meta.id
     @db.default.uuid
@@ -68,6 +69,7 @@ export interface Book {
 
 @db.table 'tags'
 @db.depth.limit 1
+@db.http.offline
 export interface Tag {
     @meta.id
     code: string
@@ -108,6 +110,7 @@ export interface Shelf {
 
 @db.table 'copies'
 @db.depth.limit 1
+@db.http.offline
 export interface Copy {
     @meta.id
     @db.default.increment

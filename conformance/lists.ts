@@ -8,6 +8,7 @@ import path from 'node:path'
 
 import { AnnotationSpec } from '@atscript/core'
 import * as db from '@atscript/db'
+import dbPlugin from '@atscript/db/plugin'
 import { AsJsonValueHelpController } from '@atscript/moost-db'
 import { MoostHttp } from '@moostjs/event-http'
 import { Controller, Inherit, Moost } from 'moost'
@@ -116,7 +117,7 @@ const requestsOf = (fields: string[]): string[] => {
 const mark = () => new AnnotationSpec({ nodeType: ['prop', 'interface'], description: '' })
 const dict = { searchable: mark(), sortable: mark(), filterable: mark() }
 const plugin = { name: 'ui', config: () => ({ annotations: { ui: { dict } } }) }
-const models = await loadModels({ rootDir: path.join(import.meta.dirname, 'lists'), plugins: [plugin] })
+const models = await loadModels({ rootDir: path.join(import.meta.dirname, 'lists'), plugins: [dbPlugin(), plugin] })
 const types = models.get('values.as')!
 // (the lists are made here, with nothing injected)
 const app = new Moost({ diagnostics: { paramTypes: 'off' } })

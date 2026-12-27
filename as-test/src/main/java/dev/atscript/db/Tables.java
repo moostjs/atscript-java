@@ -64,7 +64,7 @@ public final class Tables {
     parsed.put("insights", Map.of());
     TableReader reader =
         new TableReader(table, database, List.of(), () -> null, (rows, fields) -> {}, null, null);
-    return reader.query(parsed, ReadRules.ALL, ActionRules.ALL);
+    return reader.query(parsed, ReadRules.ALL, ActionRules.ALL, kept -> {});
   }
 
   /** All rows, in the order of the primary key. */
@@ -175,6 +175,23 @@ public final class Tables {
               : " FOR EACH ROW BEGIN IF " + when + " THEN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = '"
                   + words + "'; END IF; END"));
     }
+  }
+
+  /** Sets a column of the row with this id, in the transaction of the caller and past all rules. */
+  public void set(AtTable table, Object id, String field, Object value) {
+    if (database instanceof MongoDatabase mongo) {
+      mongo
+          .collection(table.name())
+          .updateOne(
+              mongo.session(),
+              new Document("id", id),
+              new Document("$set", new Document(field, value)));
+      return;
+    }
+    database.update(
+        new Sql(
+            "UPDATE " + table.quoted() + " SET " + Sql.quote(field) + " = ? WHERE \"id\" = ?",
+            List.of(value, id)));
   }
 
   private void run(String sql) {

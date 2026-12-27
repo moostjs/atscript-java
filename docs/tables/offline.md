@@ -52,6 +52,8 @@ await offline.setUser(user.id) // after sign-in
 await offline.setUser(null)    // at sign-out: deletes the rows
 ```
 
+If the app renews its session with `createAuthedFetch()` of `@aooth/auth/client`, throw in `onRefreshError`. Otherwise a refresh that fails for a moment looks like the end of the session, and the browser deletes all rows. There is a [complete example](https://aooth.moost.org/auth/client#offline).
+
 What works without a network, how old the rows can be and what deletes them is described with the client: [Work Offline](https://db.atscript.dev/http/offline).
 
 ## Name the user on the server

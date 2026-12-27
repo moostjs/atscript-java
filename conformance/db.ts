@@ -251,7 +251,9 @@ for (const [name, mount] of paths) {
     const response = answered[i]?.response ?? (await http.request(`/${mount}/${request}`))
     const text = answered[i]?.text ?? (await response!.text())
     const type = response!.headers.get('content-type')
-    answers.push([request, rows.length, response!.status, type, at(bodies, text), statements.map(s => [s.sql, s.params])])
+    const kept = response!.headers.get('atscript-offline')
+    // (last: what a client may keep of the answer, when it may)
+    answers.push([request, rows.length, response!.status, type, at(bodies, text), statements.map(s => [s.sql, s.params]), ...(kept ? [kept] : [])])
     requests++
   }
   reads[name] = { rows: own, answers }

@@ -54,30 +54,23 @@ class OfflineTest {
   private static final String OWNER = "Atscript-Offline-Owner";
   private static final String BOOK = "aaaaaaaa-0000-4000-8000-000000000001";
 
-  /** The recorded models, with the annotation on some. */
+  /** The recorded models, with the annotation also where the build would refuse it. */
   private static final AtGraph GRAPH =
-      graph(
-          Map.of(
-              "library.as#Book", "all",
-              "library.as#Tag", true,
-              "library.as#Copy", true,
-              "places.as#Place", "all",
-              "search.as#Article", "all",
-              "search.as#Writer", "all",
-              "vault.as#Vault", "all",
-              "nested.as#Remark", "all"));
+      graph(Map.of("vault.as#Vault", "all", "nested.as#Remark", "all"));
 
-  /** The same, and the table between books and tags has it as well. */
+  /** Books, tags and the table between them have it, copies do not. */
   private static final AtGraph JOINED =
       graph(
           Map.of(
-              "library.as#Book", true, "library.as#Tag", true, "library.as#BookTag", true));
+              "library.as#Book", true,
+              "library.as#BookTag", true,
+              "library.as#Copy", false));
 
   record Any(Map<String, Object> toMap) implements AtModel {}
 
   private static final AtGraph LISTS =
       graph(
-          object(read(DIR.resolve("../lists.json")).get("graph")), Map.of("values.as#Level", "all"));
+          object(read(DIR.resolve("../lists.json")).get("graph")), Map.of());
 
   private static Map<String, Object> read(Path file) {
     try {
@@ -98,7 +91,12 @@ class OfflineTest {
           Object at = object(object(graph.get("files")).get(name[0])).get(name[1]);
           Map<String, Object> node =
               object(((List<?>) graph.get("nodes")).get(((Number) at).intValue()));
-          object(node.get("m")).put("db.http.offline", value);
+          Map<String, Object> metadata = object(node.get("m"));
+          if (value.equals(false)) {
+            metadata.remove("db.http.offline");
+          } else {
+            metadata.put("db.http.offline", value);
+          }
         });
     return AtGraph.parse(AtJson.write(graph));
   }

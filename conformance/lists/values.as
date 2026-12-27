@@ -23,6 +23,7 @@ export interface Status {
     }
 }
 
+@db.http.offline 'all'
 export interface Level {
     @meta.id
     id: number.int

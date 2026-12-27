@@ -2,6 +2,7 @@
 @db.index.fulltext.language 'dutch', 'notes'
 @db.index.fulltext.match 'any', 'notes'
 @db.index.fulltext.match 'all', 'summary'
+@db.http.offline 'all'
 export interface Article {
     @meta.id
     @db.default.increment
@@ -39,6 +40,7 @@ export interface Article {
 }
 
 @db.table 'writers'
+@db.http.offline 'all'
 export interface Writer {
     @meta.id
     id: number.int
