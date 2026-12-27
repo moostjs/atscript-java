@@ -12,6 +12,7 @@ import { chromium } from 'playwright'
 import { createServer } from 'vite'
 
 import { stay as workflow } from './stay.mjs'
+import { totals } from './totals.mjs'
 
 const pilot = path.join(import.meta.dirname, '..')
 const PORT = 8092
@@ -420,6 +421,9 @@ try {
   assert.deepEqual([stopped.matched, stopped.processed, stopped.skipped.length], [quietStays, readers.length, theirs.length - readers.length])
   await customers.update(readers)
   console.log('actions of a table run from a view')
+
+  await totals(page, customers, presets, shot)
+  assert.deepEqual(problems.filter(p => !/400/.test(p)), [])
 } finally {
   await browser?.close()
   await client.close()

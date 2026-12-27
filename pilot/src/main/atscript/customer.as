@@ -19,6 +19,7 @@ export interface Customer {
     email: string.email
 
     @meta.label 'Level'
+    @db.column.dimension
     level: 'basic' | 'silver' | 'gold'
 
     @meta.label 'Newsletter'
@@ -29,18 +30,23 @@ export interface Customer {
         @db.index.fulltext 'people'
         city: string
         @meta.label 'Country'
+        @db.column.dimension
         country: string
     }
 
     @meta.label 'Stays'
+    @db.column.measure
     @db.index.plain 'stays'
     stays: number.int
 
     @meta.label 'Spent'
+    @db.amount.currency 'EUR'
+    @db.column.measure
     @db.column.precision 10, 2
     spent: decimal
 
     @meta.label 'Last visit'
+    @db.column.dimension
     lastVisit?: number.timestamp
 
     @db.writeOnly

@@ -30,6 +30,7 @@ The browser rarely writes such queries by hand: `@atscript/db-client` and the At
 
 - [Table Controllers](/tables/controllers): the endpoints, what to override, fixed lists.
 - [Requests and Answers](/tables/requests): filters, pages, totals, writes and errors, with their JSON.
+- [Tiles, Charts and Totals](/tables/totals): what the browser shows of sums and groups.
 - [Actions](/tables/actions): buttons for rows and tables that run your methods.
 - [Saved Table Presets](/tables/presets): what users save of their columns, filters and sorting.
 - [Tables in Your Own Code](/tables/rows): `Rows`, for services and jobs.

@@ -34,6 +34,7 @@ const sidebar = [
       { text: 'Overview', link: '/tables/' },
       { text: 'Table Controllers', link: '/tables/controllers' },
       { text: 'Requests and Answers', link: '/tables/requests' },
+      { text: 'Tiles, Charts and Totals', link: '/tables/totals' },
       { text: 'Actions', link: '/tables/actions' },
       { text: 'Saved Table Presets', link: '/tables/presets' },
       { text: 'Tables in Your Own Code', link: '/tables/rows' },

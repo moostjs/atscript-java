@@ -123,6 +123,8 @@ GET /api/orders/query?$groupBy=status&$select=status,count(*):orders,sum(total):
 
 Orders in several currencies cannot be added up. When the model names the field with the currency, by `@db.amount.currency.ref 'currency'` or for amounts in cents `@db.amount.minor.ref 'currency'`, a total has to have `currency` in its `$groupBy`, else the answer is 400. See [Amounts and units](https://db.atscript.dev/api/quantities).
 
+Tiles, charts and tables with groups in the browser send these requests themselves: see [Tiles, Charts and Totals](/tables/totals).
+
 ## A query too long for a URL {#long}
 
 Servers refuse a long URL, Tomcat from 8 KB for the whole head of a request. A filter with hundreds of ids gets there. Send the same text in the body of a `POST` to the same path:

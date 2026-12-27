@@ -66,5 +66,6 @@ protected String currentUser() {
 
 ## See also
 
+- [Tiles, Charts and Totals](/tables/totals)
 - [Table controllers](/tables/controllers)
 - [Setup](/guide/setup)

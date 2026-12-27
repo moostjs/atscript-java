@@ -120,6 +120,7 @@ After each change of a model with a table: build (makes the records), then `asc 
 | Setup | [setup.md](references/setup.md) | new project; Gradle, Maven, `atscript.config`; Node in the build; choosing or changing the database; the build or the generated classes fail |
 | Models | [models.md](references/models.md) | using a generated record, validating, own checks in an endpoint, reading labels, translating messages |
 | Controllers | [controllers.md](references/controllers.md) | serving a table, view or fixed list; overriding a controller; requests and their errors |
+| Totals | [totals.md](references/totals.md) | KPI tiles, charts, `<AsAnalyticalTable>`, a dashboard or sales page; `$groupBy` is refused |
 | Rows | [rows.md](references/rows.md) | reading or writing a table in a service, job or action; transactions |
 | Owners | [owners.md](references/owners.md) | many customers in one table; `@db.table.ownedBy`, `rowOwner()`, `OWNER_*` errors |
 | Actions | [actions.md](references/actions.md) | a button for a row, a selection or a table; a form before it; refusing it on some rows |
