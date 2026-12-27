@@ -366,7 +366,8 @@ class TableWriterTest {
   /** (as in {@code writes.ts}) */
   private static final Pattern LARGE_ID = Pattern.compile("\"id\":\\d{9,}");
 
-  private static final Pattern COUNTED = Pattern.compile("(?<!\\d)4\\d{8}(?!\\d)");
+  // (not nine digits within a UUID)
+  private static final Pattern COUNTED = Pattern.compile("(?<![\\da-f-])4\\d{8}(?![\\da-f])");
 
   /** Counters that no transaction takes back: the ids made are compared by their order. */
   private static String[] ranked(String answer, Object changes) {

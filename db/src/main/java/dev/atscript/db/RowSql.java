@@ -625,7 +625,7 @@ final class RowSql {
   /** The condition for one row at most, where the statement itself does not say so. */
   private Sql one(Map<String, Object> filter) {
     Sql where = changed(filter);
-    if (exactKey(filter) || table.dialect().limitsWrites() || scopedKey(filter)) {
+    if (exactKey(filter) || table.dialect().limitsWrites()) {
       return where;
     }
     // (the filter twice: a row changed out of it meanwhile stays as it is)
@@ -640,13 +640,6 @@ final class RowSql {
     List<Object> params = new ArrayList<>(beside.params());
     params.addAll(select.params());
     return new Sql(beside.text() + " AND " + select.text(), params);
-  }
-
-  /** Whether a filter is the primary key with more conditions, as the rows a client may write. */
-  private boolean scopedKey(Map<String, Object> filter) {
-    return filter.size() == 1
-        && filter.get("$and") instanceof List<?> all
-        && all.stream().anyMatch(one -> one instanceof Map<?, ?> && exactKey(Values.object(one)));
   }
 
   /**
@@ -695,17 +688,17 @@ final class RowSql {
         + " (SELECT " + key + " FROM " + name + " WHERE " + where.text() + " LIMIT 1)";
   }
 
+  /**
+   * Whether a filter names the primary key, and so one row at most, beside any other condition. It has
+   * to stand in the statement itself then: after a wait for another transaction only that is asked again.
+   */
   private boolean exactKey(Map<String, Object> filter) {
+    if (filter.get("$and") instanceof List<?> all
+        && all.stream().anyMatch(one -> one instanceof Map<?, ?> && exactKey(Values.object(one)))) {
+      return true;
+    }
     List<String> key = table.primaryKey();
-    // (the owner of the row only says what the one with this key must hold)
-    long more =
-        table.ownership() == null || table.ownership().fields() == null
-            ? 0
-            : table.ownership().fields().stream()
-                .filter(field -> !key.contains(field.path()) && filter.containsKey(field.path()))
-                .count();
     return !key.isEmpty()
-        && filter.size() == key.size() + more
         && key.stream()
             .allMatch(
                 field ->
