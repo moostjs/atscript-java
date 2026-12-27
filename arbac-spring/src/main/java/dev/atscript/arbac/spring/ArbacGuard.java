@@ -55,7 +55,7 @@ final class ArbacGuard
     }
   }
 
-  private static final GovernedTable.Name OPEN = new GovernedTable.Name("", "");
+  static final GovernedTable.Name OPEN = new GovernedTable.Name("", "");
 
   ArbacGuard(CurrentAccess<?> access) {
     this.access = access;
@@ -199,7 +199,7 @@ final class ArbacGuard
         && endpoint.equals(method.getMethod().getName());
   }
 
-  private static GovernedTable.Name name(HandlerMethod method) {
+  static GovernedTable.Name name(HandlerMethod method) {
     Class<?> type = ClassUtils.getUserClass(method.getBeanType());
     ArbacResource shared = AnnotatedElementUtils.findMergedAnnotation(type, ArbacResource.class);
     ArbacResource own = method.getMethodAnnotation(ArbacResource.class);

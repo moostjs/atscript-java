@@ -11,6 +11,7 @@ import dev.atscript.db.Rows;
 import java.util.List;
 import org.springframework.web.context.request.RequestAttributes;
 import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.method.HandlerMethod;
 
 /**
  * What the current request may do, for code of the application:
@@ -69,6 +70,18 @@ public final class CurrentAccess<A> {
       throw Permissions.refused(new GovernedTable.Name(resource, action));
     }
     return grant;
+  }
+
+  /**
+   * {@link #require(String, String)} for a method as roles know it: by its {@link ArbacResource}, or that
+   * of its class, and its {@link ArbacAction}. For methods that are called by something else than a
+   * request to their path.
+   *
+   * @return null for a method roles do not decide about, as for an endpoint without these annotations
+   */
+  public Grant require(HandlerMethod method) {
+    GovernedTable.Name name = ArbacGuard.name(method);
+    return name == ArbacGuard.OPEN ? null : require(name.resource(), name.action());
   }
 
   /**

@@ -24,6 +24,8 @@ include("workflow-spring")
 project(":workflow-spring").name = "atscript-workflow-spring-boot-starter"
 include("auth-spring")
 project(":auth-spring").name = "atscript-auth-spring-boot-starter"
+include("mcp-spring")
+project(":mcp-spring").name = "atscript-mcp-spring-boot-starter"
 include("maven-plugin")
 project(":maven-plugin").name = "atscript-maven-plugin"
 include("pilot")
