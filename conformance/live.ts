@@ -68,7 +68,7 @@ for (const [script, tests] of Object.entries(checks)) {
     compare(out, tests) &&
     right
   // (last: it changes a row the answers are about)
-  if (script === 'writes.ts') right = compare(out, [own]) && right
+  if (script === 'writes.ts') right = compare(out, [own, 'OpLimitsTest']) && right
   if (script === 'writes.ts' && own === 'PostgresTest') right = compare(out, ['AtscriptAutoConfigurationTest'], 'atscript-spring-boot-starter') && right
   rmSync(out, { recursive: true })
 }

@@ -50,6 +50,8 @@ final class RowWriter {
     boolean strict;
     /** The fields that are left as they are stored. */
     Set<String> left = Set.of();
+    /** What the results of the operators of a patch have to keep, or null. */
+    OpLimits limits;
 
     /**
      * Leaves fields as they are stored unless the row has them; an object as a whole that the row does
@@ -481,7 +483,12 @@ final class RowWriter {
     return some.limit != null || !new RowPatch(table, item.row).arrays.isEmpty();
   }
 
-  /** Changes rows alike. Needs a transaction when it {@link #picks} them. */
+  /** Whether the rows are looked at before they are changed. */
+  boolean limits(Item item) {
+    return OpLimits.of(table, new RowPatch(table, item.row)) != null;
+  }
+
+  /** Changes rows alike. Needs a transaction when it {@link #picks} them or {@link #limits} them. */
   RowStore.Applied updateMany(Item item, Some some, Level level) {
     return errors.writing(
         () -> {
@@ -494,21 +501,23 @@ final class RowWriter {
             return new RowStore.Applied(
                 some.limit == null ? there : Math.min(there, some.limit), 0, List.of());
           }
-          if (patch.arrays.isEmpty()) {
-            return written(some, filter -> store.applyAll(changeOf(item, level), filter));
-          }
-          // (each row has lists of its own)
+          Function<Map<String, Object>, RowStore.Applied> write =
+              patch.arrays.isEmpty()
+                  ? filter -> store.applyAll(changeOf(item, level), filter)
+                  // (each row has lists of its own)
+                  : filter -> {
+                    RowStore.Applied out = NOTHING;
+                    for (Object[] key : store.pick(filter, List.of(), null)) {
+                      Item one = item.copy();
+                      one.filter = store.filter(key);
+                      out =
+                          plus(out, store.apply(changeOf(one, level), one.filter, null, null, false));
+                    }
+                    return out;
+                  };
+          OpLimits limits = OpLimits.of(table, patch);
           return written(
-              some,
-              filter -> {
-                RowStore.Applied out = NOTHING;
-                for (Object[] key : store.pick(filter, List.of(), null)) {
-                  Item one = item.copy();
-                  one.filter = store.filter(key);
-                  out = plus(out, store.apply(changeOf(one, level), one.filter, null, null, false));
-                }
-                return out;
-              });
+              some, limits == null ? write : filter -> within(filter, limits, write));
         });
   }
 
@@ -837,18 +846,70 @@ final class RowWriter {
           update.bump(version);
         }
         RowStore.Applied applied =
-            store.apply(update, item.filter, version, item.expected, returnKeys);
+            item.limits == null
+                ? store.apply(update, item.filter, version, item.expected, returnKeys)
+                : within(update, item, returnKeys);
         stored.addAll(applied.keys());
         matched[i] = applied.count() > 0;
         modified += applied.modified();
       }
       if (!matched[i] && (item.strict || needed != null && needed[i])) {
-        String message = "The record changed during the write — nothing was written, retry";
-        throw RequestException.conflict(
-            "CONFLICT", List.of(RequestException.entry("", message, null, null)));
+        throw changedMeanwhile();
       }
     }
     return new Changed(matched, modified, stored);
+  }
+
+  private static RequestException changedMeanwhile() {
+    String message = "The record changed during the write — nothing was written, retry";
+    return RequestException.conflict(
+        "CONFLICT", List.of(RequestException.entry("", message, null, null)));
+  }
+
+  /**
+   * Changes one row if the results of its operators keep their limits. These are part of the statement
+   * that writes the row: two writes at the same time do not pass a limit together.
+   */
+  private RowStore.Applied within(RowStore.Change update, Item item, boolean returnKeys) {
+    Map<String, Object> filter =
+        item.expected == null
+            ? item.filter
+            : Map.of("$and", List.of(item.filter, Map.of(version.path(), item.expected)));
+    List<Map<String, Object>> found =
+        returnKeys
+            ? store.find(store.keys, filter, true, true).stream().map(store::filter).toList()
+            : List.of();
+    RowStore.Applied out = store.applyAll(update, item.limits.within(filter));
+    if (out.count() == 0) {
+      boolean there;
+      try {
+        there = item.limits.refuse(store, filter);
+      } catch (ValidationException e) {
+        throw invalid(e.errors(), item.at);
+      }
+      if (there) {
+        throw changedMeanwhile();
+      }
+      return out;
+    }
+    return new RowStore.Applied(out.count(), out.modified(), found);
+  }
+
+  /** Changes the rows of a filter, or none if a result would leave its limits. Needs a transaction. */
+  private RowStore.Applied within(
+      Map<String, Object> filter,
+      OpLimits limits,
+      Function<Map<String, Object>, RowStore.Applied> write) {
+    Map<String, Object> beyond = limits.beyond(filter);
+    long there = store.count(filter);
+    if (limits.refuse(store, beyond)) {
+      throw changedMeanwhile();
+    }
+    RowStore.Applied out = write.apply(limits.within(filter));
+    if (out.count() < there && limits.any(store, beyond)) {
+      throw changedMeanwhile();
+    }
+    return out;
   }
 
   /** Whether a patch builds on stored values, which must not change in between. */
@@ -868,6 +929,7 @@ final class RowWriter {
     if (patch.isEmpty() && item.expected == null) {
       return null;
     }
+    item.limits = OpLimits.of(table, patch);
     stamp(patch, now);
     return store.patch(patch, lists(item, patch));
   }

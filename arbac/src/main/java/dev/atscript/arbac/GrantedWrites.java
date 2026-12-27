@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Supplier;
 
 /** What a grant lets clients store in a table. */
 final class GrantedWrites implements WriteRules {
@@ -39,12 +40,16 @@ final class GrantedWrites implements WriteRules {
   /** Whether the application says what is written: the grant is about which rows only. */
   private final boolean own;
 
-  GrantedWrites(AtTable view, Grant grant, Permissions<?> permissions) {
-    this(view, grant, permissions, false);
-  }
+  /** What the request may read, or null for nothing. */
+  private final Supplier<ReadRules> shown;
 
-  GrantedWrites(AtTable view, Grant grant, Permissions<?> permissions, boolean own) {
-    this.own = own;
+  /**
+   * @param shown what the request may read, or null where the application says what is written
+   */
+  GrantedWrites(
+      AtTable view, Grant grant, Permissions<?> permissions, Supplier<ReadRules> shown) {
+    this.own = shown == null;
+    this.shown = shown;
     this.view = view;
     this.table = view.entry() == null ? view : view.entry();
     this.grant = grant;
@@ -56,6 +61,13 @@ final class GrantedWrites implements WriteRules {
   @Override
   public boolean takesHidden() {
     return true;
+  }
+
+  /** (a grant to write says nothing of what may be read) */
+  @Override
+  public boolean reads(String path, ReadRules written) {
+    ReadRules readable = shown.get();
+    return readable != null && readable.visible(path);
   }
 
   // ── What clients send ─────────────────────────────────────────────────────

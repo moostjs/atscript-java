@@ -489,7 +489,8 @@ final class WriteChecks implements ValidatorPlugin {
     if (type.metadata().containsKey("expect.int") && op.operand() != Math.rint(op.operand())) {
       return fail(context, "FIELD_OP_NOT_INTEGER", Map.of("operand", Numbers.number(op.operand())));
     }
-    return true;
+    // (this one stores 0 in every row; other results are checked with the stored value)
+    return !op.multiply() || op.operand() != 0 || context.validate(type, 0L);
   }
 
   private boolean keptSecret(String path) {

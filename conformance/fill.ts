@@ -67,6 +67,13 @@ const MAKE: Record<string, (i: number) => Record<string, unknown>> = {
     label: maybe(pick(['Red', 'RED', 'red', 'Blue'])),
   }),
   Team: i => ({ id: i + 1, name: pick(TEXTS) }),
+  // (no random number is drawn for these: the rows of the tables after them stay as they are)
+  Tank: i => ({
+    id: i + 1, code: `m${i + 1}`, group: i % 2 ? 'a' : 'b', hours: (i * 7) % 41, free: i, share: [0.1, 1, -3, undefined][i % 4], open: [5, 0.1, undefined, 9.9, undefined][i % 5],
+    small: [32000, undefined, -32000, 0][i % 4], maybe: i % 3 ? i % 51 : undefined, stats: i % 6 ? { stock: i % 5, note: i % 2 ? 'n' : undefined } : undefined, tags: ['x'],
+  }),
+  Crew: i => ({ id: i + 1, size: i % 11 }),
+  Hand: i => ({ id: i + 1, hours: i % 41, pin: i % 3 ? 9000 + i : undefined, tries: i % 4 ? i : undefined, crewId: 1 + (i % 9) }),
   Task: i => ({
     teamId: 1 + (i % 7),
     reviewTeamId: maybe(1 + (i % 5)),
@@ -300,6 +307,24 @@ export const liveWrites: Record<string, Array<[string, string, unknown?]>> = {
     ['PATCH', '/', { ref: 'R5', title: 'by ref' }], ['PATCH', '/', { id: 3, total: 9 }], ['PATCH', '/', { id: 3, total: { $inc: 1 } }], ['PUT', '/', { id: 4, title: 'p', payload: { ref: 'R4', customer: { id: 'c1', vip: true }, total: 1.5 }, total: 99 }],
     ['DELETE', '/R7'], ['DELETE', '/?ref=R8'],
   ],
+  'limits.as#Tank': [
+    ...([{ $inc: 1 }, { $inc: 20 }, { $inc: 41 }, { $dec: 7 }, { $dec: 99 }, { $mul: 0 }, { $mul: 1.5 }, { $mul: -1 }, { $mul: 2 }, { $inc: 1e300 }, { $mul: 1e-300 }] as unknown[]).flatMap(by =>
+      ['hours', 'share', 'open', 'small', 'maybe', 'free'].flatMap(field => [1, 2, 6, 11].map(id => ['PATCH', '/', { id, [field]: by }] as [string, string, unknown]))),
+    ...[1, 2, 3, 4].flatMap(id => [1, 2, 4, 9].map(by => ['PATCH', '/', { id, stats: { stock: { $dec: by } }, free: 1 }] as [string, string, unknown])),
+    ['PATCH', '/', { code: 'm3', hours: { $inc: 26 } }], ['PATCH', '/', { code: 'm3', hours: { $inc: 27 } }], ['PATCH', '/', { code: 'none', hours: { $inc: 27 } }], ['PATCH', '/', { id: 999, hours: { $inc: 99 } }],
+    ['PATCH', '/', { id: 2, hours: { $inc: 99 }, $cas: { version: 7 } }], ['PATCH', '/', { id: 2, hours: { $inc: 99 }, version: 0 }], ['PATCH', '/', { id: 2, hours: { $inc: 1 }, version: 0 }],
+    ['PATCH', '/', { id: 2, hours: { $inc: 1 }, tags: { $insert: ['y'] } }], ['PATCH', '/', { id: 2, hours: { $inc: 99 }, tags: { $insert: ['y'] } }], ['PATCH', '/', { id: 2, hours: { $inc: 99 }, maybe: { $inc: 99 }, open: { $dec: 50 } }],
+    ['PATCH', '/', [{ id: 1, hours: { $inc: 5 } }, { id: 2, hours: { $inc: 99 } }]], ['PATCH', '/', [{ id: 1, hours: { $inc: 5 } }, { id: 999, hours: { $inc: 5 } }, { id: 1, hours: { $dec: 5 }, free: 3 }]],
+  ],
+  'limits.as#Crew': [
+    ['PATCH', '/', { id: 1, size: 3, hands: { $update: [{ id: 1, hours: { $inc: 99 } }] } }], ['PATCH', '/', { id: 1, size: 3, hands: { $update: [{ id: 1, hours: { $inc: 1 } }] } }],
+    ['PATCH', '/', { id: 1, hands: { $update: [{ id: 1, hours: { $inc: 1 } }, { id: 10, hours: { $inc: 99 } }] } }], ['PATCH', '/', { id: 1, hands: { $update: [{ id: 1, pin: { $inc: 1 } }] } }],
+    ['PATCH', '/', { id: 1, hands: { $update: [{ id: 1, tries: { $inc: 1 } }] } }], ['PATCH', '/', [{ id: 1 }, { id: 2, size: { $inc: 99 } }]],
+  ],
+  'limits.as#Hand': [
+    ['PATCH', '/', { id: 1, hours: 9, crew: { id: 1, size: { $inc: 99 } } }], ['PATCH', '/', { id: 1, hours: 9, crew: { id: 1, size: { $inc: 1 } } }], ['PATCH', '/', { id: 1, pin: { $inc: 1 } }], ['PATCH', '/', { id: 999, pin: { $mul: 5000 } }],
+    ['PATCH', '/', [{ id: 1, pin: { $dec: 1 } }, { id: 2 }]], ['PATCH', '/', { id: 1, tries: { $inc: 1 }, pin: 5 }], ['PATCH', '/', { id: 1, pin: { $mul: 0 } }], ['PATCH', '/', { id: 1, crew: { id: 1, size: { $mul: -9 } }, pin: { $inc: 'x' } }],
+  ],
   'mongo.as#Jot': [
     ['POST', '/', { _id: madeId('c', 1), slug: 'n1' }], ['POST', '/', { _id: madeId('a', 1), slug: 'n1' }], ['POST', '/', { _id: 'nope', slug: 'n1' }],
     ['POST', '/', { _id: madeId('c', 1).toUpperCase(), slug: 'jot-3' }], ['POST', '/?$onConflict=ignore', { _id: madeId('a', 1), slug: 'n1' }],
@@ -421,7 +446,7 @@ export const liveWrites: Record<string, Array<[string, string, unknown?]>> = {
 
 async function clear(driver: PgDriver): Promise<void> {
   await driver.exec('DROP VIEW IF EXISTS ticket_rows, agent_load, meter_days, swatch_rows, vip_parcels, parcel_totals')
-  await driver.exec('DROP TABLE IF EXISTS tickets, agents, customers, coupons, tasks, teams, authors, tags, book_tags, shelves, copies, marks, clients, people, projects, memberships, stages, checks, remarks, reviews, articles, writers, badges, sales, places, vaults, memos, readings, meters, swatches, parcels, entries, account_stamps, stamps, accounts, __atscript_control, __atscript_counters CASCADE')
+  await driver.exec('DROP TABLE IF EXISTS tanks, hands, crews, tickets, agents, customers, coupons, tasks, teams, authors, tags, book_tags, shelves, copies, marks, clients, people, projects, memberships, stages, checks, remarks, reviews, articles, writers, badges, sales, places, vaults, memos, readings, meters, swatches, parcels, entries, account_stamps, stamps, accounts, __atscript_control, __atscript_counters CASCADE')
   await driver.exec('DROP SCHEMA IF EXISTS warehouse CASCADE; CREATE SCHEMA warehouse')
   await driver.exec('DROP SCHEMA IF EXISTS library CASCADE; CREATE SCHEMA library')
 }

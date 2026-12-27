@@ -70,9 +70,11 @@ final class Owned {
       super(OwCustomer.TYPE, database);
     }
 
+    /** By the name of its field; a request may ask for a wrong one. */
     @Override
     protected Object rowOwner() {
-      return tenant();
+      String field = Request.header("x-owner-field");
+      return Map.of(field == null ? "tenantId" : field, tenant());
     }
   }
 

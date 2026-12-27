@@ -46,6 +46,7 @@ public record Rule<A>(String resource, String action, Scoping<A> scope) {
       out.append(two ? ".*" : "[^.]*");
       from = star + (two ? 2 : 1);
     }
-    return Pattern.compile(out + Pattern.quote(name.substring(from)));
+    // (a line break is a character like any other)
+    return Pattern.compile(out + Pattern.quote(name.substring(from)), Pattern.DOTALL);
   }
 }

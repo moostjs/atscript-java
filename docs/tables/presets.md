@@ -4,7 +4,7 @@ outline: deep
 
 # Saved Table Presets
 
-Users of an Atscript table can save their columns, filters and sorting as presets. In a Java Spring Boot app `AtPresetsController` stores them, as `@atscript/moost-ui-presets` does on a TypeScript server. The [preset picker](https://ui.atscript.dev/tables/presets) of `@atscript/vue-table` works with it unchanged.
+Users of an Atscript table can save their columns, filters, sorting and groups as presets. In a Java Spring Boot app `AtPresetsController` stores them, as `@atscript/moost-ui-presets` does on a TypeScript server. The [preset picker](https://ui.atscript.dev/tables/presets) of `@atscript/vue-table` works with it unchanged.
 
 ## The table
 

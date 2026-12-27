@@ -68,6 +68,11 @@ public final class ValidationError {
     return new ValidationError(path, message, code, params, custom, details);
   }
 
+  /** The same error known by another code, in the words of that one unless the app has its own. */
+  public ValidationError told(String code, String message, Map<String, Object> params) {
+    return new ValidationError(path, custom ? this.message : message, code, params, custom, details);
+  }
+
   ValidationError withDetails(List<ValidationError> details) {
     return new ValidationError(path, message, code, params, custom, details);
   }

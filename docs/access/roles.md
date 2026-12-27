@@ -55,6 +55,10 @@ A write never changes a field the user may not write:
 - **PUT** keeps those fields as they are stored. Of an object that `.writes` names in part (`"address.city"`), the other fields stay. If the client leaves the object out or sends null, the whole object stays; an empty object `{}` clears the fields it may write.
 - A PUT of several rows is refused with 400 `ARBAC_MIXED_REPLACE` if `.set` puts a value into an object that some rows leave out, while others send it without a field the user may write. Send them in separate requests.
 
+### Counting a field the role cannot read {#count}
+
+A clerk may write `margin` and not see it. If the model has `@expect.max 100` there, `{"id": 1, "margin": {"$inc": 5}}` would be refused or not, depending on the stored number. So [`$inc`, `$dec` and `$mul`](/tables/requests#count) on a field with a limit need a role that may **read** the field too. Otherwise the answer is always a 400 `FIELD_OP_UNREADABLE`. A plain number can be written.
+
 ### Rows inside rows
 
 Rows written inside another row follow the scope of the outer one alone. They are refused with 403 `ARBAC_NESTED_WRITE_NOT_ALLOWED` unless `.nestedWrites` names the relation:

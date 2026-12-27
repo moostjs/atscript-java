@@ -1,6 +1,7 @@
 package dev.atscript.arbac;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -270,6 +271,17 @@ class ArbacTest {
     assertEquals(Map.of("by", "x"), arbac.evaluate("a", "write", subject).filter());
     assertEquals(1, asked.get());
     assertNull(arbac.evaluate("a", "other", subject));
+  }
+
+  /** A deny with {@code **} was passed by with one. */
+  @Test
+  void aLineBreakIsACharacterLikeAnyOther() {
+    Arbac<String> arbac =
+        Arbac.of(Role.<String>named("r").allow("docs.*", "*").deny("docs.secret**", "**"));
+    Subject<String> subject = new Subject<>("u", List.of("r"), () -> "x");
+    assertNotNull(arbac.evaluate("docs.open\nplan", "read", subject));
+    assertNull(arbac.evaluate("docs.secret\nplan", "read", subject));
+    assertNull(arbac.evaluate("docs.secret", "re\nad", subject));
   }
 
   @Test

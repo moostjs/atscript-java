@@ -294,9 +294,10 @@ public final class Rows<T extends AtModel> {
     if (picks) {
       requireKey();
     }
+    boolean together = picks || writer.limits(item);
     Supplier<RowStore.Applied> write =
-        () -> writer.updateMany(picks ? item.copy() : item, some, level);
-    RowStore.Applied out = picks ? database.transaction(write) : write.get();
+        () -> writer.updateMany(together ? item.copy() : item, some, level);
+    RowStore.Applied out = together ? database.transaction(write) : write.get();
     return new Changed(out.count(), out.modified());
   }
 

@@ -105,6 +105,18 @@ class Many {
     return json(update(MpPlace.TYPE, object(parse(raw))));
   }
 
+  @PostMapping("/db/op-limits/update-many")
+  ResponseEntity<byte[]> limited(@RequestBody byte[] raw) {
+    return json(update(OpLimit.TYPE, object(parse(raw))));
+  }
+
+  /** (with what no client reads) */
+  @PostMapping("/db/op-limits/stored")
+  ResponseEntity<byte[]> stored(@RequestBody byte[] raw) {
+    Map<String, Object> id = Map.of("id", object(parse(raw)).get("id"));
+    return json(Rows.of(OpLimit.TYPE, database).first(id).orElseThrow().toMap());
+  }
+
   @PostMapping("/db/rf-probes/update-many")
   ResponseEntity<byte[]> related(@RequestBody byte[] raw) {
     Map<String, Object> body = object(parse(raw));

@@ -39,6 +39,9 @@ public final class TableWriter {
   /** The view the rows are read through, or null. */
   private final RowSource view;
 
+  /** Whether the application itself writes. */
+  private final boolean own;
+
   /**
    * @throws IllegalArgumentException for a view that writes to no table, or sealed fields without a key
    */
@@ -69,6 +72,7 @@ public final class TableWriter {
   private TableWriter(
       AtTable read, Database database, Clock clock, Supplier<String> uuids, RowIdResolver ids,
       boolean own) {
+    this.own = own;
     this.view = read.entry() == null ? null : RowSource.of(read, database);
     AtTable table = view == null ? read : read.entry();
     String problem = RowWriter.problem(table, database);
@@ -251,6 +255,8 @@ public final class TableWriter {
     if (reads != ReadRules.ALL && !writes.takesHidden()) {
       out.forEach(row -> refuseHidden(row, "", reads));
     }
+    Set<String> sent =
+        action == WriteAction.UPDATE && !own ? OpLimits.named(table, out) : Set.of();
     if (writes != WriteRules.ALL) {
       WriteMode mode =
           switch (action) {
@@ -261,7 +267,29 @@ public final class TableWriter {
       writer.normalize(out, mode);
       out.replaceAll(row -> incoming(writes, action, row));
     }
+    if (!sent.isEmpty()) {
+      // (one the rules have added is the server's, one they took out is gone)
+      Set<String> written = OpLimits.named(table, out);
+      sent.stream()
+          .filter(written::contains)
+          .filter(
+              path -> OpLimits.writeOnly(table, path) || !writes.reads(path, reads))
+          .findFirst()
+          .ifPresent(
+              path -> {
+                throw unreadable(path);
+              });
+    }
     return out;
+  }
+
+  private static RequestException unreadable(String path) {
+    return RequestException.badRequest(
+        path,
+        "$inc, $dec and $mul are not permitted on \"" + path
+            + "\": it has a limit and cannot be read",
+        "FIELD_OP_UNREADABLE",
+        Map.of("field", path));
   }
 
   private Map<String, Object> incoming(

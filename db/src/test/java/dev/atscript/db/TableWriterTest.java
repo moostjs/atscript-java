@@ -433,6 +433,10 @@ class TableWriterTest {
     return expected.contains("Invalid date or time") && got.contains("Invalid date or time")
         // (and of a row with such a time and a number out of range, one says the one, one the other)
         || expected.contains(RequestException.OUT_OF_RANGE) && got.contains("Invalid date or time")
+        // (SQL Server, of rows with a key that is taken and a number out of range: the same)
+        || table.dialect() == MssqlDialect.INSTANCE
+            && expected.contains("\"UNIQUE\"")
+            && got.contains(RequestException.OUT_OF_RANGE)
         || expected.contains("\"matchedCount\":0")
             && (got.contains(RequestException.OUT_OF_RANGE) || got.contains("Invalid date or time"))
         || expected.contains("\"conflict")

@@ -142,3 +142,17 @@ As atscript-db 0.1.260 has it. For 0.1.5.
   them are ours.
 - **The OpenAPI document leaves them out**: they do what the `GET` does.
 - **Limits** on conditions and values of a query count for each way.
+
+## Limits of `$inc`, `$dec` and `$mul`
+
+As atscript-db 0.1.262 has them. For 0.1.5.
+
+- **The range is in the `WHERE` of the `UPDATE`**, turned around for the stored number (`OpLimits`): no
+  lock and no read before it. Only when no row was changed is the row read, to tell a missing one, a
+  stale version and a limit apart.
+- **`updateMany` looks first whether a row would leave the limits**, in a transaction, and writes with
+  the range in its filter all the same.
+- **The error has the limit and not the result**: who may write a field may not be allowed to read it.
+  For the same reason clients cannot use the operators at all on a field with a limit that is hidden
+  from them (`WriteRules.reads`). A role needs the right to read it in one of `query`, `pages`, `getOne`,
+  `getOneComposite`, as in aooth.

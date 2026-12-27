@@ -169,6 +169,26 @@ PATCH /api/products
 200 { "matchedCount": 2, "modifiedCount": 2 }
 ```
 
+### Count up and down {#count}
+
+`$inc` adds, `$dec` subtracts and `$mul` multiplies. The database calculates, so two requests at once never lose a change. An empty field counts as 0.
+
+The result has to keep the limits of the model. With `@expect.min 0` on `stock` and one piece left:
+
+```
+PATCH /api/products
+{ "id": 1, "stock": { "$dec": 2 } }
+
+400 { "message": "stock: The result must be at least 0",
+      "errors": [{ "path": "stock", "code": "FIELD_OP_MIN", "params": { "min": 0 }, … }], … }
+```
+
+- **Nothing is written then**, and in a list no other row either. Requests at the same time cannot pass a limit together.
+- **The other codes** are `FIELD_OP_MAX`, `FIELD_OP_EXCLUSIVE_MIN` and `FIELD_OP_EXCLUSIVE_MAX`. The answer names the limit, never the stored number.
+- **A field with a limit that the user cannot read takes no operator**, because "refused or not" would tell its number step by step. The answer is always a 400 `FIELD_OP_UNREADABLE`. This is about fields with `@db.writeOnly` and those hidden by a [rule](/access/rules) or a [role](/access/roles#count). A plain number can still be written.
+
+### Change related rows
+
 One more line for an order that is there:
 
 ```
@@ -205,6 +225,7 @@ POST /api/customers
 | `DELETE` a customer who has orders | 409 `CONFLICT`; in `errors`, `FK_RESTRICT` |
 | a change of a row of an [append-only table](/tables/databases#append-only-tables) | 400 `INSERT_ONLY` |
 | a write that a [rule in the database](/tables/databases#rules-in-the-database) refuses | 409 `RULE_VIOLATION` |
+| `$dec` below the `@expect.min` of a field | 400 `FIELD_OP_MIN` ([more](#count)) |
 | `query?nme=Ann` | 400 `UNKNOWN_FIELD` |
 | `one/99` | 404 `NOT_FOUND` |
 | a filter by a relation without `@db.rel.filterable` | 400 `RELATION_NOT_FILTERABLE` |

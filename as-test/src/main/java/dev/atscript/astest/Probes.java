@@ -10,6 +10,7 @@ import dev.atscript.astest.models.*;
 import dev.atscript.db.AtTable;
 import dev.atscript.db.Database;
 import dev.atscript.db.RequestException;
+import dev.atscript.db.Rows;
 import dev.atscript.db.Sql;
 import dev.atscript.db.Tables;
 import java.util.ArrayList;
@@ -51,6 +52,7 @@ class Probes {
           Map.entry("ae_lines", AeLine.TYPE),
           Map.entry("ae_strict", AeStrict.TYPE),
           Map.entry("fl_issues", FlIssue.TYPE),
+          Map.entry("op_limits", OpLimit.TYPE),
           Map.entry("em_items", EmItem.TYPE),
           Map.entry("em_projects", EmProject.TYPE),
           Map.entry("vh_items", VhItem.TYPE),
@@ -325,9 +327,7 @@ class Probes {
             RfBoard.TYPE, RfLabel.TYPE)) {
       tables.delete(table(type), Map.of());
     }
-    if (jdbc != null) {
-      jdbc.sql("UPDATE rf_tickets SET \"parentKey\" = NULL").update();
-    }
+    Rows.of(RfTicket.TYPE, database).updateMany(Map.of(), row("parentKey", null));
     tables.delete(table(RfTicket.TYPE), Map.of());
     tables.delete(table(RfTeam.TYPE), Map.of());
     tables.insert(

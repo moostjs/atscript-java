@@ -84,6 +84,17 @@ public interface WriteRules {
     return false;
   }
 
+  /**
+   * Whether the client may read the field at {@code path} ({@code lines.qty} for one of related
+   * rows): by default what {@code reads}, the rules of the request, say is visible. Asked for a field
+   * with a limit, such as {@code @expect.max}, that a patch changes by {@code $inc}, {@code $dec} or
+   * {@code $mul}: whether that is refused would tell the stored number step by step, so for a field
+   * that cannot be read it always is.
+   */
+  default boolean reads(String path, ReadRules reads) {
+    return reads.visible(path);
+  }
+
   /** Called before anything else of a write, to refuse the action altogether. */
   default void allow(WriteAction action) {}
 
@@ -131,6 +142,10 @@ public interface WriteRules {
    *   }
    * };
    * }</pre>
+   *
+   * <p>It comes after everything the write itself is refused for: a {@code $inc} that would leave the
+   * limits of a field has been answered by then. Whether a row may be changed at all belongs into the
+   * scope of {@link ReadRules}, or into {@link #guard}.
    */
   default Check check() {
     return null;

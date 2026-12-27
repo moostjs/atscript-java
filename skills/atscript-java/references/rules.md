@@ -72,7 +72,8 @@ protected ActionRules actionRules() {
 | 7 | Cap `$limit` for `QueryKind.QUERY`, `$size` for `PAGES`, both for `GEO`. `RELATED` is what `$with` asks of a relation, `NESTED` the inner level of `$from`. |
 | 8 | `ActionRules.allows(name)` hides the action and refuses it with 403; `scope(name)` limits its rows, on top of `rules().scope()`. |
 | 9 | Read the user in `rules()` and keep it in a variable, as above. Do not keep it in a field: the controller is shared by all requests. |
-| 10 | `Rows` and endpoints of your own ask none of this. |
+| 10 | `$inc`, `$dec`, `$mul` on a field that has a limit and that the user cannot read is a 400 `FIELD_OP_UNREADABLE`. `WriteRules.reads(path, rules)` decides, by default as `rules().visible(path)`. |
+| 11 | `Rows` and endpoints of your own ask none of this. |
 | 11 | Writes refused with an empty body: it is Spring Security, [CSRF](roles.md#csrf). |
 
 One bean of type `TableGuard` can decide for all controllers instead; the roles starter is one. A list controller has `rules()` only.

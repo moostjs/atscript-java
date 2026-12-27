@@ -100,6 +100,7 @@ class ArchiveController {
 | 17 | Give the field with `@arbac.userId` a unique index: two rows for one name are an error. |
 | 18 | `new UserTable<>(…).keeping(Duration.ofSeconds(10))` keeps users: call `changed(name)` after a change. Other servers learn it when the time is over. |
 | 19 | `/v3/api-docs` describes all tables to whoever may open it. |
+| 20 | `$inc`, `$dec`, `$mul` on a field with a limit (`@expect.max` …) need the right to **read** it too, or it is a 400 `FIELD_OP_UNREADABLE`. |
 
 ## When it fails
 

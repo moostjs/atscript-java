@@ -26,7 +26,7 @@ final class PresetWrites {
 
   /** In the order the UI shows them. */
   private static final List<String> ASPECTS =
-      List.of("columns", "filters", "filterOps", "sorters", "itemsPerPage");
+      List.of("columns", "filters", "filterOps", "sorters", "itemsPerPage", "grouping");
 
   private static final List<String> FIXED = List.of("user", "app", "tableKey");
   private static final List<String> OF_PRESETS =

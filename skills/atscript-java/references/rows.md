@@ -62,6 +62,7 @@ Order place(long customerId, long productId, int pieces) {
 | 9 | Several writes belong into `database.transaction(…)`, or on SQL into a `@Transactional` method. `@Transactional` does nothing for MongoDB tables. Catch a refused write outside of it, never inside: PostgreSQL then fails the whole transaction, MongoDB runs the work again, the others store the rest. |
 | 10 | On MongoDB the work of a transaction may run again: send no email and call no other service in it. Without a replica set nothing is undone. |
 | 11 | A loop of `updateMany(filter, patch, Take.first(500))` ends only if the patch takes the rows out of the filter. `removeMany` with a limit is safe to loop until 0. |
-| 12 | A view can be read, not written. `Rows` cannot read a view with `@db.compute.host` fields. |
+| 12 | `$inc`, `$dec`, `$mul` keep `@expect.min`/`max` and their kin: past a limit a `ValidationException` (`FIELD_OP_MIN`, `FIELD_OP_MAX` …), and in `updateMany` one such row refuses all. A `$gte` filter only for this is not needed, but tells "sold out" by `matched()` instead of an exception. |
+| 13 | A view can be read, not written. `Rows` cannot read a view with `@db.compute.host` fields. |
 
 See also: https://java.atscript.dev/tables/rows

@@ -55,7 +55,7 @@ const chance = (of: number) => next() < of
 const TABLES = [
   'library.as#Author', 'library.as#Book', 'library.as#Tag', 'library.as#BookTag', 'library.as#Shelf', 'library.as#Copy',
   'shop.as#Customer', 'shop.as#Stock', 'orders.as#Team', 'orders.as#Task', 'views.as#Agent', 'views.as#Ticket', 'views.as#TicketRow',
-  'views.as#AgentLoad', 'search.as#Article', 'search.as#Writer', 'places.as#Place',
+  'views.as#AgentLoad', 'search.as#Article', 'search.as#Writer', 'places.as#Place', 'limits.as#Tank', 'limits.as#Crew', 'limits.as#Hand',
 ]
 
 // ── The server ───────────────────────────────────────────────────────────────
@@ -276,6 +276,9 @@ function own(name: string): Array<[string, string, unknown?]> {
     out.push(['PATCH', '/', { ...key(pick(rows)), ...patch }], ['PATCH', '/', some(rows, 4).map(row => ({ ...key(row), ...patch }))])
     out.push(['PUT', '/', { ...pick(rows), ...patch }])
   }
+  // (on a field with a limit they need the right to read it)
+  const limited = columns.filter(c => c.design === 'number' && !primaryKey.includes(c.path) && !c.path.includes('.'))
+  for (let i = 0; i < 3 && limited.length > 0; i++) out.push(['PATCH', '/', { ...key(pick(rows)), [pick(limited).path]: pick([{ $inc: 1 }, { $dec: 1 }, { $inc: 1000 }, { $mul: -5 }]) }])
   const row = pick(rows)
   const { [primaryKey[0]!]: _, ...fresh } = row
   out.push(['POST', '/', fresh], ['POST', '/', row], ['POST', '/?$onConflict=ignore', [row, { ...pick(rows) }]])

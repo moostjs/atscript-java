@@ -17,6 +17,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
+import java.util.stream.Stream;
 
 /**
  * What one request may do. The roles are asked once for each question. For the thread of the request
@@ -184,7 +185,7 @@ public final class Permissions<A> {
     if (GovernedTable.READS.contains(action)) {
       throw new IllegalArgumentException("\"" + action + "\" writes nothing");
     }
-    return new GrantedWrites(table.table(), require(table, action), this);
+    return new GrantedWrites(table.table(), require(table, action), this, () -> shown(table));
   }
 
   /**
@@ -197,8 +198,18 @@ public final class Permissions<A> {
     checkFields(grant, all.table(), new GovernedTable.Name(all.table().type().id(), "rows"));
     return all.within(
         grant.filter(),
-        new GrantedWrites(all.table(), grant, this, true),
+        new GrantedWrites(all.table(), grant, this, null),
         new GrantedReads(all.table(), grant, this));
+  }
+
+  /** What the request may read of a table where it is served, in any way; null for nothing. */
+  private ReadRules shown(GovernedTable table) {
+    List<Grant> all =
+        Stream.of("query", "pages", "getOne", "getOneComposite")
+            .map(name -> grant(table, name))
+            .filter(Objects::nonNull)
+            .toList();
+    return all.isEmpty() ? null : new GrantedReads(table.table(), Grant.either(all), this);
   }
 
   /** Which actions the request may run. */

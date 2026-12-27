@@ -88,6 +88,7 @@ const content = () => ({
   ...(chance(0.3) ? { sorters: [{ field: 'name', direction: pick(['asc', 'desc']) }] } : {}),
   ...(chance(0.3) ? { filters: ['name'] } : {}),
   ...(chance(0.3) ? { filterOps: [{ field: 'age', conditions: [{ type: 'bw', value: [1, 2.5] }] }] } : {}),
+  ...(chance(0.3) ? { grouping: { by: [{ field: 'day', period: pick(['month', 'year', 'minute']) }], ...(chance(0.5) ? { totals: [{ fn: pick(['sum', 'count']), field: '*' }], sort: { total: { fn: 'count', field: '*' }, direction: 'desc' } } : {}) } } : {}),
   ...(chance(0.04) ? { unknown: 1 } : {}),
 })
 const userConf = () => ({ ...(chance(0.7) ? { defaultPresetId: pick([...ids, ...ids, '', 'x']) } : {}), ...(chance(0.5) ? { favPresetIds: [pick(ids)] } : {}) })

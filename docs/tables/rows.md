@@ -57,6 +57,8 @@ Filters are those of the [query language](https://db.atscript.dev/api/filters) a
 
 Patches take the same operators as PATCH requests: `Map.of("stays", Map.of("$inc", 1))`, `Map.of("tags", Map.of("$insert", List.of("new")))`. In `updateMany` they work on each row by itself.
 
+`$inc`, `$dec` and `$mul` keep the [limits of the model](/tables/requests#count), such as `@expect.min 0`: a result outside of them throws a `ValidationException`. In `updateMany` one such row refuses the whole call, and no row is changed.
+
 ## Example: a service that sells something
 
 It takes the pieces from the stock and stores an order with its line. Both happen, or neither:
