@@ -566,18 +566,15 @@ final class RowSql {
   }
 
   Sql delete(Map<String, Object> filter) {
-    Sql where = changed(filter);
     if (exactKey(filter) || table.dialect().limitsWrites()) {
+      Sql where = changed(filter);
       return new Sql(
           (exactKey(filter) ? "DELETE" : table.dialect().one("DELETE")) + " FROM " + name + " WHERE " + where.text()
               + table.dialect().lastOne(),
           where.params());
     }
-    // (the filter twice: a row changed out of it meanwhile stays)
-    List<Object> params = new ArrayList<>(where.params());
-    params.addAll(where.params());
-    return new Sql(
-        "DELETE FROM " + name + " WHERE " + where.text() + " AND " + limitOne(where), params);
+    Sql one = one(filter);
+    return new Sql("DELETE FROM " + name + " WHERE " + one.text(), one.params());
   }
 
   Sql deleteAll(Map<String, Object> filter) {
@@ -628,9 +625,28 @@ final class RowSql {
   /** The condition for one row at most, where the statement itself does not say so. */
   private Sql one(Map<String, Object> filter) {
     Sql where = changed(filter);
-    return exactKey(filter) || table.dialect().limitsWrites()
-        ? where
-        : new Sql(limitOne(where), where.params());
+    if (exactKey(filter) || table.dialect().limitsWrites() || scopedKey(filter)) {
+      return where;
+    }
+    // (the filter twice: a row changed out of it meanwhile stays as it is)
+    return both(where, new Sql(limitOne(where), where.params()));
+  }
+
+  /**
+   * A condition beside an inner select: the select finds the row as it was before the statement waited
+   * for another transaction, and only what stands beside it is asked again of the row as it is then.
+   */
+  private static Sql both(Sql beside, Sql select) {
+    List<Object> params = new ArrayList<>(beside.params());
+    params.addAll(select.params());
+    return new Sql(beside.text() + " AND " + select.text(), params);
+  }
+
+  /** Whether a filter is the primary key with more conditions, as the rows a client may write. */
+  private boolean scopedKey(Map<String, Object> filter) {
+    return filter.size() == 1
+        && filter.get("$and") instanceof List<?> all
+        && all.stream().anyMatch(one -> one instanceof Map<?, ?> && exactKey(Values.object(one)));
   }
 
   /**
@@ -639,9 +655,7 @@ final class RowSql {
    */
   private Sql changed(Map<String, Object> filter) {
     Sql where = FilterSql.where(table, filter, owner);
-    if (table.dialect().readsWritten()
-        || !where.text().contains(" FROM " + name + " ")
-            && !where.text().contains(" JOIN " + name + " ")) {
+    if (table.dialect().readsWritten() || !readsItself(where)) {
       return where;
     }
     if (keys.isEmpty()) {
@@ -653,10 +667,25 @@ final class RowSql {
           null);
     }
     String key = names(keys);
-    return new Sql(
-        (keys.size() > 1 ? "(" + key + ")" : key) + " IN (SELECT * FROM (SELECT DISTINCT " + key
-            + " FROM " + name + " WHERE " + where.text() + ") AS \"_rfm\")",
-        where.params());
+    Sql collected =
+        new Sql(
+            (keys.size() > 1 ? "(" + key + ")" : key) + " IN (SELECT * FROM (SELECT DISTINCT " + key
+                + " FROM " + name + " WHERE " + where.text() + ") AS \"_rfm\")",
+            where.params());
+    List<Map<String, Object>> beside = new ArrayList<>();
+    for (Map<String, Object> part : RowStore.parts(filter)) {
+      if (!readsItself(FilterSql.where(table, part, owner))) {
+        beside.add(part);
+      }
+    }
+    return beside.isEmpty()
+        ? collected
+        : both(FilterSql.where(table, Map.of("$and", beside), owner), collected);
+  }
+
+  private boolean readsItself(Sql where) {
+    return where.text().contains(" FROM " + name + " ")
+        || where.text().contains(" JOIN " + name + " ");
   }
 
   /** By key, not by place: a row changed by another transaction meanwhile is still found. */

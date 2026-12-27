@@ -636,7 +636,19 @@ final class MongoStore extends RowStore {
                         : documents().aggregate(session, stages))
                     .into(new ArrayList<>()))
         .forEach(document -> ids.add(document.get("_id")));
-    return ids.isEmpty() ? null : new Document("_id", new Document("$in", ids));
+    if (ids.isEmpty()) {
+      return null;
+    }
+    // (what the row itself has to hold is asked again: it may have changed since it was found)
+    List<Document> all = new ArrayList<>();
+    all.add(new Document("_id", new Document("$in", ids)));
+    for (Map<String, Object> part : parts(filter)) {
+      Plan own = plan(part);
+      if (own.stages() == null && !own.match().isEmpty()) {
+        all.add(own.match());
+      }
+    }
+    return all.size() == 1 ? all.get(0) : new Document("$and", all);
   }
 
   private Plan plan(Map<String, Object> filter) {

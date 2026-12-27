@@ -44,6 +44,8 @@ final class RowWriter {
     Map<String, Object> key;
     /** The key, and that the client may see the row. */
     Map<String, Object> filter;
+    /** Whether the filter says more than the key: another write may move the row out of it. */
+    boolean scoped;
     /** The field that refers to the row it is changed through, or null. */
     String owner;
     /** It was there when the request was checked: it is a conflict when it is gone. */
@@ -100,6 +102,7 @@ final class RowWriter {
       out.expected = expected;
       out.key = key;
       out.filter = filter;
+      out.scoped = scoped;
       out.owner = owner;
       out.strict = strict;
       out.left = left;
@@ -435,6 +438,11 @@ final class RowWriter {
 
   References references() {
     return references;
+  }
+
+  /** Waits for others who write a row, and keeps them from it until the transaction ends. */
+  void lock(Map<String, Object> key) {
+    store.find(store.keys, key, true, true);
   }
 
   // ── Many rows at once, for the application ────────────────────────────────
@@ -831,12 +839,14 @@ final class RowWriter {
       }
       RowStore.Change update = statement.of(item);
       if (update == null) {
-        // (nothing to write, but the client learns whether there is such a row)
-        matched[i] = store.count(item.filter) > 0;
+        // (nothing to write, but the client learns whether there is such a row; it stays within reach
+        // while its related rows are written)
+        boolean locked = item.scoped && writers.database.inTransaction();
+        List<Object[]> found =
+            returnKeys || locked ? store.find(store.keys, item.filter, true, locked) : List.of();
+        matched[i] = returnKeys || locked ? !found.isEmpty() : store.count(item.filter) > 0;
         if (returnKeys) {
-          store
-              .find(store.keys, item.filter, true, false)
-              .forEach(cells -> stored.add(store.filter(cells)));
+          found.forEach(cells -> stored.add(store.filter(cells)));
         }
       } else {
         boolean bumps =
@@ -1202,7 +1212,9 @@ final class RowWriter {
       row.put("_id", item.id);
     }
     item.key = through(item, keyOf(row, reads));
-    item.filter = within(owned.named(item.key, row), reads);
+    Map<String, Object> key = owned.named(item.key, row);
+    item.filter = within(key, reads);
+    item.scoped = item.filter != key;
   }
 
   private static Map<String, Object> through(Item item, Map<String, Object> key) {

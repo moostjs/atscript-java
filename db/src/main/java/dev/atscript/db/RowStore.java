@@ -1,5 +1,7 @@
 package dev.atscript.db;
 
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -34,6 +36,22 @@ abstract class RowStore {
             ? new MongoStore(table, mongo, owner)
             : new SqlStore(table, store, owner);
     return table.owned() ? new OwnedStore(rows, owner) : rows;
+  }
+
+  /** The conditions of a filter that all have to hold, one by one. */
+  static List<Map<String, Object>> parts(Map<String, Object> filter) {
+    List<Map<String, Object>> out = new ArrayList<>();
+    filter.forEach(
+        (name, value) -> {
+          if (name.equals("$and")) {
+            ((List<?>) value).forEach(one -> out.addAll(parts(Values.object(one))));
+          } else {
+            Map<String, Object> part = new LinkedHashMap<>();
+            part.put(name, value);
+            out.add(part);
+          }
+        });
+    return out;
   }
 
   /** Whether a transaction may run its work several times. */

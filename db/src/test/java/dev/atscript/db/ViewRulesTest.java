@@ -141,6 +141,8 @@ class ViewRulesTest {
     assertEquals(Map.of("deletedCount", 1L), writer.remove("7", mine, WriteRules.ALL));
     assertEquals(
         List.of(
+            // (nobody moves the row out of the scope between the look and the delete)
+            "SELECT \"id\" FROM \"tickets\" WHERE \"id\" = ? LIMIT 1 FOR UPDATE",
             "SELECT \"id\" FROM \"ticket_rows\" WHERE \"id\" = ? AND \"agentName\" = ? LIMIT ?",
             "DELETE FROM \"tickets\" WHERE \"id\" = ?"),
         rows.statements.stream().map(Sql::text).toList());

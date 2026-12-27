@@ -408,6 +408,15 @@ public final class TableWriter {
 
   /** The scope is about the rows of the view, and may name what only those have. */
   private long removeSeen(Map<String, Object> key, ReadRules reads) {
+    return database.transaction(
+        () -> {
+          // (first, or the row could be moved out of the scope after it was seen)
+          writer.lock(key);
+          return removeOne(key, reads);
+        });
+  }
+
+  private long removeOne(Map<String, Object> key, ReadRules reads) {
     List<AtColumn> id = view.table.columns(table.primaryKey());
     List<Map<String, Object>> seen =
         view.find(id, List.of(), view.where(key, reads), List.of(), 1L, null).rows();
