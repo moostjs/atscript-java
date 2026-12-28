@@ -5,6 +5,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /** A request that is refused, with the status and the JSON body its client gets. */
@@ -21,16 +22,29 @@ public final class RequestException extends RuntimeException {
   private final int status;
   private final transient Map<String, Object> body;
 
+  /** The message in a language, where it is not known by a code; else null. */
+  private final transient Function<Translation, String> text;
+
   private RequestException(int status, String message, Map<String, Object> body) {
-    this(status, message, body, null);
+    this(status, message, body, null, null);
   }
 
   private RequestException(
       int status, String message, Map<String, Object> body, Throwable cause) {
+    this(status, message, body, cause, null);
+  }
+
+  private RequestException(
+      int status,
+      String message,
+      Map<String, Object> body,
+      Throwable cause,
+      Function<Translation, String> text) {
     // (an answer, not a fault: no stack trace)
     super(message, cause, false, false);
     this.status = status;
     this.body = body;
+    this.text = text;
   }
 
   public int status() {
@@ -39,6 +53,23 @@ public final class RequestException extends RuntimeException {
 
   public Map<String, Object> body() {
     return body;
+  }
+
+  /** The body in a language; as it is written where {@code translation} is null. */
+  public Map<String, Object> body(Translation translation) {
+    if (translation == null) {
+      return body;
+    }
+    return translation.error(text == null ? body : saying(body, text.apply(translation)));
+  }
+
+  private static Map<String, Object> saying(Map<String, Object> body, String message) {
+    Map<String, Object> out = new LinkedHashMap<>(body);
+    out.put("message", message);
+    Map<String, Object> entry = new LinkedHashMap<>(Values.object(((List<?>) body.get("errors")).get(0)));
+    entry.put("message", message);
+    out.put("errors", List.of(entry));
+    return out;
   }
 
   /**
@@ -131,6 +162,25 @@ public final class RequestException extends RuntimeException {
     body.put("statusCode", status);
     body.put("error", reason);
     return new RequestException(status, message, body);
+  }
+
+  /**
+   * A refusal of one field, with a message put together from others: {@code text} gives it in a language.
+   *
+   * @param more what else the client is told, by name
+   */
+  public static RequestException refusedField(
+      int status, String reason, String path, String message, String code, Map<String, Object> more,
+      Function<Translation, String> text) {
+    Map<String, Object> entry = new LinkedHashMap<>();
+    entry.put("path", path);
+    entry.put("message", message);
+    entry.put("code", code);
+    entry.put("custom", true);
+    Map<String, Object> all = new LinkedHashMap<>(more);
+    all.put("errors", List.of(entry));
+    Map<String, Object> body = refused(status, reason, message, code, all).body;
+    return new RequestException(status, message, body, null, text);
   }
 
   /** An answer about entries of a kind of their own under a code for all. */

@@ -148,7 +148,7 @@ Translator translator() {
 }
 ```
 
-With `Accept-Language: de`, a name that is too short is answered with `name: Mindestens 2 Zeichen`.
+With `Accept-Language: de`, a name that is too short is answered with `name: Mindestens 2 Zeichen`. The `message` of the whole answer repeats its first error, in the same language.
 
 ## See also
 

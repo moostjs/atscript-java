@@ -9,7 +9,16 @@ import java.util.function.Supplier;
 
 /** Answers a write that breaks a key with the fields of that key. */
 final class WriteErrors {
-  private record Unique(String index, List<String> fields) {}
+  /** {@code message}: the app's own, or null. */
+  private record Unique(String index, List<String> fields, String message) {
+    Unique(String index, List<String> fields) {
+      this(index, fields, null);
+    }
+
+    static Unique of(WriteLayout.Unique unique) {
+      return new Unique(unique.name(), unique.fields(), unique.message());
+    }
+  }
 
   private final AtTable table;
   private final WriteLayout layout;
@@ -59,15 +68,21 @@ final class WriteErrors {
               e.name() == null ? Map.of() : Map.of("index", e.name())));
     }
     String message =
-        key.fields.size() == 1
-            ? "Value must be unique"
-            : "The combination of " + quoted(key.fields) + " must be unique";
+        key.message != null
+            ? key.message
+            : key.fields.size() == 1
+                ? "Value must be unique"
+                : "The combination of " + quoted(key.fields) + " must be unique";
     Map<String, Object> params = new LinkedHashMap<>();
     if (key.index != null) {
       params.put("index", key.index);
     }
     params.put("fields", key.fields);
-    return entries(key.fields, message, "UNIQUE", params);
+    List<Map<String, Object>> entries = entries(key.fields, message, "UNIQUE", params);
+    if (key.message != null) {
+      entries.forEach(entry -> entry.put("custom", true));
+    }
+    return entries;
   }
 
   private Unique resolve(ConstraintViolation e) {
@@ -80,12 +95,12 @@ final class WriteErrors {
     }
     for (WriteLayout.Unique unique : layout.uniques) {
       if (unique.names().contains(e.name())) {
-        return new Unique(unique.name(), unique.fields());
+        return Unique.of(unique);
       }
     }
     for (WriteLayout.Unique unique : layout.uniques) {
       if (same(unique.columns(), e.columns())) {
-        return new Unique(unique.name(), unique.fields());
+        return Unique.of(unique);
       }
     }
     List<String> fields = e.columns().stream().map(this::path).toList();

@@ -121,7 +121,7 @@ export interface TWriteLayout {
   foreignKeys?: TForeignKeyLayout[]
   references?: TReferenceLayout[]
   /** Unique indexes, with the names the database may report. */
-  uniques?: Array<{ name: string; names: string[]; fields: string[]; columns: string[] }>
+  uniques?: Array<{ name: string; names: string[]; fields: string[]; columns: string[]; message?: string }>
   /** How many levels of related rows a client may write. */
   depth?: number
 }
@@ -710,6 +710,7 @@ function writesOf(table: any, db: any, space: any, nodeOf: (type: TAtscriptAnnot
         names: [...new Set([index.key, index.name, db.tableIndexName(table.tableName, index.key)])],
         fields: columns.map((column: string) => meta.physicalToPath.get(column) ?? column),
         columns,
+        ...(index.message ? { message: index.message } : {}),
       }
     })
   const documents = dialectOf(table) === 'mongodb'

@@ -156,7 +156,7 @@ for (let i = 0; i < 400; i++) {
   const body = JSON.parse(
     JSON.stringify({
       statusCode: 400,
-      message: first?.message && next() < 0.7 ? (first.path ? `${first.path}: ${first.message}` : first.message) : pick(TEXTS),
+      message: first?.message && next() < 0.7 ? (first.path && next() < 0.6 ? `${first.path}: ${first.message}` : first.message) : pick(TEXTS),
       code: next() < 0.4 ? pick(CODES) : undefined,
       params: maybe(() => pick(PARAMS)),
       errors: list,

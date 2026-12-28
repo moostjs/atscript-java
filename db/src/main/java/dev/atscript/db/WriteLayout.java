@@ -33,8 +33,12 @@ final class WriteLayout {
       AtNode table, List<String> fields, List<String> to, String onDelete,
       Map<String, Object> defaults) {}
 
-  /** {@code names}: what the database may call the index. */
-  record Unique(String name, List<String> names, List<String> fields, List<String> columns) {}
+  /**
+   * {@code names}: what the database may call the index; {@code message}: what the app tells whoever
+   * gives a value that is taken, or null.
+   */
+  record Unique(
+      String name, List<String> names, List<String> fields, List<String> columns, String message) {}
 
   final List<Default> defaults;
   final List<String> now;
@@ -115,7 +119,8 @@ final class WriteLayout {
                         (String) u.get("name"),
                         strings(u, "names"),
                         strings(u, "fields"),
-                        strings(u, "columns")))
+                        strings(u, "columns"),
+                        (String) u.get("message")))
             .toList();
     depth = ((Number) raw.getOrDefault("depth", 0)).intValue();
   }

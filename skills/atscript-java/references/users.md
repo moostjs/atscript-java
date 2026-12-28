@@ -135,7 +135,7 @@ sessions.start(me.userId(), new Sessions.Grant()
 | 7 | A `SecurityFilterChain` of the app without `http.with(new AtscriptSignIn(), …)` does not know the sessions: everyone is a stranger. |
 | 8 | `create` makes a user who is not active and asks no password rules: call `checkRules` before and `activate` after. A password of null lets nobody in until they choose one. |
 | 9 | `deactivate`, `lock` and `setPassword` leave access tokens good: `revokeAll` too, last, and after the COMMIT of a transaction. A lock set with `lock` is told to the right password only; a wrong one is `INVALID_CREDENTIALS`. |
-| 10 | `UserException` is not made into an answer in endpoints of your own: catch it (`code()`), or the client gets a 500. |
+| 10 | `UserException` is not made into an answer in endpoints of your own: catch it and `throw e.answer()`, or the client gets a 500. Not at a sign-in of your own: there answer the same for each reason. |
 | 11 | `login`, `check`, `changePassword`, `reauthenticate`, `verifyTotp` refuse to run in a transaction. |
 | 12 | Never write `password`, `account`, `mfa` or `passkeys` with `Rows`: use `Users`. A table controller for this model shows them to whoever may read it: hide `password`, `account`, `mfa`, `passkeys`, `recoveryCodes`, `trustedDevices`, `seenDevices`, and make their fields not writable. |
 | 13 | A token for a script may do all its user may. Where only people should get in: `me.kind().equals(Sessions.SESSION)`. |

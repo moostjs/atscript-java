@@ -6,7 +6,7 @@ export interface Client {
     @meta.id
     @db.default.increment
     id: number.int
-    @db.index.unique 'code'
+    @db.index.unique 'code', 'There is a client with this code already'
     @normalize.uppercase
     code: string
     name: string

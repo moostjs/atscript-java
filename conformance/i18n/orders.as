@@ -14,6 +14,7 @@ export interface TrOrder {
     name: string
 
     @meta.label 'Email'
+    @db.index.unique 'email', 'This email is taken'
     email: string.email
 
     @meta.label 'Size'

@@ -1,7 +1,10 @@
 package dev.atscript.auth;
 
 import dev.atscript.db.RequestException;
+import dev.atscript.db.Translation;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /** Why something cannot be done with a user. */
@@ -63,6 +66,32 @@ public final class UserException extends RuntimeException {
     return type.code;
   }
 
+  /** The message in a language: for a refused password, why it was. */
+  public String text(Translation translation) {
+    if (type == Type.POLICY_VIOLATION) {
+      List<String> reasons = new ArrayList<>();
+      boolean translated = false;
+      for (Object one : (List<?>) details().get("policies")) {
+        Map<String, Object> rule = Values.map(one);
+        if (Boolean.TRUE.equals(rule.get("passed"))) {
+          continue;
+        }
+        String message = (String) rule.get("errorMessage");
+        String text =
+            message == null
+                ? null
+                : translation.message(
+                    rule.get("code") instanceof String code ? code : message, message, Values.map(rule.get("params")));
+        reasons.add(text);
+        translated |= text != null && !text.equals(message);
+      }
+      if (translated && !reasons.contains(null)) {
+        return String.join("; ", reasons);
+      }
+    }
+    return translation.message(code(), getMessage(), Map.of());
+  }
+
   /**
    * More about it: {@code lockEnds} for a lock, in milliseconds since 1970 and 0 for one without end,
    * its {@code reason}, and the {@code policies} a password was checked by. The {@code reason} of a
@@ -116,6 +145,8 @@ public final class UserException extends RuntimeException {
     if (field != null) {
       more.put("field", field);
     }
-    return RequestException.refused(status, reason, getMessage(), code(), more);
+    return type == Type.POLICY_VIOLATION
+        ? RequestException.refusedField(status, reason, field, getMessage(), code(), more, this::text)
+        : RequestException.refused(status, reason, getMessage(), code(), more);
   }
 }

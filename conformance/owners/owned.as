@@ -29,7 +29,7 @@ export interface Customer {
     @db.index.unique 'tenant_code'
     tenantId: Tenant.id
 
-    @db.index.unique 'tenant_code'
+    @db.index.unique 'tenant_code', 'This code is taken'
     code: string
 
     name: string

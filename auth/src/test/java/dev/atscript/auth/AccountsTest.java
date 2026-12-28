@@ -8,11 +8,13 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
+import dev.atscript.Translator;
 import dev.atscript.auth.Recorded.Row;
 import dev.atscript.auth.Recorded.Time;
 import dev.atscript.db.JdbcDatabase;
 import dev.atscript.db.Rows;
 import dev.atscript.db.Take;
+import dev.atscript.db.Translation;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -343,6 +345,34 @@ class AccountsTest {
     users.unlock(id);
     assertTrue(users.login("ann", "right").first());
     assertFalse(users.login("ann", "right").first());
+  }
+
+  @Test
+  void aRefusedPasswordTellsItsReasonsInTheLanguageOfTheRequest() {
+    Users<Row> users =
+        Users.of(Recorded.USERS, Recorded.database("empty.db"))
+            .rules(PasswordRule.minLength(12), PasswordRule.of("No spaces", "Must not contain spaces", w -> !w.contains(" ")))
+            .build();
+    UserException refused = assertThrows(UserException.class, () -> users.checkRules("a b"));
+    Map<String, Object> entry =
+        Map.of(
+            "path", "newPassword", "code", "AOOTH_USER_POLICY_VIOLATION", "custom", true,
+            "message", refused.getMessage());
+    assertEquals(List.of(entry), refused.answer().body(null).get("errors"));
+    Translator texts =
+        Translator.of(
+            "en",
+            Map.of(
+                "de",
+                Map.of("PP_MIN_LENGTH", "Mindestens {min} Zeichen", "AOOTH_USER_POLICY_VIOLATION", "Das geht nicht"),
+                "fr", Map.of("AOOTH_USER_POLICY_VIOLATION", "Refusé")));
+    // (the reasons are there, and not only that it was refused)
+    Map<String, Object> german = refused.answer().body(new Translation(texts, "de"));
+    String reasons = "Mindestens 12 Zeichen; Must not contain spaces";
+    assertEquals(reasons, german.get("message"));
+    assertEquals(reasons, Values.map(((List<?>) german.get("errors")).get(0)).get("message"));
+    assertEquals("Refusé", refused.answer().body(new Translation(texts, "fr")).get("message"));
+    assertEquals(refused.getMessage(), refused.answer().body(new Translation(texts, "en")).get("message"));
   }
 
   @Test

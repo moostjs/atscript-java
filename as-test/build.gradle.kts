@@ -31,6 +31,7 @@ dependencies {
   implementation(platform(org.springframework.boot.gradle.plugin.SpringBootPlugin.BOM_COORDINATES))
   implementation(project(":atscript-spring-boot-starter"))
   implementation(project(":atscript-query"))
+  implementation(project(":atscript-auth"))
   implementation("org.springframework.boot:spring-boot-starter-jdbc")
   implementation("org.springframework.boot:spring-boot-starter-mongodb")
   runtimeOnly("org.postgresql:postgresql")

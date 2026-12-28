@@ -99,7 +99,9 @@ public final class Translation {
   /** What is wrong with a value. */
   public String text(ValidationError error) {
     boolean known = !error.custom() && error.code() != null && !error.code().isEmpty();
-    return message(known ? error.code() : error.message(), error.params(), error.message());
+    Map<String, Object> params = error.params() == null ? Map.of() : error.params();
+    String out = translated(known ? error.code() : error.message(), params);
+    return out == null ? error.message() : out;
   }
 
   /** The messages of the library that have a translation, with placeholders for their values. */
@@ -241,51 +243,79 @@ public final class Translation {
 
   /**
    * The body of an error, {@code {message, code?, params?, errors?}}: each message is known by its code,
-   * the app's own by itself.
+   * the app's own by itself. Where the message on top is the one of the first entry, it stays that.
    */
   public Map<String, Object> error(Map<String, Object> body) {
     if (!(body.get("message") instanceof String message)) {
       return body;
     }
     Map<String, Object> out = new LinkedHashMap<>(body);
-    List<?> source = body.get("errors") instanceof List<?> list ? list : null;
-    List<?> errors = source == null ? null : entries(source);
-    if (errors != null) {
-      out.put("errors", errors);
+    boolean told = false;
+    if (body.get("errors") instanceof List<?> source) {
+      Map<?, ?> first = source.isEmpty() ? null : entry(source.get(0));
+      if (first == null) {
+        out.put("errors", entries(source));
+      } else {
+        String text = translated(first);
+        Map<String, Object> translated = entry(first, text);
+        List<Object> errors = new ArrayList<>(source.size());
+        errors.add(translated);
+        errors.addAll(entries(source.subList(1, source.size())));
+        out.put("errors", errors);
+        boolean withPath = message.equals(top(first));
+        if (withPath || message.equals(first.get("message"))) {
+          message = withPath ? top(translated) : (String) translated.get("message");
+          told = text != null || own(first);
+        }
+      }
     }
-    if (body.get("code") instanceof String code && !code.isEmpty()) {
-      out.put("message", message(code, body.get("params"), message));
-    } else if (errors != null
-        && !errors.isEmpty()
-        && source.get(0) instanceof Map<?, ?> first
-        && message.equals(top(first))) {
-      out.put("message", top((Map<?, ?>) errors.get(0)));
-    } else {
-      out.put("message", message(message, body.get("params"), message));
+    if (!told) {
+      String id = body.get("code") instanceof String code && !code.isEmpty() ? code : (String) body.get("message");
+      String text = translated(id, params(body));
+      message = text == null ? message : text;
     }
+    out.put("message", message);
     return out;
   }
 
-  private String message(String id, Object params, String otherwise) {
-    String out = translated(id, params == null ? Map.of() : Values.object(params));
-    return out == null ? otherwise : out;
+  /** What is an entry of {@code errors}, or null. */
+  private static Map<?, ?> entry(Object error) {
+    return error instanceof Map<?, ?> raw && raw.get("message") instanceof String ? raw : null;
+  }
+
+  private static boolean own(Map<?, ?> entry) {
+    return Boolean.TRUE.equals(entry.get("custom"));
+  }
+
+  private static Map<String, Object> params(Map<?, ?> from) {
+    return from.get("params") == null ? Map.of() : Values.object(from.get("params"));
+  }
+
+  private String translated(Map<?, ?> entry) {
+    String id =
+        !own(entry) && entry.get("code") instanceof String code && !code.isEmpty()
+            ? code
+            : (String) entry.get("message");
+    return translated(id, params(entry));
+  }
+
+  /** @param text what it says now, or null for no change */
+  private Map<String, Object> entry(Map<?, ?> raw, String text) {
+    Map<String, Object> out = new LinkedHashMap<>(Values.object(raw));
+    if (text != null) {
+      out.put("message", text);
+    }
+    if (raw.get("details") instanceof List<?> details) {
+      out.put("details", entries(details));
+    }
+    return out;
   }
 
   private List<Object> entries(List<?> errors) {
     List<Object> out = new ArrayList<>(errors.size());
     for (Object error : errors) {
-      if (!(error instanceof Map<?, ?> raw) || !(raw.get("message") instanceof String message)) {
-        out.add(error);
-        continue;
-      }
-      Map<String, Object> entry = new LinkedHashMap<>(Values.object(raw));
-      boolean own = Boolean.TRUE.equals(raw.get("custom"));
-      String id = !own && raw.get("code") instanceof String code && !code.isEmpty() ? code : message;
-      entry.put("message", message(id, raw.get("params"), message));
-      if (raw.get("details") instanceof List<?> details) {
-        entry.put("details", entries(details));
-      }
-      out.add(entry);
+      Map<?, ?> raw = entry(error);
+      out.add(raw == null ? error : entry(raw, translated(raw)));
     }
     return out;
   }

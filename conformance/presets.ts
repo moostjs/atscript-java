@@ -17,7 +17,7 @@ import { Inherit, Moost } from 'moost'
 
 import { dumpGraph } from '../packages/java/src/graph.ts'
 import { random } from './payloads.ts'
-import { driverOf, openTables, sameEachTime } from './space.ts'
+import { driverOf, openTables, sameEachTime, uniquesAsNow } from './space.ts'
 
 const { values: args } = parseArgs({
   options: {
@@ -39,7 +39,7 @@ const type = models.get('presets.as')!.get('TablePreset')! as any
 
 // ── The model is the one of the package ──────────────────────────────────────
 
-const plain = (of: any) => JSON.stringify({ ...serializeAnnotatedType(of), id: undefined })
+const plain = (of: any) => uniquesAsNow(JSON.stringify({ ...serializeAnnotatedType(of), id: undefined }))
 if (plain(type) !== plain(AsPresetEntry)) {
   writeFileSync(path.join(args.out, 'theirs.json'), plain(AsPresetEntry))
   writeFileSync(path.join(args.out, 'ours.json'), plain(type))

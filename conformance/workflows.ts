@@ -25,7 +25,7 @@ import { Controller, Moost, setTranslator } from 'moost'
 
 import { dumpGraph } from '../packages/java/src/graph.ts'
 import { random } from './payloads.ts'
-import { driverOf, openTables } from './space.ts'
+import { driverOf, openTables, uniquesAsNow } from './space.ts'
 
 const { values: args } = parseArgs({
   options: {
@@ -56,7 +56,7 @@ const types = models.get('forms.as')!
 
 const plain = (of: any, only?: object) => {
   const { props } = (serializeAnnotatedType(of, { ignoreAnnotations: ['ui.table.exclude'] }) as any).type
-  return JSON.stringify(Object.fromEntries(Object.entries(props).filter(([name]) => !only || name in only)))
+  return uniquesAsNow(JSON.stringify(Object.fromEntries(Object.entries(props).filter(([name]) => !only || name in only))))
 }
 const theirs = (serializeAnnotatedType(AsWfStateRecord as never) as any).type.props
 if (plain(AsWfStateRecord) !== plain(types.get('StateRow'), theirs)) {

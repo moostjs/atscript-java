@@ -19,7 +19,7 @@ export interface Task {
     reviewTeamId?: Team.id
     @db.rel.to 'team'
     team?: Team
-    @db.index.unique 'by_ref'
+    @db.index.unique 'by_ref', 'There is an order with this reference already'
     @db.writable.create
     @normalize.trim
     @normalize.uppercase

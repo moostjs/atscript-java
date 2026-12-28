@@ -69,11 +69,15 @@ public final class Translating {
   }
 
   /**
-   * The body of an error. One an {@link InnerRequest} is answered with stays: what comes of rows is told
-   * as it is written, and the client reads the code.
+   * The translation for the body of an error, or null. One an {@link InnerRequest} is answered with stays:
+   * what comes of rows is told as it is written, and the client reads the code.
    */
+  Translation answering(HttpServletRequest request) {
+    return InnerRequest.progress(request) == null ? current() : null;
+  }
+
   Map<String, Object> error(Map<String, Object> body, HttpServletRequest request) {
-    Translation translation = InnerRequest.progress(request) == null ? current() : null;
+    Translation translation = answering(request);
     return translation == null ? body : translation.error(body);
   }
 }

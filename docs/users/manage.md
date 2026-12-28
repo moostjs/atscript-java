@@ -46,7 +46,7 @@ class MemberService {
 }
 ```
 
-- `create` does not ask the password rules; `checkRules` does, and throws a `UserException` with what is missing. A password of `null` lets nobody in until the user [chooses one](/users/accounts#a-forgotten-password).
+- `create` does not ask the password rules; `checkRules` does, and throws a `UserException` with what is missing. In an endpoint of your own catch it and `throw e.answer()`: the client gets the reasons at the field `newPassword`, in its language. A password of `null` lets nobody in until the user [chooses one](/users/accounts#a-forgotten-password).
 - `deactivate` keeps a user from signing in and from renewing a session. `revokeAll` ends the sessions there are at once. Call it last, and after the COMMIT if you change the user in a transaction: somebody who signs in at that moment gets no session then.
 - `lock` without a time holds until `unlock`. Only someone who enters the right password is told of it.
 - `users.findByHandle("ann@example.com")` finds a user by any name they can sign in with.

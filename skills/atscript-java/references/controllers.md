@@ -67,7 +67,7 @@ Filters, `$with`, `$select`, operators of a PATCH: skill `moostjs/atscript-db`. 
 | 400 `RELATION_NOT_FILTERABLE` | no `@db.rel.filterable` |
 | 400 `FK_VIOLATION`, `FK_MISSING` at the field | the row it refers to is not there |
 | 404 `NOT_FOUND` | no such row for this user |
-| 409 `CONFLICT` with `UNIQUE`, `FK_RESTRICT` | a taken key; rows still refer to it |
+| 409 `CONFLICT` with `UNIQUE`, `FK_RESTRICT` | a taken key; rows still refer to it. Own text for a taken key: `@db.index.unique 'email', 'This email address is already in use'` (then `custom: true`; a translator finds it by the text) |
 | 409 `RULE_VIOLATION` | a trigger, `CHECK` or MongoDB validator refused the write; its text is in the log, and in `getMessage()` of the `RequestException` |
 
 An exception of the app: throw `ValidationException` for the 400 of a form, or Spring's `ResponseStatusException`.

@@ -85,7 +85,7 @@ export interface Coupon {
     code: string
     @db.index.unique 'pair'
     left: string
-    @db.index.unique 'pair'
+    @db.index.unique 'pair', 'This pair is taken'
     right: number.int
     value: { percent: number } | { amount: decimal, currency: string }
     mixed?: string | number

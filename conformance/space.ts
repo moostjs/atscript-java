@@ -167,3 +167,9 @@ export async function openTables(rootDir: string, driver: unknown, without?: str
   }
   return { models, space, runtime: { db, rel, space }, refused }
 }
+
+/** A type as JSON, with unique indexes as atscript-db writes them from 0.1.266 on: a package may be older. */
+export const uniquesAsNow = (text: string): string =>
+  text.replace(/("db\.index\.unique":)(\[[^\]]*\])/g, (_, key: string, list: string) =>
+    key + JSON.stringify(JSON.parse(list).map((one: unknown) => (typeof one === 'string' ? { name: one } : one === true ? {} : one)))
+  )

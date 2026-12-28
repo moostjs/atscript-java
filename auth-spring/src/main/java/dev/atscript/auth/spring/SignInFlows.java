@@ -695,29 +695,9 @@ final class SignInFlows<T extends AtModel> {
   }
 
   /** Why a password was refused. */
-  @SuppressWarnings("unchecked")
   String text(UserException e) {
     Translation now = translating.current();
-    if (now == null) {
-      return e.getMessage();
-    }
-    if (e.type() == UserException.Type.POLICY_VIOLATION) {
-      List<String> own = new ArrayList<>();
-      boolean translated = false;
-      for (Object one : (List<?>) e.details().get("policies")) {
-        Map<String, Object> rule = (Map<String, Object>) one;
-        if (!Boolean.TRUE.equals(rule.get("passed"))) {
-          String message = (String) rule.get("errorMessage");
-          String text = message == null ? null : translated(rule, "", message);
-          own.add(text);
-          translated |= text != null && !text.equals(message);
-        }
-      }
-      if (translated && !own.contains(null)) {
-        return String.join("; ", own);
-      }
-    }
-    return now.message(e.code(), e.getMessage(), Map.of());
+    return now == null ? e.getMessage() : e.text(now);
   }
 
   // ── The password ──────────────────────────────────────────────────────────
@@ -2399,7 +2379,7 @@ final class SignInFlows<T extends AtModel> {
     } catch (UserException e) {
       return switch (e.type()) {
         case LOCKED -> ask(step, form).error(text("AOOTH_ACCOUNT_LOCKED"));
-        case INVALID_CREDENTIALS -> wrong(step, form, "currentPassword", text(e));
+        case INVALID_CREDENTIALS -> wrong(step, form, "currentPassword", text("INCORRECT_PASSWORD"));
         default -> wrong(step, form, "newPassword", text(e));
       };
     }

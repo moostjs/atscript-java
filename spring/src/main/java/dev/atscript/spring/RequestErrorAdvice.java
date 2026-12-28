@@ -36,6 +36,6 @@ public class RequestErrorAdvice {
     }
     return ResponseEntity.status(e.status())
         .contentType(MediaType.APPLICATION_JSON)
-        .body(AtJson.write(translating.error(e.body(), request)).getBytes(StandardCharsets.UTF_8));
+        .body(AtJson.write(e.body(translating.answering(request))).getBytes(StandardCharsets.UTF_8));
   }
 }

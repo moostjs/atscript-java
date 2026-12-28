@@ -1,4 +1,4 @@
-import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 
@@ -16,8 +16,12 @@ export async function openModels(root: string, driver: unknown) {
     ])
   }
   // (a variant takes the place of the other file, and its names: the controllers are the same)
-  const own = mkdtempSync(path.join(tmpdir(), 'as-test-schema-'))
+  const temporary = mkdtempSync(path.join(tmpdir(), 'as-test-schema-'))
+  const own = path.join(temporary, 'schema')
   try {
+    mkdirSync(own)
+    // (for the models of packages)
+    symlinkSync(path.resolve(root, '../node_modules'), path.join(temporary, 'node_modules'))
     for (const file of readdirSync(schema)) {
       if (file.endsWith('.as')) cpSync(path.join(schema, file), path.join(own, file))
     }
@@ -28,6 +32,6 @@ export async function openModels(root: string, driver: unknown) {
     }
     return await openTables(own, driver)
   } finally {
-    rmSync(own, { recursive: true })
+    rmSync(temporary, { recursive: true })
   }
 }

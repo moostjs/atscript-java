@@ -234,6 +234,17 @@ POST /api/customers
 
 Programs should read the [code](https://db.atscript.dev/http/errors), not the message: messages can be [translated](/models/#messages-in-other-languages).
 
+### Your own text for a value that is taken {#taken}
+
+`Value must be unique` tells a user little. Write your own text after the name of the index:
+
+```atscript
+@db.index.unique 'email', 'This email address is already in use'
+email: string.email
+```
+
+The answer is still a 409 `CONFLICT` with `UNIQUE` at `email`. Its `message` is your text now, and `custom: true` marks it as yours. An index over several fields has one text, at any one of its fields. You can change it without a sync of the database, and translate it like any other text of the model.
+
 ## See also
 
 - [Table controllers](/tables/controllers)
