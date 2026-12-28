@@ -55,7 +55,7 @@ const preset = { url: '/api/presets', app: 'pilot', tableKey: 'customer-totals',
       <AsKpis compare="year" :tiles="tiles" />
       <div class="grid grid-cols-2 gap-$m">
         <AsChart by="lastVisit" total="spent" />
-        <AsChart by="level" total="spent" />
+        <AsChart name="second" :by-choices="['level', 'address.country']" total="spent" />
       </div>
       <AsAnalyticalTable label="Customers by group" />
     </AsTableRoot>

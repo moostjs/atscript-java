@@ -2,7 +2,7 @@
 
 ## Saved table presets
 
-Users save the columns, filters and sorting of a table, for `<AsPresetPicker>` of `@atscript/vue-table`.
+Users save the columns, filters, sorting, groups and chart choices (`<AsChart name>`) of a table, for `<AsPresetPicker>` of `@atscript/vue-table`.
 
 ```atscript
 import { AsPresetEntry } from '@atscript/java/presets'

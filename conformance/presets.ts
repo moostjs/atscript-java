@@ -89,6 +89,7 @@ const content = () => ({
   ...(chance(0.3) ? { filters: ['name'] } : {}),
   ...(chance(0.3) ? { filterOps: [{ field: 'age', conditions: [{ type: 'bw', value: [1, 2.5] }] }] } : {}),
   ...(chance(0.3) ? { grouping: { by: [{ field: 'day', period: pick(['month', 'year', 'minute']) }], ...(chance(0.5) ? { totals: [{ fn: pick(['sum', 'count']), field: '*' }], sort: { total: { fn: 'count', field: '*' }, direction: 'desc' } } : {}) } } : {}),
+  ...(chance(0.3) ? { charts: [{ name: 'main', by: pick(['day:month', 'name', 'x'.repeat(272)]) }, ...(chance(0.4) ? [{ name: 'second', total: 'sum(age)' }] : []), ...(chance(0.1) ? [pick([{ by: 'name' }, { name: '' }, { name: 'third', by: 'x'.repeat(273) }, { name: 'third', type: 'pie' }])] : [])] } : {}),
   ...(chance(0.04) ? { unknown: 1 } : {}),
 })
 const userConf = () => ({ ...(chance(0.7) ? { defaultPresetId: pick([...ids, ...ids, '', 'x']) } : {}), ...(chance(0.5) ? { favPresetIds: [pick(ids)] } : {}) })
@@ -121,10 +122,11 @@ function stored(): string {
 }
 
 function update(): unknown {
+  // (`aspects` only with a content: alone, TypeScript stores what is sent, and Java leaves it out)
   const row: Record<string, unknown> = { id: stored() }
   if (chance(0.5)) row.data = pick([preset, preset, preset, userConf, appConf])()
   if (chance(0.4)) row.public = pick([true, false])
-  if (chance(0.08)) Object.assign(row, pick<object>([{ type: 'preset' }, { type: 'userConf' }, { user: 'ann' }, { app: 'crm' }, { tableKey: 'users' }, { userLabel: 'Boss' }, { publicLabel: 'x' }, { label: 'other' }, { aspects: ['filters'] }, { other: 1 }, { id: undefined }, { data: null }]))
+  if (chance(0.08)) Object.assign(row, pick<object>([{ type: 'preset' }, { type: 'userConf' }, { user: 'ann' }, { app: 'crm' }, { tableKey: 'users' }, { userLabel: 'Boss' }, { publicLabel: 'x' }, { label: 'other' }, { aspects: ['filters'], data: { label: pick(LABELS), content: content() } }, { other: 1 }, { id: undefined }, { data: null }]))
   return chance(0.03) ? [row] : row
 }
 

@@ -171,7 +171,9 @@ class PresetsTest {
         .containsEntry("label", "Mine")
         .containsEntry("id", answer.get("insertedId"));
     assertThat(send("ann", "GET", "/plain/capabilities?app=a&tableKey=t", null).getContentAsString())
-        .isEqualTo("{\"canPublish\":true,\"presetLimit\":10,\"userId\":\"ann\"}");
+        .isEqualTo(
+            "{\"canPublish\":true,\"presetLimit\":10,\"userId\":\"ann\",\"aspects\":[\"columns\",\"filters\","
+                + "\"filterOps\",\"sorters\",\"itemsPerPage\",\"grouping\",\"charts\"]}");
   }
 
   private MockHttpServletResponse send(String user, String method, String at, String body)

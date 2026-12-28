@@ -174,6 +174,14 @@ Take `STATELESS` if you are not sure: clients that know the newer form as well u
 
 Prompts and resources have no Atscript model. Write them with [`@McpPrompt` and `@McpResource`](https://docs.spring.io/spring-ai/reference/mcp/annotations/server.html) of Spring AI: they are served at the same address, and so are its own `@McpTool` methods.
 
+::: tip "No tool methods found" in the log
+Spring AI looks for its own annotations when the app starts, and warns about each kind it does not find. Your `@AtTool` methods are there all the same. If you use none of its annotations, turn the search off:
+
+```properties
+spring.ai.mcp.server.annotation-scanner.enabled=false
+```
+:::
+
 ## See also
 
 - [Records and Validation](/models/)

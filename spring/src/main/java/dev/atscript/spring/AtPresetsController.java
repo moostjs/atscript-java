@@ -44,8 +44,13 @@ import org.springframework.web.context.request.ServletRequestAttributes;
 public abstract class AtPresetsController<T extends AtModel> extends AtTableController<T> {
   private final PresetWrites writes;
 
-  /** What the current user may do with the presets of a table. */
-  public record Capabilities(boolean canPublish, int presetLimit, String userId) {}
+  /**
+   * What the current user may do with the presets of a table.
+   *
+   * @param aspects what a preset can hold: a client leaves out what is not here
+   */
+  public record Capabilities(
+      boolean canPublish, int presetLimit, String userId, List<String> aspects) {}
 
   // (it is asked only when a request comes)
   @SuppressWarnings("this-escape")
@@ -96,7 +101,7 @@ public abstract class AtPresetsController<T extends AtModel> extends AtTableCont
     PresetWrites.require(app, "'app' query param is required", "missing_scope");
     PresetWrites.require(tableKey, "'tableKey' query param is required", "missing_scope");
     return new Capabilities(
-        canPublish(app, tableKey, user), presetLimit(app, tableKey, user), user);
+        canPublish(app, tableKey, user), presetLimit(app, tableKey, user), user, PresetWrites.ASPECTS);
   }
 
   /** The rows of the user, and the public presets. */
