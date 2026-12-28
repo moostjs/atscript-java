@@ -5,11 +5,14 @@ import dev.atscript.AtModel;
 import dev.atscript.AtType;
 import dev.atscript.db.Database;
 import dev.atscript.db.Rows;
+import dev.atscript.db.Take;
 import java.time.Clock;
+import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Keeps sessions in a table of the app, whose model extends the one of {@code @aooth/auth}:
@@ -28,7 +31,8 @@ import java.util.Set;
  * <p>Without a field that has {@code @aooth.auth.metadata} and {@code @db.json}, nothing is known of the
  * device of a session. Other fields are those of {@link Sessions.Grant#with}.
  *
- * <p>An app calls {@link #removeOver} now and then: rows nobody asks for stay otherwise.
+ * <p>Tokens that have been over for 24 hours are removed, a few with every hundredth new one, but never in
+ * a transaction of the app: see {@link #keepOver}.
  */
 public final class TableSessions implements SessionStore {
   private static final Set<String> OWN =
@@ -36,17 +40,33 @@ public final class TableSessions implements SessionStore {
           "token", "userId", "issuedAt", "expiresAt", "kind", "parentCredentialId", "rotatedAt",
           "successor", "sessionId", "lastSeenAt");
 
+  private static final System.Logger LOG = System.getLogger(TableSessions.class.getName());
+
+  /** One new token in so many also removes some that are over, the first one among them. */
+  private static final int SWEEP_EVERY = 100;
+
+  /** At most so many at a time, more than are stored between two: nobody waits long for a lock. */
+  private static final int SWEEP_LIMIT = 500;
+
+  private final Database database;
   private final Rows<?> rows;
   private final String metadata;
   private final Clock clock;
+
+  /** How long what is over stays, in milliseconds; null for good. Servers whose clocks differ agree by then. */
+  private final Long keep;
+
+  private final AtomicLong stored = new AtomicLong();
 
   public TableSessions(AtType<? extends AtModel> table, Database database) {
     this(table, database, Clock.systemUTC());
   }
 
   public TableSessions(AtType<? extends AtModel> table, Database database, Clock clock) {
+    this.database = database;
     this.rows = Rows.of(table, database);
     this.clock = clock;
+    this.keep = Duration.ofDays(1).toMillis();
     AtDef model = table.node().type();
     String name = table.javaType().getSimpleName();
     if (!rows.table().primaryKey().equals(List.of("token")) || !model.propNames().containsAll(OWN)) {
@@ -65,9 +85,49 @@ public final class TableSessions implements SessionStore {
     this.metadata = marked.isEmpty() ? null : marked.get(0);
   }
 
+  private TableSessions(TableSessions from, Long keep) {
+    this.database = from.database;
+    this.rows = from.rows;
+    this.metadata = from.metadata;
+    this.clock = from.clock;
+    this.keep = keep;
+  }
+
+  /** The same, with tokens that are removed so long after they are over: 24 hours without this. */
+  public TableSessions keepOver(Duration time) {
+    if (time.isNegative()) {
+      throw new IllegalArgumentException("Tokens that are not over would be removed: " + time);
+    }
+    return new TableSessions(this, time.toMillis());
+  }
+
+  /** The same, with tokens that stay when they are over: the app calls {@link #removeOver} itself. */
+  public TableSessions keepOverForGood() {
+    return new TableSessions(this, null);
+  }
+
   @Override
   public void put(String key, Credential one) {
     rows.insert(row(key, one));
+    sweep();
+  }
+
+  private void sweep() {
+    // (where a transaction of the app is open, a statement that fails could end it, and the sign-in
+    // with it: the next new token outside of one makes up for it)
+    if (keep == null || database.inTransaction() || stored.getAndIncrement() % SWEEP_EVERY != 0) {
+      return;
+    }
+    try {
+      rows.removeMany(over(clock.millis() - keep), Take.first(SWEEP_LIMIT));
+    } catch (RuntimeException e) {
+      // (the token is stored, and the next time is soon)
+      LOG.log(System.Logger.Level.WARNING, "Tokens that are over could not be removed from " + rows.table().name(), e);
+    }
+  }
+
+  private static Map<String, Object> over(long at) {
+    return Map.of("expiresAt", Map.of("$lte", at));
   }
 
   private Map<String, Object> row(String key, Credential one) {
@@ -193,8 +253,8 @@ public final class TableSessions implements SessionStore {
         Sessions.RESERVED.equals(row.get("kind")) ? one.about(Map.of(Sessions.KIND, Sessions.RESERVED)) : one);
   }
 
-  /** Removes the tokens that are over, and gives how many. */
+  /** Removes all tokens that are over, and gives how many. Needed only with {@link #keepOverForGood}. */
   public long removeOver() {
-    return rows.removeMany(Map.of("expiresAt", Map.of("$lte", clock.millis())));
+    return rows.removeMany(over(clock.millis()));
   }
 }

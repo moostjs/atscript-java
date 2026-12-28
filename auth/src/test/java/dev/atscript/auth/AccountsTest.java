@@ -12,6 +12,7 @@ import dev.atscript.auth.Recorded.Row;
 import dev.atscript.auth.Recorded.Time;
 import dev.atscript.db.JdbcDatabase;
 import dev.atscript.db.Rows;
+import dev.atscript.db.Take;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -665,5 +666,75 @@ class AccountsTest {
     assertEquals(0, store.removeOver());
     time.now += Duration.ofHours(1).toMillis();
     assertEquals(1, store.removeOver());
+  }
+
+  @Test
+  void rowsThatAreLongOverGoByThemselves() {
+    Time time = new Time();
+    JdbcDatabase database = Recorded.database("empty.db");
+    Rows<?> rows = Rows.of(Recorded.SESSIONS, database);
+    TableSessions quiet = new TableSessions(Recorded.SESSIONS, database, time).keepOverForGood();
+    long day = Duration.ofDays(1).toMillis();
+    Runnable fill =
+        () -> {
+          rows.removeMany(Map.of());
+          quiet.put("1 long ago", ends(time.now - 30 * day));
+          quiet.put("2 a day ago", ends(time.now - day));
+          quiet.put("3 less than a day ago", ends(time.now - day + 1));
+          quiet.put("4 live", ends(time.now + 1));
+        };
+
+    // With the first new token, and every hundredth
+    fill.run();
+    TableSessions store = new TableSessions(Recorded.SESSIONS, database, time);
+    store.put("new 1", ends(time.now + day));
+    assertEquals(List.of("3 less than a day ago", "4 live", "new 1"), keys(rows));
+    quiet.put("0 old", ends(time.now - 2 * day));
+    for (int i = 2; i <= 100; i++) {
+      store.put("new " + i, ends(time.now + day));
+    }
+    assertTrue(keys(rows).contains("0 old"));
+    store.put("new 101", ends(time.now + day));
+    assertFalse(keys(rows).contains("0 old"));
+    assertEquals(103, rows.count(Map.of()));
+
+    // Another time
+    fill.run();
+    TableSessions week = new TableSessions(Recorded.SESSIONS, database, time).keepOver(Duration.ofDays(7));
+    week.put("new", ends(time.now + day));
+    assertEquals(List.of("2 a day ago", "3 less than a day ago", "4 live", "new"), keys(rows));
+    assertThrows(IllegalArgumentException.class, () -> week.keepOver(Duration.ofMillis(-1)));
+
+    // Not in a transaction of the app: the next one outside of it makes up for that
+    fill.run();
+    TableSessions waits = new TableSessions(Recorded.SESSIONS, database, time);
+    database.transaction(
+        () -> {
+          waits.put("new 1", ends(time.now + day));
+          return null;
+        });
+    assertEquals(5, rows.count(Map.of()));
+    waits.put("new 2", ends(time.now + day));
+    assertEquals(List.of("3 less than a day ago", "4 live", "new 1", "new 2"), keys(rows));
+
+    // Some at a time
+    rows.removeMany(Map.of());
+    database.transaction(
+        () -> {
+          for (int i = 0; i < 520; i++) {
+            quiet.put("old " + i, ends(time.now - 2 * day));
+          }
+          return null;
+        });
+    new TableSessions(Recorded.SESSIONS, database, time).put("new", ends(time.now + day));
+    assertEquals(21, rows.count(Map.of()));
+  }
+
+  private static Credential ends(long at) {
+    return new Credential("u", false, at - 1000, at, "s", null, 0, null, 0, Map.of(), Map.of());
+  }
+
+  private static List<Object> keys(Rows<?> rows) {
+    return rows.find(Map.of(), Take.ALL.by("token")).stream().map(row -> row.toMap().get("token")).toList();
   }
 }

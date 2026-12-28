@@ -605,7 +605,14 @@ const cookie = (line: string) => {
 
 const cases: { set: number; policy: TPolicy; user: unknown }[] = []
 const steps: unknown[] = []
-const AGENTS = ['Mozilla/5.0 (Windows NT 10.0) Gecko Firefox/140.0', 'Mozilla/5.0 (Macintosh; Mac OS X) Chrome/140 Safari/537', 'curl', null]
+const AGENTS = [
+  'Mozilla/5.0 (Windows NT 10.0) Gecko Firefox/140.0', 'Mozilla/5.0 (Macintosh; Mac OS X) Chrome/140 Safari/537', 'curl', null,
+  'Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) CriOS/124.0 Mobile/15E148 Safari/604.1',
+  'Mozilla/5.0 (iPad; CPU OS 17_4 like Mac OS X) FxiOS/125.0 Mobile/15E148 Safari/605.1.15',
+  'Mozilla/5.0 (Linux; Android 10; K) SamsungBrowser/25.0 Chrome/121.0.0.0 Mobile Safari/537.36',
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/124.0.0.0 Safari/537.36 OPR/110.0.0.0',
+  'Mozilla/5.0 (Linux; Android 10; K) Chrome/124.0.0.0 Mobile Safari/537.36 EdgA/124.0.0.0',
+]
 
 for (let i = 0; i < Number(args.count); i++) {
   const at = Math.floor(next() * settings.length)

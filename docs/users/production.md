@@ -13,17 +13,31 @@ What an app has to look after itself when its users sign in with the [auth start
 3. **The address of the client.** Behind a proxy set `server.forward-headers-strategy: native`, and have the proxy replace the header `X-Forwarded-For`. Otherwise all users share one address and its limits.
    What counts for one address of a user can still be used up by someone with many addresses of their own: then the user gets no code or link for up to an hour.
 4. **Several servers.** Codes, links, tries and used [passkey](/users/passkeys) answers are counted in the memory of each server. With more than one, declare a bean of type `Counters` that counts for all, as in Redis.
-5. **Remove what is over**, now and then:
+5. **Remove sign-ins nobody finished**, now and then:
 
 ```java
 @Scheduled(cron = "0 0 4 * * *")
 void clean() {
-  tableSessions.removeOver();
   tableStates.removeOver(Duration.ofDays(1));
 }
 ```
 
-These are the `TableSessions` and `TableStates` of the [setup](/users/): make them beans of their own for this.
+These are the `TableStates` of the [setup](/users/): make them a bean of their own for this. Sessions need no job: see below.
+
+## Sessions that are over
+
+`TableSessions` removes rows that have been over for 24 hours by itself: at most 500 with every hundredth new one. A session that is in use stays, however old it is.
+
+To keep the rows longer:
+
+```java
+new TableSessions(AppSession.TYPE, database).keepOver(Duration.ofDays(90))
+```
+
+- `keepOverForGood()` turns it off. Then call `removeOver()` in a job of your own.
+- Nothing is removed while your app has a transaction open. The next new session outside of one makes up for it.
+- A table of yours that refers to these rows needs [`@db.rel.onDelete`](https://db.atscript.dev/relations/referential-actions) with `'cascade'` or `'setNull'`. Otherwise the rows cannot be removed, and your log says so.
+- With Aooth from 0.2.99 on, `asc db sync` adds an index on `expiresAt`, so that these rows are found quickly.
 
 ## Count for several servers
 

@@ -60,6 +60,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -2152,26 +2153,45 @@ final class SignInFlows<T extends AtModel> {
     return null;
   }
 
+  /**
+   * The first that is found counts. Edge, Opera and Samsung Internet call themselves Chrome as well, and
+   * nearly all of them Safari; Android calls itself Linux, and an iPhone Mac OS X.
+   */
+  private static final List<Map.Entry<Pattern, String>> BROWSERS =
+      List.of(
+          Map.entry(Pattern.compile("Edg"), "Edge"),
+          Map.entry(Pattern.compile("OPR/|OPT/|Opera"), "Opera"),
+          Map.entry(Pattern.compile("SamsungBrowser"), "Samsung Internet"),
+          Map.entry(Pattern.compile("Chrome|CriOS"), "Chrome"),
+          Map.entry(Pattern.compile("Firefox|FxiOS"), "Firefox"),
+          Map.entry(Pattern.compile("Safari"), "Safari"));
+
+  private static final List<Map.Entry<Pattern, String>> SYSTEMS =
+      List.of(
+          Map.entry(Pattern.compile("iPad"), "iPad"),
+          Map.entry(Pattern.compile("iPhone"), "iPhone"),
+          Map.entry(Pattern.compile("iPod"), "iOS"),
+          Map.entry(Pattern.compile("Android"), "Android"),
+          Map.entry(Pattern.compile("Mac OS X|Macintosh"), "macOS"),
+          Map.entry(Pattern.compile("Windows"), "Windows"),
+          Map.entry(Pattern.compile("Linux"), "Linux"));
+
+  private static String named(List<Map.Entry<Pattern, String>> names, String agent) {
+    return names.stream()
+        .filter(one -> one.getKey().matcher(agent).find())
+        .map(Map.Entry::getValue)
+        .findFirst()
+        .orElse(null);
+  }
+
   /** What the user knows a browser by, as "Firefox on Windows"; or null. */
   private static String browser() {
     String agent = request().getHeader("User-Agent");
     if (agent == null) {
       return null;
     }
-    String browser =
-        agent.contains("Edg")
-            ? "Edge"
-            : agent.contains("Chrome")
-                ? "Chrome"
-                : agent.contains("Firefox") ? "Firefox" : agent.contains("Safari") ? "Safari" : null;
-    String system =
-        agent.matches(".*(iPhone|iPad|iPod).*")
-            ? "iOS"
-            : agent.contains("Android")
-                ? "Android"
-                : agent.matches(".*(Mac OS X|Macintosh).*")
-                    ? "macOS"
-                    : agent.contains("Windows") ? "Windows" : agent.contains("Linux") ? "Linux" : null;
+    String browser = named(BROWSERS, agent);
+    String system = named(SYSTEMS, agent);
     return browser == null ? system : system == null ? browser : browser + " on " + system;
   }
 

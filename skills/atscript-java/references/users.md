@@ -148,7 +148,7 @@ sessions.start(me.userId(), new Sessions.Grant()
 2. Behind a proxy: `server.forward-headers-strategy: native`, and the proxy replaces `X-Forwarded-For`. Else all users share one address and its limits.
 3. A limit of requests per client at the gateway for `/auth/trigger`, and one for the size of bodies.
 4. More than one server: a bean of type `Counters` that counts for all. Else each server gives whoever guesses its own tries, and a used passkey answer is good at the next server. One with Redis: https://java.atscript.dev/users/production#count-for-several-servers
-5. A nightly job: `tableSessions.removeOver()` and `tableStates.removeOver(Duration.ofDays(1))`.
+5. A nightly job: `tableStates.removeOver(Duration.ofDays(1))`. Sessions need none: `TableSessions` removes rows 24 hours after they are over, a few with every hundredth new one, never in a transaction of the app. Longer: `.keepOver(Duration)`; never: `.keepOverForGood()` with a job that calls `removeOver()`. A table that refers to them needs `@db.rel.onDelete`.
 6. An endpoint that reads a long body itself, from an `InputStream`: with roles call `access.refresh()` and `access.require(…)` again before keeping the result.
 
 See also: https://java.atscript.dev/reference/settings (all `atscript.auth.*`), https://java.atscript.dev/users/ , https://java.atscript.dev/users/manage

@@ -8,21 +8,21 @@
     "e2e": "node client/e2e.mjs"
   },
   "devDependencies": {
-    "@aooth/arbac-moost": "0.2.97",
-    "@aooth/auth": "0.2.97",
-    "@aooth/user": "0.2.97",
-    "@atscript/core": "0.2.67",
+    "@aooth/arbac-moost": "0.2.99",
+    "@aooth/auth": "0.2.99",
+    "@aooth/user": "0.2.99",
+    "@atscript/core": "0.2.68",
     "@atscript/db": "0.1.265",
     "@atscript/db-sqlite": "0.1.265",
     "@atscript/java": "workspace:*",
-    "@atscript/moost-wf": "0.1.253",
-    "@atscript/typescript": "0.2.67",
-    "@atscript/ui": "0.1.253",
-    "@atscript/ui-fns": "0.1.253",
-    "@atscript/ui-styles": "0.1.253",
-    "@atscript/vue-aooth": "0.1.253",
-    "@atscript/vue-form": "0.1.253",
-    "@atscript/vue-wf": "0.1.253",
+    "@atscript/moost-wf": "0.1.254",
+    "@atscript/typescript": "0.2.68",
+    "@atscript/ui": "0.1.254",
+    "@atscript/ui-fns": "0.1.254",
+    "@atscript/ui-styles": "0.1.254",
+    "@atscript/vue-aooth": "0.1.254",
+    "@atscript/vue-form": "0.1.254",
+    "@atscript/vue-wf": "0.1.254",
     "@unocss/preset-icons": "^66.7.0",
     "@unocss/reset": "^66.7.0",
     "@vitejs/plugin-vue": "^6.0.5",
@@ -34,6 +34,6 @@
     "unocss": "^66.7.0",
     "vite": "^8.0.0",
     "vue": "^3.5.30",
-    "vunor": "^0.7.0"
+    "vunor": "^0.7.1"
   }
 }
