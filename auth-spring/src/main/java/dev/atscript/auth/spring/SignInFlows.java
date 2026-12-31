@@ -1399,7 +1399,8 @@ final class SignInFlows<T extends AtModel> {
     SignInState state = step.context();
     FormInput<Values> in = read(step, SignInForm.APP_CODE);
     if (usesCode(step, SignInForm.APP_CODE, in.action())) {
-      return null;
+      // (those there are now: an administrator may have removed one meanwhile)
+      return choices(step);
     }
     if ("useDifferentMethod".equals(in.action())) {
       state.ignoreDefault = true;
@@ -1893,13 +1894,7 @@ final class SignInFlows<T extends AtModel> {
       return true;
     }
     if (mode.equals("optional") && action.equals("skip")) {
-      // (the forms that follow are told as much as they are there)
-      String method =
-          state.newAddress == null && state.newSecret == null && !PASSKEY.equals(state.newMethod)
-              ? state.newMethod
-              : null;
       state.clearNewFactor();
-      state.newMethod = method;
       state.enrolled = true;
       state.skipped = state.shown == null;
       state.handleDone = true;
@@ -2346,6 +2341,10 @@ final class SignInFlows<T extends AtModel> {
     SignInState state = step.context();
     state.userId = session().userId();
     state.own = true;
+    if (step.flow().equals(AtSignIn.FACTORS)) {
+      // (the steps that follow do not get what came with the start)
+      state.asked = typed(step.input(), "operation");
+    }
     return null;
   }
 
@@ -2415,6 +2414,12 @@ final class SignInFlows<T extends AtModel> {
           state.aborted = true;
         }
       }
+    }
+    if (state.firstFactor) {
+      // (there is no menu then, but a list of methods)
+      state.newMethod =
+          state.candidates.stream().filter(one -> state.asked.equals("add:" + one)).findFirst().orElse(null);
+      state.asked = null;
     }
     state.newMode = "manage";
     state.keepsDefault = user.defaultFactor() != null;
@@ -2518,6 +2523,11 @@ final class SignInFlows<T extends AtModel> {
       return null;
     }
     state.removeBlocked = isLast(state, user);
+    String asked = state.asked;
+    state.asked = null;
+    if (asked != null && !asked.isEmpty() && choose(state, has, asked) == null) {
+      return null;
+    }
     FormInput<Values> in = read(step, form);
     if ("cancel".equals(in.action())) {
       state.aborted = true;
@@ -2526,7 +2536,24 @@ final class SignInFlows<T extends AtModel> {
     if (in.action() != null) {
       return ask(step, form);
     }
-    String chosen = in.value().text("operation");
+    Refusal no = choose(state, has, in.value().text("operation"));
+    if (no == null) {
+      return null;
+    }
+    return no.atField()
+        ? wrong(step, form, "operation", text(no.code()))
+        : ask(step, form).error(text(no.code()));
+  }
+
+  private record Refusal(String code, boolean atField) {}
+
+  /**
+   * Takes an operation of the menu if the account allows it now.
+   *
+   * @param has the factors of the user
+   * @return null when it is taken
+   */
+  private Refusal choose(SignInState state, List<String> has, String chosen) {
     if (recoveryCodes != null && chosen.equals(NEW_CODES)) {
       state.action = NEW_CODES;
       return null;
@@ -2540,24 +2567,24 @@ final class SignInFlows<T extends AtModel> {
     switch (action) {
       case "add" -> {
         if (!state.candidates.contains(target)) {
-          return wrong(step, form, "operation", text("AOOTH_METHOD_UNAVAILABLE"));
+          return new Refusal("AOOTH_METHOD_UNAVAILABLE", true);
         }
       }
       case "replace", "remove" -> {
         if (state.fixed.contains(target)) {
-          return ask(step, form).error(text("AOOTH_METHOD_NOT_CHANGEABLE"));
+          return new Refusal("AOOTH_METHOD_NOT_CHANGEABLE", false);
         }
         if (target.equals(PASSKEY)
             ? !action.equals("remove") || state.passkeys.stream().noneMatch(one -> one.get("id").equals(passkey))
             : !has.contains(target)) {
-          return wrong(step, form, "operation", text("AOOTH_UNKNOWN_METHOD"));
+          return new Refusal("AOOTH_UNKNOWN_METHOD", true);
         }
         if (action.equals("remove") && state.removeBlocked) {
-          return ask(step, form).error(text("KEEP_ONE_MFA_METHOD"));
+          return new Refusal("KEEP_ONE_MFA_METHOD", false);
         }
       }
       default -> {
-        return wrong(step, form, "operation", text("AOOTH_CHOOSE_OPTION"));
+        return new Refusal("AOOTH_CHOOSE_OPTION", true);
       }
     }
     state.action = action;

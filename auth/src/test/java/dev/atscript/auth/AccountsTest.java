@@ -722,6 +722,32 @@ class AccountsTest {
         () -> Sessions.in(new MemorySessions()).seen(Duration.ofMillis(-1)));
   }
 
+  @Test
+  void aRequestGoesOnWhenItsUseCannotBeWritten() {
+    Time time = new Time();
+    MemorySessions real = new MemorySessions(time);
+    boolean[] down = {true};
+    SessionStore store =
+        (SessionStore)
+            java.lang.reflect.Proxy.newProxyInstance(
+                SessionStore.class.getClassLoader(),
+                new Class<?>[] {SessionStore.class},
+                (self, method, args) -> {
+                  if (down[0] && method.getName().equals("touch")) {
+                    throw new IllegalStateException("read-only");
+                  }
+                  return method.invoke(real, args);
+                });
+    Sessions sessions = Sessions.in(store).clock(time).seen(Sessions.Seen.REQUEST).build();
+    String token = sessions.start("u").access();
+    assertTrue(sessions.look(token).isPresent());
+    assertTrue(sessions.look(token).isPresent());
+    assertEquals(0, lastSeen(sessions));
+    down[0] = false;
+    assertTrue(sessions.look(token).isPresent());
+    assertEquals(time.now, lastSeen(sessions));
+  }
+
   private static long lastSeen(Sessions sessions) {
     return sessions.of("u").get(0).lastSeenAt();
   }

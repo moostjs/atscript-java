@@ -47,6 +47,28 @@ protected TrustDevices trust(SignInState state) {
 
 A user who is signed in adds, replaces and removes factors with `auth/add-mfa/flow`. They show one they have first, or without one type their password again. Who has neither gets a code at their verified address.
 
+### Open it at one item {#operation}
+
+Your profile page may list the factors itself. Then say in the start what the user has picked, and the flow leaves out its menu:
+
+```vue
+<AsWfForm
+  name="auth/add-mfa/flow"
+  path="/auth/add-mfa"
+  :input="{ operation: `remove:passkey:${passkey.id}` }"
+/>
+```
+
+| `operation` | The user goes to |
+| --- | --- |
+| `add:<kind>` | the setup of an `email`, `sms`, `totp` or `passkey` |
+| `replace:<kind>` | the setup of a new one in its place. Not for a passkey |
+| `remove:<kind>` | the question whether to remove it |
+| `remove:passkey:<id>` | the same for one [passkey](/users/passkeys), with its `id` from `passkeys.of(userId)` |
+| `recovery-codes` | a new list of [recovery codes](/users/recovery-codes), if you turned them on |
+
+The proof still comes first, and nothing is removed without a click of the user. If the operation is not possible, the menu opens as usual, for example when the passkey is already gone. To forbid something, override `factors` or `fixedFactors`. A menu form of your own that offers less is not enough, because this start skips it.
+
 ## Passwords
 
 | Where | |

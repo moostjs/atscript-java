@@ -225,6 +225,9 @@ public final class SignInState {
   /** The passkeys in the menu, each with its {@code id} and {@code name}. */
   List<Map<String, Object>> passkeys;
 
+  /** The {@code operation} the start asked for, until the menu takes it in place of its form. Not checked. */
+  String asked;
+
   String action;
   String target;
 

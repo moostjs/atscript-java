@@ -740,6 +740,11 @@ for (let i = 0; i < Number(args.count); i++) {
       where = wanted === 'change-password' || wanted === 'add-mfa' ? wanted : 'trigger'
       if (wanted === 'recovery' && chance(0.2)) where += `?username=${pick(['', encodeURIComponent(`${person.name} & co`)])}`
       body.wfid = flow = wanted === 'invite' ? 'auth/invite/start' : `auth/${wanted}/flow`
+      // (the menu left out, and what cannot be done)
+      if (wanted === 'add-mfa' && chance(0.5)) {
+        const kind = () => pick(['totp', 'email', 'sms', 'passkey'])
+        body.input = { formData: { operation: pick<unknown>([`add:${kind()}`, `add:${kind()}`, `replace:${kind()}`, `remove:${kind()}`, `remove:passkey:${DEVICES[pick([0, 1])]!.id}`, 'recovery-codes', pick<unknown>(['x', '', 'add', 'remove:passkey:none', 7, ['add:totp']])]) } }
+      }
       if (chance(0.05)) agent = pick(AGENTS)
       if (chance(0.05) && focus !== 'invite') {
         jars[browser]!.clear()

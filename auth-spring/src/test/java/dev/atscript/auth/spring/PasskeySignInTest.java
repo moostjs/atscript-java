@@ -231,6 +231,26 @@ class PasskeySignInTest {
   }
 
   @Test
+  void theStartMayNameWhatToChange() throws Exception {
+    add();
+    jar.put("aooth_session", sessions.start(ann).access());
+    for (String operation : List.of("remove:passkey:" + phone.id(), "remove:passkey:gone")) {
+      Map<String, Object> open =
+          ask("add-mfa", Map.of("wfid", "auth/add-mfa/flow", "input", Map.of("formData", Map.of("operation", operation))));
+      open = send("add-mfa", open, Map.of("action", "passkey", "formData", Map.of("passkey", phone.get(challenge(open), null))));
+      boolean gone = operation.endsWith("gone");
+      assertThat(open.toString().contains("confirmed")).isEqualTo(!gone);
+      assertThat(passkeys.of(ann)).hasSize(1);
+      if (gone) {
+        open = send("add-mfa", open, Map.of("formData", Map.of("operation", "remove:passkey:" + phone.id())));
+        open = send("add-mfa", open, Map.of("formData", Map.of("confirmed", "yes")));
+        assertThat(map(open.get("data"))).containsEntry("removed", true);
+      }
+    }
+    assertThat(passkeys.of(ann)).isEmpty();
+  }
+
+  @Test
   void aSettingThatCannotWorkIsAnErrorAtTheStart() {
     assertThatThrownBy(() -> new AuthProperties.Passkeys(null, null, List.of("https://a.example")).site("App"))
         .hasMessageContaining("atscript.auth.passkeys.rp-id");

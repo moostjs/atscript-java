@@ -108,6 +108,9 @@ public final class Sessions {
   private final Clock clock;
   private final Map<String, Cached> cache = new ConcurrentHashMap<>();
 
+  /** Whether the last use could not be written, and the log says so already. */
+  private volatile boolean unseen;
+
   /** Moves with each token that is revoked: what was read before is not kept then. */
   private final AtomicLong revoked = new AtomicLong();
 
@@ -416,13 +419,26 @@ public final class Sessions {
         // (before the write: the next requests may come out of the cache)
         cache.computeIfPresent(
             found.key(), (key, old) -> new Cached(old.credential.seen(now), old.until));
-        store.touch(found.key(), now);
+        noteUse(found.key(), now);
       }
     }
     return Optional.of(
         new Session(
             one.userId(), sessionOf(found), idOf(found.key()), kindOf(one.metadata()), one.expiresAt(),
             one.data()));
+  }
+
+  /** (a database that cannot be written now still answers who is signed in) */
+  private void noteUse(String key, long now) {
+    try {
+      store.touch(key, now);
+      unseen = false;
+    } catch (RuntimeException e) {
+      if (!unseen) {
+        LOG.log(System.Logger.Level.WARNING, "When a session was used last could not be written", e);
+      }
+      unseen = true;
+    }
   }
 
   private SessionStore.Kept remembered(String access) {

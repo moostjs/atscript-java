@@ -144,6 +144,8 @@ Each session in a list then has `lastSeenAt`, the time of the last request or re
 | `Seen.REQUEST` | the last request or refresh |
 | `Duration.ofHours(1)` | the same, up to an hour old. `Duration.ZERO` writes with each request |
 
+If the time cannot be written, for example in a read-only database, the request goes on, and the first failure is in the log.
+
 For a token of a script, 0 means: not used since you turned this on. For people who sign in, the time of a request goes when their access token is over. Show `createdAt` where it is 0, not "never used".
 
 ## See also

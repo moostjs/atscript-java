@@ -27,6 +27,8 @@ class SignIn extends AtSignIn<AppUser> {
 }
 ```
 
+A profile page that lists the factors itself starts `auth/add-mfa/flow` at one item, without the menu: `:input="{ operation: 'add:totp' }"` on `AsWfForm`. Also `replace:<kind>`, `remove:<kind>`, `remove:passkey:<id>` and `recovery-codes`. The proof and the click for a removal stay; what is not possible opens the menu. Forbid with `factors` / `fixedFactors`, not with a menu form of your own.
+
 ## What to override
 
 | For | Methods (default) |
