@@ -281,7 +281,9 @@ class RecordedAccountsTest {
       if (set.get("refresh") != null) {
         builder.refresh(refresh(Values.map(set.get("refresh"))));
       }
-      if (set.get("trackLastSeen") != null) {
+      if (set.get("trackLastSeen") instanceof Map<?, ?> own) {
+        builder.seen(Duration.ofMillis(number(own.get("every"))));
+      } else if (set.get("trackLastSeen") != null) {
         builder.seen(
             set.get("trackLastSeen").equals("validate") ? Sessions.Seen.REQUEST : Sessions.Seen.REFRESH);
       }

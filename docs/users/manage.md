@@ -127,6 +127,25 @@ curl -H "Authorization: Bearer $TOKEN" https://shop.example/api/orders/query
 - A script may do all that its user may. Look at `me.kind()` where only people should get, as in `create` above: otherwise a stolen token could make itself another one.
 - The list has `sessionId`, `createdAt`, `expiresAt` and the label in `metadata`, never the token.
 
+### When a token was used last {#last-seen}
+
+To let people see which token they no longer need, say so where you make the [bean `Sessions`](/users/):
+
+```java
+.seen(Sessions.Seen.REQUEST)
+```
+
+Each session in a list then has `lastSeenAt`, the time of the last request or refresh in milliseconds, up to five minutes old. It costs about one small write in five minutes for each token in use.
+
+| `seen(…)` | `lastSeenAt` is |
+| --- | --- |
+| `Seen.NEVER` (default) | 0: not noted |
+| `Seen.REFRESH` | the last refresh. It costs nothing, but a token without a refresh token never has it |
+| `Seen.REQUEST` | the last request or refresh |
+| `Duration.ofHours(1)` | the same, up to an hour old. `Duration.ZERO` writes with each request |
+
+For a token of a script, 0 means: not used since you turned this on. For people who sign in, the time of a request goes when their access token is over. Show `createdAt` where it is 0, not "never used".
+
 ## See also
 
 - [Users and sign-in](/users/)

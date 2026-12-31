@@ -54,8 +54,9 @@ public final class Sessions {
   /** When it is noted that a session is used. */
   public enum Seen {
     NEVER,
+    /** With a refresh, which costs nothing. A token that is never refreshed has no time then. */
     REFRESH,
-    /** With each request: a write for each. */
+    /** With a refresh, and with a request if the time noted is five minutes old: a write for each token. */
     REQUEST
   }
 
@@ -69,6 +70,9 @@ public final class Sessions {
 
   /** The most often a list is read again while new tokens appear in it. */
   private static final int PASSES = 8;
+
+  /** How old the time of {@link Seen#REQUEST} gets, in milliseconds. */
+  private static final long SEEN_EVERY = 300_000;
 
   private static final String SEALED = "enc1.";
   /** An id of a session with the time in it. */
@@ -97,6 +101,7 @@ public final class Sessions {
   private final boolean endOldest;
   private final Keys keys;
   private final Seen seen;
+  private final long seenEvery;
   private final long cacheTime;
   private final int cacheSize;
   private final Consumer<Credential> onReuse;
@@ -115,6 +120,7 @@ public final class Sessions {
     private boolean endOldest;
     private Keys keys = Keys.HASHES;
     private Seen seen = Seen.NEVER;
+    private long seenEvery = SEEN_EVERY;
     private Duration cacheTime = Duration.ZERO;
     private int cacheSize = 10_000;
     private Consumer<Credential> onReuse = one -> {};
@@ -156,8 +162,24 @@ public final class Sessions {
       return this;
     }
 
+    /** Whether {@link SessionInfo#lastSeenAt} is noted: never, unless this says otherwise. */
     public Builder seen(Seen seen) {
       this.seen = seen;
+      this.seenEvery = SEEN_EVERY;
+      return this;
+    }
+
+    /**
+     * As {@link Seen#REQUEST} with a time of your own.
+     *
+     * @param every how old the time noted may get; zero writes with each request
+     */
+    public Builder seen(Duration every) {
+      if (every.isNegative()) {
+        throw new IllegalArgumentException("The time between two notes cannot be " + every);
+      }
+      this.seen = Seen.REQUEST;
+      this.seenEvery = every.toMillis();
       return this;
     }
 
@@ -208,6 +230,7 @@ public final class Sessions {
     this.endOldest = set.endOldest;
     this.keys = set.keys;
     this.seen = set.seen;
+    this.seenEvery = set.seenEvery;
     this.cacheTime = set.cacheTime.toMillis();
     this.cacheSize = set.cacheSize;
     this.onReuse = set.onReuse;
@@ -388,7 +411,13 @@ public final class Sessions {
     }
     Credential one = found.credential();
     if (seen == Seen.REQUEST) {
-      store.touch(found.key(), clock.millis());
+      long now = clock.millis();
+      if (one.lastSeenAt() == 0 || now - one.lastSeenAt() >= seenEvery) {
+        // (before the write: the next requests may come out of the cache)
+        cache.computeIfPresent(
+            found.key(), (key, old) -> new Cached(old.credential.seen(now), old.until));
+        store.touch(found.key(), now);
+      }
     }
     return Optional.of(
         new Session(
@@ -489,7 +518,7 @@ public final class Sessions {
   /** The token that follows one. */
   private Credential next(Credential one, boolean refresh, long now, long ends, String parent) {
     return new Credential(
-        one.userId(), refresh, now, ends, one.sessionId(), parent, 0, null, seen == Seen.REFRESH ? now : 0,
+        one.userId(), refresh, now, ends, one.sessionId(), parent, 0, null, seen == Seen.NEVER ? 0 : now,
         one.metadata(), one.data());
   }
 

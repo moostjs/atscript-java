@@ -120,6 +120,9 @@ users.findByHandle("ann@example.com");
 // a token for a script; shown this once
 sessions.start(me.userId(), new Sessions.Grant()
     .kind("script").about("label", label).accessTime(Duration.ofDays(90)).noRefresh()).access();
+sessions.of(me.userId(), "script");   // lastSeenAt is 0 unless the bean Sessions has .seen(Sessions.Seen.REQUEST):
+                                      // about one write per token in five minutes; .seen(Duration) for another time.
+                                      // Seen.REFRESH is free, but tokens without a refresh token never get a time
 ```
 
 ## Rules

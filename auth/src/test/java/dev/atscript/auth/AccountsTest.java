@@ -688,6 +688,45 @@ class AccountsTest {
   }
 
   @Test
+  void theLastUseIsWrittenNowAndThen() {
+    for (boolean cached : new boolean[] {false, true}) {
+      Time time = new Time();
+      MemorySessions store = new MemorySessions(time);
+      Sessions.Builder set =
+          Sessions.in(store)
+              .clock(time)
+              .accessTime(Duration.ofDays(1))
+              .refresh(Refresh.fixed(Duration.ofDays(2)))
+              .seen(Sessions.Seen.REQUEST);
+      Sessions sessions = (cached ? set.cache(Duration.ofHours(1), 9) : set).build();
+      Tokens tokens = sessions.start("u");
+      assertEquals(0, lastSeen(sessions));
+      long first = time.now;
+      long five = Duration.ofMinutes(5).toMillis();
+      assertTrue(sessions.look(tokens.access()).isPresent());
+      assertEquals(first, lastSeen(sessions));
+      time.now = first + five - 1;
+      assertTrue(sessions.look(tokens.access()).isPresent());
+      assertEquals(first, lastSeen(sessions));
+      time.now = first + five;
+      assertTrue(sessions.look(tokens.access()).isPresent());
+      assertEquals(first + five, lastSeen(sessions));
+      time.now += 1;
+      assertTrue(sessions.look(tokens.access()).isPresent());
+      assertEquals(first + five, lastSeen(sessions));
+      sessions.refresh(tokens.refresh());
+      assertEquals(time.now, lastSeen(sessions));
+    }
+    assertThrows(
+        IllegalArgumentException.class,
+        () -> Sessions.in(new MemorySessions()).seen(Duration.ofMillis(-1)));
+  }
+
+  private static long lastSeen(Sessions sessions) {
+    return sessions.of("u").get(0).lastSeenAt();
+  }
+
+  @Test
   void rowsThatAreOverAreRemoved() {
     Time time = new Time();
     TableSessions store = new TableSessions(Recorded.SESSIONS, Recorded.database("empty.db"), time);

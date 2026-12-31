@@ -253,6 +253,8 @@ const kinds: any[] = [
   { accessTtl: 60_000, refresh: { ttl: 300_000, rotation: 'sliding', rotationGraceMs: 0, reuseResponse: 'user' }, trackLastSeen: 'validate' },
   { accessTtl: 60_000, refresh: { ttl: 300_000, rotation: 'sliding', rotationGraceMs: 5000 }, maxConcurrent: 3, onLimit: 'evict-oldest' },
   { accessTtl: 60_000, refresh: { ttl: 300_000, rotation: 'always', rotationGraceMs: 5000 }, maxConcurrent: 2, onLimit: 'reject' },
+  { accessTtl: 60_000, refresh: { ttl: 300_000, rotation: 'always', rotationGraceMs: 5000 }, trackLastSeen: { every: 10_000 } },
+  { accessTtl: 60_000, trackLastSeen: { every: 0 } },
 ]
 const auths = kinds.map(one => new AuthCredential<any>({ store: credentials as never, tokens: { hashAtRest: true }, ...one }))
 const held: { user: string; access?: string; refresh?: string; kind: number }[] = []
