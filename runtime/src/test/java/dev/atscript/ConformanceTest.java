@@ -155,6 +155,18 @@ class ConformanceTest {
     ValidatorOptions options = options((Map<?, ?>) item.get("options"));
     Object value = item.get("value");
     String json = AtJson.write(value);
+    Object untouched = AtJson.parse(json);
+    Validator only = node.validator(options.checkOnly());
+    String checked = item.containsKey("checked") ? AtJson.write(item.get("checked")) : null;
+    for (String one :
+        List.of(errors(new Walk(only, null).run(untouched)), errors(only.validate(untouched)))) {
+      String wanted =
+          checked != null ? checked : item.containsKey("errors") ? AtJson.write(item.get("errors")) : "[]";
+      if (!wanted.equals(one) || !AtJson.write(untouched).equals(AtJson.write(AtJson.parse(json)))) {
+        return at + " (check only)\n  value    " + json + "\n  expected " + wanted
+            + "\n  got      " + one + "\n  after    " + AtJson.write(untouched);
+      }
+    }
     // (the walk alone, then as callers get it: the quick check must agree with it)
     Object copy = AtJson.parse(json);
     String walked = errors(new Walk(node.validator(options), null).run(copy));

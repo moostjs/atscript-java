@@ -66,7 +66,9 @@ final class Walk implements ValidatorPlugin.Context {
   List<ValidationError> run(Object value) {
     boolean passed = safe(validator.type, value);
     if (passed) {
-      Validator.strip(strips);
+      if (!validator.options.checkOnly) {
+        Validator.strip(strips);
+      }
       return List.of();
     }
     if (memo != null) {

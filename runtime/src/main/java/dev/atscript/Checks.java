@@ -80,7 +80,11 @@ final class Checks {
   /** What becomes of the unknown keys of an object: what its type or field says goes before the options. */
   static UnknownProps unknownProps(AtNode node, ValidatorOptions options) {
     UnknownProps own = node.checks().unknownProps;
-    return own == null ? options.unknownProps : own;
+    UnknownProps given = options.unknownProps;
+    if (own != null && (given == null || !options.checkOnly)) {
+      return own;
+    }
+    return given == null ? UnknownProps.ERROR : given;
   }
 
   static boolean truthy(Object value) {

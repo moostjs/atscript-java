@@ -35,7 +35,7 @@ final class FastCheck {
     if (!check(node, value, true)) {
       return false;
     }
-    if (strips != null) {
+    if (strips != null && !options.checkOnly) {
       Validator.strip(strips);
     }
     return true;

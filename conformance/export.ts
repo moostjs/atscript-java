@@ -12,6 +12,7 @@ import { parseArgs } from 'node:util'
 
 import {
   buildJsonSchema,
+  CheckOnlyValidator,
   serializeAnnotatedType,
   Validator,
   type TAtscriptAnnotatedType,
@@ -48,6 +49,9 @@ function cases(type: TAtscriptAnnotatedType, seed: string): unknown[] {
   return [...payloads(type, seed, Number(args.perType)), ...nested].map((value, i) => {
     const options = OPTIONS[i % OPTIONS.length]
     const before = JSON.stringify(value)
+    const only = new CheckOnlyValidator(type, options)
+    const checked = only.validate(value, true) ? [] : only.errors
+    if (JSON.stringify(value) !== before) throw new Error(`${seed}: a check changed the value`)
     const validator = new Validator(type, options)
     const ok = validator.validate(value, true)
     const after = JSON.stringify(value)
@@ -56,6 +60,8 @@ function cases(type: TAtscriptAnnotatedType, seed: string): unknown[] {
       value: JSON.parse(before),
       ...(ok ? {} : { errors: validator.errors }),
       ...(after === before ? {} : { after: JSON.parse(after) }),
+      // (what a validator says that only checks, where it is something else)
+      ...(JSON.stringify(checked) === JSON.stringify(ok ? [] : validator.errors) ? {} : { checked }),
     }
   })
 }

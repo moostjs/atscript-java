@@ -122,11 +122,10 @@ function stored(): string {
 }
 
 function update(): unknown {
-  // (`aspects` only with a content: alone, TypeScript stores what is sent, and Java leaves it out)
   const row: Record<string, unknown> = { id: stored() }
   if (chance(0.5)) row.data = pick([preset, preset, preset, userConf, appConf])()
   if (chance(0.4)) row.public = pick([true, false])
-  if (chance(0.08)) Object.assign(row, pick<object>([{ type: 'preset' }, { type: 'userConf' }, { user: 'ann' }, { app: 'crm' }, { tableKey: 'users' }, { userLabel: 'Boss' }, { publicLabel: 'x' }, { label: 'other' }, { aspects: ['filters'], data: { label: pick(LABELS), content: content() } }, { other: 1 }, { id: undefined }, { data: null }]))
+  if (chance(0.08)) Object.assign(row, pick<object>([{ type: 'preset' }, { type: 'userConf' }, { user: 'ann' }, { app: 'crm' }, { tableKey: 'users' }, { userLabel: 'Boss' }, { publicLabel: 'x' }, { label: 'other' }, { aspects: ['filters'], data: { label: pick(LABELS), content: content() } }, { aspects: ['filters'] }, { other: 1 }, { id: undefined }, { data: null }]))
   return chance(0.03) ? [row] : row
 }
 

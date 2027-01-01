@@ -84,6 +84,17 @@ What some of them do with `{"name": "Ann"}`, or with a customer who has a `color
 
 The model can say it for one object, whatever the options say: `@expect.unknownProps 'strip'`, `'ignore'` or `'error'` above an interface, or above a field with an object. It is for data of another program that adds fields as it likes, while the rest stays strict: see [Unknown fields of one object](https://atscript.dev/packages/typescript/validation-rules#unknown-fields). With `'ignore'` the fields stay, and the record of that type has them in `others`, a map of plain JSON values: whoever reads a record and stores it again loses nothing. A table has a column for each field, so above a table `'ignore'` fails the build; above an object with `@db.json` it is fine.
 
+### Check without changing the data {#check-only}
+
+`'strip'` removes fields from the map you pass in, whether it stands in the options or in the model. To ask only whether the data is valid, add `checkOnly()`:
+
+```java
+Validator check = Booking.TYPE.node().validator(ValidatorOptions.DEFAULT.checkOnly());
+if (!check.isValid(value)) { … } // value is as it was
+```
+
+Fields that would be removed pass and stay. If you give `unknownProps` too, it wins over `@expect.unknownProps` in the model, at every level.
+
 `Normalizer.normalize(node, value)` applies `@normalize.*` annotations.
 
 ## Records as request bodies in Spring
