@@ -13,10 +13,12 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Function;
 import java.util.stream.IntStream;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -53,6 +55,26 @@ class SignIns {
 
   private List<String> left() {
     return sessions.find(Map.of()).stream().map(SiSession::token).sorted().toList();
+  }
+
+  /** A clock that shows the first of these. */
+  private static Clock reading(long[] now) {
+    return new Clock() {
+      @Override
+      public Instant instant() {
+        return Instant.ofEpochMilli(now[0]);
+      }
+
+      @Override
+      public ZoneOffset getZone() {
+        return ZoneOffset.UTC;
+      }
+
+      @Override
+      public Clock withZone(java.time.ZoneId zone) {
+        return this;
+      }
+    };
   }
 
   /** What is left after new ones, each step in the order of the names. */
@@ -100,23 +122,7 @@ class SignIns {
   Map<String, Object> refresh() {
     sessions.removeMany(Map.of());
     long[] now = {System.currentTimeMillis()};
-    Clock clock =
-        new Clock() {
-          @Override
-          public Instant instant() {
-            return Instant.ofEpochMilli(now[0]);
-          }
-
-          @Override
-          public ZoneOffset getZone() {
-            return ZoneOffset.UTC;
-          }
-
-          @Override
-          public Clock withZone(java.time.ZoneId zone) {
-            return this;
-          }
-        };
+    Clock clock = reading(now);
     Sessions kept =
         Sessions.in(new TableSessions(SiSession.TYPE, database, clock))
             .clock(clock)
@@ -136,5 +142,44 @@ class SignIns {
         "userId", session.userId(),
         "shop", session.data().get("shop"),
         "access", sessions.count(Map.of("userId", "ada", "kind", "access")));
+  }
+
+  /** When a token was used last, in minutes after its start: written at most every five minutes. */
+  @PostMapping("/used")
+  Map<String, Object> used() {
+    sessions.removeMany(Map.of());
+    long start = System.currentTimeMillis();
+    long[] now = {start};
+    Clock clock = reading(now);
+    Sessions kept =
+        Sessions.in(new TableSessions(SiSession.TYPE, database, clock))
+            .clock(clock)
+            .accessTime(Duration.ofHours(24))
+            .refresh(new Refresh(Duration.ofDays(30), Refresh.Rotation.ALWAYS, Duration.ofSeconds(30), false))
+            .seen(Sessions.Seen.REQUEST)
+            .build();
+    Function<String, Object> seen =
+        user -> {
+          long at = kept.of(user).get(0).lastSeenAt();
+          return at == 0 ? null : (at - start) / 60_000.0;
+        };
+
+    String token = kept.start("ada", new Sessions.Grant().with(Map.of("shop", "north")).noRefresh()).access();
+    Map<String, Object> out = new LinkedHashMap<>();
+    out.put("unused", seen.apply("ada"));
+    List<Object> requests = new ArrayList<>();
+    for (int minute : new int[] {1, 3, 5, 6, 10, 90}) {
+      now[0] = start + minute * 60_000L;
+      kept.look(token).orElseThrow();
+      requests.add(seen.apply("ada"));
+    }
+    out.put("requests", requests);
+    Tokens pair = kept.start("bob", new Sessions.Grant().with(Map.of("shop", "south")));
+    kept.look(pair.access()).orElseThrow();
+    now[0] += 20 * 60_000;
+    kept.refresh(pair.refresh());
+    out.put("shop", kept.look(token).orElseThrow().data().get("shop"));
+    out.put("refreshed", seen.apply("bob"));
+    return out;
   }
 }
