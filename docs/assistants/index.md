@@ -13,7 +13,7 @@ It works on top of the MCP server of [Spring AI](https://docs.spring.io/spring-a
 
 ```kotlin
 dependencies {
-  implementation("dev.atscript:atscript-mcp-spring-boot-starter:0.1.4")
+  implementation("dev.atscript:atscript-mcp-spring-boot-starter:0.1.5")
 }
 ```
 

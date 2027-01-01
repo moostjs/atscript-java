@@ -141,8 +141,8 @@ A form of the app extends the one it replaces. The forms are in `@aooth/auth-moo
 
 ```json
 "@aooth/auth-moost": "^0.2.89",
-"@atscript/moost-wf": "^0.1.250",
-"@atscript/ui-fns": "^0.1.250"
+"@atscript/moost-wf": "^0.1.257",
+"@atscript/ui-fns": "^0.1.257"
 ```
 
 ```js

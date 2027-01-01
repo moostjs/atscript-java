@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { after, beforeEach, test } from 'node:test'
@@ -170,4 +170,15 @@ test('asks the Keychain for the item of the user', async () => {
   }
   const failing = async () => { throw Object.assign(new Error(TOKEN), { stdout: TOKEN }) }
   await assert.rejects(tokenFromKeychain(failing, 'someone'), error => !`${error.stack} ${error.cause}`.includes(TOKEN))
+})
+
+test('the npm package asks for no older versions than it is tested with', () => {
+  const read = file => JSON.parse(readFileSync(path.join(import.meta.dirname, '..', file), 'utf8'))
+  const { version, peerDependencies, devDependencies } = read('packages/java/package.json')
+  const example = read('example/package.json').devDependencies
+  for (const [name, range] of Object.entries(peerDependencies)) {
+    assert.equal(range, `^${devDependencies[name]}`, name)
+    assert.equal(example[name], range, `${name} in the example`)
+  }
+  assert.equal(example['@atscript/java'], version)
 })

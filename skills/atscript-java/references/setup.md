@@ -14,12 +14,12 @@ src/main/resources/application.properties
 {
   "private": true,
   "devDependencies": {
-    "@atscript/core": "^0.2.54",
-    "@atscript/db": "^0.1.246",
-    "@atscript/db-postgres": "^0.1.246",
-    "@atscript/java": "0.1.4",
-    "@atscript/typescript": "^0.2.54",
-    "@atscript/ui": "^0.1.245",
+    "@atscript/core": "^0.2.69",
+    "@atscript/db": "^0.1.267",
+    "@atscript/db-postgres": "^0.1.267",
+    "@atscript/java": "0.1.5",
+    "@atscript/typescript": "^0.2.69",
+    "@atscript/ui": "^0.1.257",
     "pg": "^8.0.0"
   }
 }
@@ -56,7 +56,7 @@ No `ts()` plugin and no `npx asc` for the classes: the build plugin makes them.
 plugins {
   java
   id("org.springframework.boot") version "4.2.1"
-  id("dev.atscript") version "0.1.4"
+  id("dev.atscript") version "0.1.5"
   id("com.github.node-gradle.node") version "7.1.0"   // only to have the build fetch Node
 }
 repositories { mavenCentral() }
@@ -65,7 +65,7 @@ atscript { packageName = "com.acme.shop.models" }
 
 dependencies {
   implementation(platform(org.springframework.boot.gradle.plugin.SpringBootPlugin.BOM_COORDINATES))
-  implementation("dev.atscript:atscript-spring-boot-starter:0.1.4")
+  implementation("dev.atscript:atscript-spring-boot-starter:0.1.5")
   implementation("org.springframework.boot:spring-boot-starter-jdbc")
 }
 
@@ -94,7 +94,7 @@ tasks.register<com.github.gradle.node.npm.task.NpxTask>("syncDatabase") {
 <plugin>
   <groupId>dev.atscript</groupId>
   <artifactId>atscript-maven-plugin</artifactId>
-  <version>0.1.4</version>
+  <version>0.1.5</version>
   <configuration>
     <packageName>com.acme.shop.models</packageName>
     <node>${project.basedir}/.node/node/node</node>   <!-- only with a fetched Node -->

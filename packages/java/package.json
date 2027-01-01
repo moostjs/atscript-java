@@ -1,6 +1,6 @@
 {
   "name": "@atscript/java",
-  "version": "0.1.4",
+  "version": "0.1.5",
   "description": "Generates Java classes from Atscript models, for the dev.atscript libraries and Spring Boot",
   "keywords": [
     "atscript",
@@ -54,9 +54,9 @@
     "@atscript/typescript": "0.2.69"
   },
   "peerDependencies": {
-    "@atscript/core": "^0.2.54",
-    "@atscript/typescript": "^0.2.54",
-    "@atscript/db": "^0.1.246"
+    "@atscript/core": "^0.2.69",
+    "@atscript/typescript": "^0.2.69",
+    "@atscript/db": "^0.1.267"
   },
   "peerDependenciesMeta": {
     "@atscript/db": {

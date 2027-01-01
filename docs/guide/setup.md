@@ -34,7 +34,7 @@ What each database needs in `application.properties` is on the page about [datab
 plugins {
   java
   id("org.springframework.boot") version "4.2.1"
-  id("dev.atscript") version "0.1.4"
+  id("dev.atscript") version "0.1.5"
 }
 
 repositories { mavenCentral() }
@@ -43,7 +43,7 @@ atscript { packageName = "com.example.shop.models" }
 
 dependencies {
   implementation(platform(org.springframework.boot.gradle.plugin.SpringBootPlugin.BOM_COORDINATES))
-  implementation("dev.atscript:atscript-spring-boot-starter:0.1.4")
+  implementation("dev.atscript:atscript-spring-boot-starter:0.1.5")
   implementation("org.springframework.boot:spring-boot-starter-jdbc")
 }
 ```
@@ -79,7 +79,7 @@ Models outside the project have to be named, or a change of them goes unnoticed:
 <plugin>
   <groupId>dev.atscript</groupId>
   <artifactId>atscript-maven-plugin</artifactId>
-  <version>0.1.4</version>
+  <version>0.1.5</version>
   <configuration>
     <packageName>com.example.shop.models</packageName>
   </configuration>
