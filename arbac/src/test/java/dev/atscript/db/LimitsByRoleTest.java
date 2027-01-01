@@ -18,6 +18,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.List;
 import java.util.Map;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -34,6 +35,7 @@ class LimitsByRoleTest {
   private final GovernedTable hands = governed("Hand", "hands");
   private final GovernedTable.Registry registry =
       new GovernedTable.Registry(List.of(crews, hands));
+  private final HikariDataSource source;
   private final Database database;
 
   LimitsByRoleTest(@TempDir Path dir) throws Exception {
@@ -41,7 +43,14 @@ class LimitsByRoleTest {
     Files.copy(DIR.resolve("tables.db"), file, StandardCopyOption.REPLACE_EXISTING);
     HikariConfig config = new HikariConfig();
     config.setJdbcUrl("jdbc:sqlite:" + file);
-    database = new JdbcDatabase(new HikariDataSource(config), null, null);
+    source = new HikariDataSource(config);
+    database = new JdbcDatabase(source, null, null);
+  }
+
+  /** (else the pool may open one more connection, and so make the file again, while it is deleted) */
+  @AfterEach
+  void close() {
+    source.close();
   }
 
   private GovernedTable governed(String type, String resource) {
